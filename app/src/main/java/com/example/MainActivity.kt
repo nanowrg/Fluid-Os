@@ -19,6 +19,7 @@ import com.example.data.preferences.UserVisualPreferences
 import com.example.ui.screens.MainScaffold
 import com.example.ui.theme.FluidOsTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
@@ -37,19 +38,26 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun FluidOsAppRoot(auth: FirebaseAuth = Firebase.auth) {
+fun FluidOsAppRoot() {
     val context = LocalContext.current
+    val auth = remember(context) {
+        if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
+    }
     val preferencesRepository = remember(context) { ThemePreferencesRepository(context) }
     val preferences by preferencesRepository.preferencesFlow
         .collectAsStateWithLifecycle(initialValue = UserVisualPreferences())
 
-    var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var currentUser by remember(auth) { mutableStateOf(auth?.currentUser) }
     DisposableEffect(auth) {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+        if (auth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
         }
-        auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     FluidOsTheme(
@@ -63,7 +71,7 @@ fun FluidOsAppRoot(auth: FirebaseAuth = Firebase.auth) {
                 userEmail = user?.email,
                 preferences = preferences,
                 preferencesRepository = preferencesRepository,
-                onAuthSuccess = { currentUser = auth.currentUser }
+                onAuthSuccess = { currentUser = auth?.currentUser }
             )
         }
     }
