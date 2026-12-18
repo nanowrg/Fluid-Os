@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "ProjectCategory": {
+      "title": "ProjectCategory",
+      "description": "Categoría o proyecto con contexto descriptivo para clasificación automática con Gemini y métricas de dedicación.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID del propietario autenticado con Google."
+        },
+        "name": {
+          "type": "string",
+          "description": "Nombre del proyecto o categoría."
+        },
+        "description": {
+          "type": "string",
+          "description": "Contexto detallado de qué trata el proyecto para orientar a Gemini."
+        },
+        "colorIndex": {
+          "type": "integer",
+          "description": "Índice de color del proyecto (0 a 7)."
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Clave de icono Material para el proyecto."
+        },
+        "totalMinutesSpent": {
+          "type": "integer",
+          "description": "Minutos totales de enfoque dedicados al proyecto."
+        },
+        "lastActivityAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo de última actividad enviada con FieldValue.serverTimestamp()."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación enviada con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de actualización enviada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "description",
+        "colorIndex",
+        "iconKey",
+        "totalMinutesSpent",
+        "lastActivityAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IdeaItem": {
+      "title": "IdeaItem",
+      "description": "Idea o tarea capturada por el usuario, clasificada y priorizada automáticamente por Gemini.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID del propietario autenticado con Google."
+        },
+        "title": {
+          "type": "string",
+          "description": "Título sintetizado de la idea."
+        },
+        "rawText": {
+          "type": "string",
+          "description": "Texto original capturado por el usuario."
+        },
+        "aiSummary": {
+          "type": "string",
+          "description": "Resumen accionable o siguiente paso sugerido por Gemini."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "ID del proyecto asignado (vacío si sin asignar)."
+        },
+        "projectName": {
+          "type": "string",
+          "description": "Nombre del proyecto asignado o sugerido."
+        },
+        "priorityLevel": {
+          "type": "string",
+          "enum": ["URGENT", "HIGH", "MEDIUM", "LOW"],
+          "description": "Nivel de prioridad."
+        },
+        "priorityScore": {
+          "type": "integer",
+          "description": "Puntuación numérica de prioridad (1-100) para ordenar de mayor a menor."
+        },
+        "estimatedMinutes": {
+          "type": "integer",
+          "description": "Duración estimada en minutos."
+        },
+        "focusMinutesLogged": {
+          "type": "integer",
+          "description": "Minutos reales registrados en esta idea."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Indica si la idea fue completada."
+        },
+        "aiPending": {
+          "type": "boolean",
+          "description": "Indica si la idea se guardó offline y está pendiente de clasificación con Gemini."
+        },
+        "tags": {
+          "type": "string",
+          "description": "Lista acotada de etiquetas contextuales (máx. 5)."
+        },
+        "reminderText": {
+          "type": "string",
+          "description": "Mensaje de recordatorio contextual inteligente."
+        },
+        "reminderAtMillis": {
+          "type": "integer",
+          "description": "Epoch en milisegundos del recordatorio programado (0 si no hay)."
+        },
+        "reminderEnabled": {
+          "type": "boolean",
+          "description": "Si el recordatorio inteligente está activo."
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo opcional cuando se completó."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación enviada con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de actualización enviada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "rawText",
+        "aiSummary",
+        "projectId",
+        "projectName",
+        "priorityLevel",
+        "priorityScore",
+        "estimatedMinutes",
+        "focusMinutesLogged",
+        "completed",
+        "aiPending",
+        "tags",
+        "reminderText",
+        "reminderAtMillis",
+        "reminderEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/ProjectCategory"
+      },
+      "description": "Proyectos y categorías personalizadas del usuario con contexto para Gemini."
+    },
+    "/users/{userId}/ideas/{ideaId}": {
+      "schema": {
+        "$ref": "#/entities/IdeaItem"
+      },
+      "description": "Ideas y tareas del usuario ordenadas por prioridad."
+    }
+  }
+}

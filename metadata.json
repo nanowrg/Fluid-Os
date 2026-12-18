@@ -1,0 +1,6 @@
+{
+  "name": "Fluid OS",
+  "description": "Organizador inteligente de ideas, proyectos y recordatorios con Gemini AI, estadísticas y estilos visuales intercambiables.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

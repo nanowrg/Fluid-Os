@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Fluid OS</string>
+    <string name="tagline_subtitle">Organizador inteligente de ideas, proyectos y tiempo</string>
+    <string name="sign_in_google">Continuar con Google</string>
+    <string name="sign_in_desc">Sincroniza tus ideas, proyectos y métricas en la nube con acceso offline automático.</string>
+    <string name="nav_ideas">Ideas</string>
+    <string name="nav_projects">Proyectos</string>
+    <string name="nav_stats">Stats</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="capture_placeholder">Escribe una idea rápida… Gemini la ubicará y priorizará</string>
+    <string name="capture_button">Capturar</string>
+    <string name="filter_all">Todas</string>
+    <string name="filter_active">Pendientes</string>
+    <string name="filter_completed">Hechas</string>
+    <string name="empty_ideas_title">Tu flujo mental está despejado</string>
+    <string name="empty_ideas_subtitle">Captura cualquier idea arriba. Gemini la clasificará en el proyecto correcto y la ordenará por prioridad.</string>
+    <string name="empty_projects_title">Sin proyectos todavía</string>
+    <string name="empty_projects_subtitle">Crea un proyecto y describe de qué trata para que Gemini clasifique tus ideas automáticamente.</string>
+    <string name="new_project">Nuevo proyecto</string>
+    <string name="settings_title">Motor visual &amp; Sistema</string>
+    <string name="reminder_channel_name">Recordatorios Fluid OS</string>
+    <string name="reminder_channel_desc">Recordatorios contextuales inteligentes basados en tus proyectos e ideas</string>
+</resources>
