@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -68,8 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.DashboardStats
+import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaFilterMode
 import com.example.data.model.IdeaItem
+import java.io.File
 import com.example.data.model.IdeaSortMode
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectAnalyticsItem
@@ -111,7 +114,7 @@ fun ProjectsScreen(
     onSelectFilterMode: (IdeaFilterMode) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectSortMode: (IdeaSortMode) -> Unit,
-    onCaptureInProject: (String, String) -> Unit,
+    onCaptureInProject: (String, String, List<Uri>) -> Unit,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
     onReclassifyIdea: (IdeaItem) -> Unit,
@@ -123,7 +126,12 @@ fun ProjectsScreen(
     onCancelReminder: (IdeaItem) -> Unit,
     onAddManualMinutes: (IdeaItem, Long) -> Unit,
     onDeleteIdea: (IdeaItem) -> Unit,
-    getRelatedIdeas: (IdeaItem) -> List<Pair<IdeaItem, String>> = { emptyList() }
+    getRelatedIdeas: (IdeaItem) -> List<Pair<IdeaItem, String>> = { emptyList() },
+    attachmentsByIdea: Map<String, List<IdeaAttachment>> = emptyMap(),
+    inspectAttachmentName: (Uri) -> String = { it.lastPathSegment.orEmpty().ifBlank { "archivo" } },
+    onAttachFilesToIdea: (String, List<Uri>) -> Unit = { _, _ -> },
+    onRemoveAttachment: (String, String) -> Unit = { _, _ -> },
+    resolveAttachmentFile: (IdeaAttachment) -> File? = { null }
 ) {
     val tokens = LocalFluidTokens.current
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -155,13 +163,18 @@ fun ProjectsScreen(
                 breakingDownIdeaId = breakingDownIdeaId,
                 autoScheduleReminders = autoScheduleReminders,
                 activeFocus = activeFocus,
+                attachmentsByIdea = attachmentsByIdea,
+                inspectAttachmentName = inspectAttachmentName,
+                onAttachFilesToIdea = onAttachFilesToIdea,
+                onRemoveAttachment = onRemoveAttachment,
+                resolveAttachmentFile = resolveAttachmentFile,
                 onBack = { onSelectProjectId(null) },
                 onEditProject = { editingProject = workspaceItem.project },
                 onDeleteProject = { projectToDelete = workspaceItem },
                 onSelectFilterMode = onSelectFilterMode,
                 onSearchQueryChange = onSearchQueryChange,
                 onSelectSortMode = onSelectSortMode,
-                onCaptureInProject = { text -> onCaptureInProject(text, workspaceItem.project.id) },
+                onCaptureInProject = { text, uris -> onCaptureInProject(text, workspaceItem.project.id, uris) },
                 onToggleComplete = onToggleComplete,
                 onToggleFocusTimer = onToggleFocusTimer,
                 onReclassifyIdea = onReclassifyIdea,

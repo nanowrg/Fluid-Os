@@ -1,8 +1,11 @@
 package com.example.viewmodel
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.attachments.IdeaAttachmentStore
+import com.example.data.model.IdeaAttachment
 import com.example.ai.BioneuralCacheStore
 import com.example.ai.BioneuralEngine
 import com.example.ai.GeminiApiException
@@ -95,8 +98,12 @@ class FluidViewModel(
     private val geminiKeyStore: GeminiApiKeyStore? = null,
     private val geminiRestClient: GeminiRestClient = GeminiRestClient(),
     private val bioneuralCacheStore: BioneuralCacheStore? = null,
+    private val attachmentStore: IdeaAttachmentStore? = null,
     private val onIdeasSnapshotUpdated: (List<IdeaItem>) -> Unit = {}
 ) : ViewModel() {
+
+    val attachmentsByIdea: StateFlow<Map<String, List<IdeaAttachment>>> =
+        attachmentStore?.attachmentsByIdea ?: MutableStateFlow(emptyMap<String, List<IdeaAttachment>>()).asStateFlow()
 
     val isOnline: StateFlow<Boolean> = connectivityObserver.observeIsOnline()
         .stateIn(
@@ -417,11 +424,42 @@ class FluidViewModel(
         }
     }
 
+    fun inspectAttachmentDisplayName(uri: Uri): String =
+        attachmentStore?.inspectUriDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank { "archivo" }
+
+    fun resolveAttachmentFile(attachment: IdeaAttachment): java.io.File? =
+        attachmentStore?.resolveFile(attachment)
+
+    fun attachFilesToIdea(ideaId: String, uris: List<Uri>) {
+        val store = attachmentStore ?: return
+        if (ideaId.isBlank() || uris.isEmpty()) return
+        viewModelScope.launch {
+            val summary = store.importFromUris(ideaId, uris)
+            _statusBannerMessage.value = when {
+                summary.added > 0 && summary.skippedTooLarge > 0 ->
+                    "Se adjuntaron ${summary.added} (${summary.skippedTooLarge} superan 50 MB)."
+                summary.added > 0 ->
+                    if (summary.added == 1) "Archivo adjuntado a la idea." else "${summary.added} archivos adjuntados."
+                summary.skippedTooLarge > 0 -> "El archivo supera el límite de 50 MB."
+                else -> "No se pudo adjuntar el archivo seleccionado."
+            }
+        }
+    }
+
+    fun removeAttachmentFromIdea(ideaId: String, attachmentId: String) {
+        val store = attachmentStore ?: return
+        viewModelScope.launch {
+            store.removeAttachment(ideaId, attachmentId)
+            _statusBannerMessage.value = "Adjunto eliminado."
+        }
+    }
+
     fun captureIdea(
         rawText: String,
         manualProjectId: String? = null,
         autoScheduleReminder: Boolean = true,
-        manualTags: List<String> = emptyList()
+        manualTags: List<String> = emptyList(),
+        pendingAttachmentUris: List<Uri> = emptyList()
     ) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty() || _isCapturing.value) return
@@ -515,6 +553,15 @@ class FluidViewModel(
                 )
 
                 createResult.onSuccess { newId ->
+                    var attachMsg = ""
+                    if (pendingAttachmentUris.isNotEmpty() && attachmentStore != null) {
+                        val summary = attachmentStore.importFromUris(newId, pendingAttachmentUris)
+                        if (summary.added > 0) {
+                            attachMsg = " · ${summary.added} ${if (summary.added == 1) "adjunto" else "adjuntos"}"
+                        } else if (summary.skippedTooLarge > 0) {
+                            attachMsg = " · archivo >50 MB omitido"
+                        }
+                    }
                     if (shouldSchedule && triggerAt > 0L) {
                         reminderScheduler.scheduleReminder(
                             ideaId = newId,
@@ -527,9 +574,9 @@ class FluidViewModel(
                         )
                     }
                     _statusBannerMessage.value = when {
-                        forceUncategorized -> "Idea añadida a tu bandeja."
-                        classification.isOfflineFallback -> "Guardada en «$finalProjectName» · Pendiente de IA"
-                        else -> "Clasificada en «$finalProjectName» · Prioridad ${classification.priorityScore}/100"
+                        forceUncategorized -> "Idea añadida a tu bandeja$attachMsg."
+                        classification.isOfflineFallback -> "Guardada en «$finalProjectName» · Pendiente de IA$attachMsg"
+                        else -> "Clasificada en «$finalProjectName» · Prioridad ${classification.priorityScore}/100$attachMsg"
                     }
                     triggerSilentTasksAutoSync()
                 }.onFailure { err ->
@@ -954,6 +1001,7 @@ class FluidViewModel(
                         reminderAtMillis = orig.reminderAtMillis,
                         reminderEnabled = orig.reminderEnabled
                     ).onSuccess { restoredId ->
+                        attachmentStore?.rebindIdeaId(orig.id, restoredId)
                         if (orig.subtasks.isNotEmpty()) {
                             repository.updateIdeaSubtasks(currentUserId, restoredId, orig.subtasks)
                         }

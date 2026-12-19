@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -76,17 +78,22 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaItem
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectCategory
 import com.example.data.model.SubtaskItem
 import com.example.data.model.UiState
+import com.example.ui.components.AttachmentViewerDialog
+import com.example.ui.components.CompactAttachmentChipRow
 import com.example.ui.components.FluidCard
 import com.example.ui.components.IdeaDetailBottomSheet
+import com.example.ui.components.PendingAttachmentsRow
 import com.example.ui.components.formatShortDateEs
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.LocalFluidTokens
 import com.example.viewmodel.ActiveFocusSession
+import java.io.File
 import java.util.Calendar
 
 private const val CAPTURE_MODE_UNCATEGORIZED = ""
@@ -103,7 +110,7 @@ fun IdeasScreen(
     isOnline: Boolean,
     autoScheduleReminders: Boolean,
     activeFocus: ActiveFocusSession?,
-    onCaptureIdea: (String, String?, List<String>) -> Unit,
+    onCaptureIdea: (String, String?, List<String>, List<Uri>) -> Unit,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
     onReclassifyIdea: (IdeaItem) -> Unit,
@@ -116,10 +123,16 @@ fun IdeasScreen(
     onCancelReminder: (IdeaItem) -> Unit,
     onAddManualMinutes: (IdeaItem, Long) -> Unit,
     onDeleteIdea: (IdeaItem) -> Unit,
-    getRelatedIdeas: (IdeaItem) -> List<Pair<IdeaItem, String>> = { emptyList() }
+    getRelatedIdeas: (IdeaItem) -> List<Pair<IdeaItem, String>> = { emptyList() },
+    attachmentsByIdea: Map<String, List<IdeaAttachment>> = emptyMap(),
+    inspectAttachmentName: (Uri) -> String = { it.lastPathSegment.orEmpty().ifBlank { "archivo" } },
+    onAttachFilesToIdea: (String, List<Uri>) -> Unit = { _, _ -> },
+    onRemoveAttachment: (String, String) -> Unit = { _, _ -> },
+    resolveAttachmentFile: (IdeaAttachment) -> File? = { null }
 ) {
     val tokens = LocalFluidTokens.current
     var captureText by remember { mutableStateOf("") }
+    var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showTaggingPanel by remember { mutableStateOf(false) }
     // "" = sin categoría (default), null = auto Gemini, non-blank = project id
     var selectedCaptureProjectId by remember { mutableStateOf<String?>(CAPTURE_MODE_UNCATEGORIZED) }
@@ -127,6 +140,7 @@ fun IdeasScreen(
     var newTagInput by remember { mutableStateOf("") }
     var showCompleted by remember { mutableStateOf(false) }
     var inspectedIdea by remember { mutableStateOf<IdeaItem?>(null) }
+    var viewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
     var voiceUnavailable by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialSharedText) {
@@ -163,6 +177,14 @@ fun IdeasScreen(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val attachLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            pendingUris = (pendingUris + uris).distinct().take(15)
+        }
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -201,12 +223,16 @@ fun IdeasScreen(
     }
 
     val submitCapture = {
-        if (captureText.isNotBlank() && !isCapturing) {
+        if ((captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing) {
             if (autoScheduleReminders && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            onCaptureIdea(captureText, selectedCaptureProjectId, captureTags)
+            val effectiveText = captureText.trim().ifBlank {
+                inspectAttachmentName(pendingUris.first())
+            }
+            onCaptureIdea(effectiveText, selectedCaptureProjectId, captureTags, pendingUris)
             captureText = ""
+            pendingUris = emptyList()
             captureTags = emptyList()
             newTagInput = ""
             selectedCaptureProjectId = CAPTURE_MODE_UNCATEGORIZED
@@ -251,15 +277,28 @@ fun IdeasScreen(
                             )
                         },
                         trailingIcon = {
-                            IconButton(
-                                onClick = launchVoiceCapture,
-                                modifier = Modifier.testTag("voice_capture_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Mic,
-                                    contentDescription = "Dictar idea por voz",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { attachLauncher.launch(arrayOf("*/*")) },
+                                    modifier = Modifier.testTag("capture_attach_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AttachFile,
+                                        contentDescription = "Adjuntar fotos, videos, PDF o archivos",
+                                        tint = if (pendingUris.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = launchVoiceCapture,
+                                    modifier = Modifier.testTag("voice_capture_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Mic,
+                                        contentDescription = "Dictar idea por voz",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         },
                         maxLines = 4,
@@ -270,6 +309,14 @@ fun IdeasScreen(
                             .fillMaxWidth()
                             .testTag("capture_input")
                     )
+
+                    if (pendingUris.isNotEmpty()) {
+                        PendingAttachmentsRow(
+                            items = pendingUris.map { uri ->
+                                inspectAttachmentName(uri) to { pendingUris = pendingUris - uri }
+                            }
+                        )
+                    }
 
                     if (voiceUnavailable) {
                         Text(
@@ -318,7 +365,7 @@ fun IdeasScreen(
 
                         Button(
                             onClick = submitCapture,
-                            enabled = captureText.isNotBlank() && !isCapturing,
+                            enabled = (captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing,
                             shape = tokens.buttonShape,
                             modifier = Modifier
                                 .height(48.dp)
@@ -582,6 +629,8 @@ fun IdeasScreen(
                             idea = idea,
                             isFocusActive = isFocusActive,
                             focusElapsedSeconds = if (isFocusActive) activeFocus.elapsedSeconds else 0L,
+                            attachments = attachmentsByIdea[idea.id].orEmpty(),
+                            onOpenAttachment = { viewingAttachment = it },
                             onToggleComplete = { onToggleComplete(idea) },
                             onToggleFocus = { onToggleFocusTimer(idea) },
                             onDelete = { onDeleteIdea(idea) },
@@ -608,6 +657,10 @@ fun IdeasScreen(
             isBreakingDown = breakingDownIdeaId == currentInspected.id,
             relatedIdeas = relatedIdeas,
             onOpenRelatedIdea = { related -> inspectedIdea = related },
+            attachments = attachmentsByIdea[currentInspected.id].orEmpty(),
+            onAttachFiles = { uris -> onAttachFilesToIdea(currentInspected.id, uris) },
+            onOpenAttachment = { viewingAttachment = it },
+            onRemoveAttachment = { att -> onRemoveAttachment(currentInspected.id, att.id) },
             onDismiss = { inspectedIdea = null },
             onSaveManual = { title, raw, summary, project, priority, score, estMins, tags ->
                 onUpdateIdeaManual(currentInspected, title, raw, summary, project, priority, score, estMins, tags)
@@ -631,6 +684,14 @@ fun IdeasScreen(
             }
         )
     }
+
+    viewingAttachment?.let { att ->
+        AttachmentViewerDialog(
+            attachment = att,
+            file = resolveAttachmentFile(att),
+            onDismiss = { viewingAttachment = null }
+        )
+    }
 }
 
 @Composable
@@ -638,6 +699,8 @@ private fun MinimalIdeaCard(
     idea: IdeaItem,
     isFocusActive: Boolean,
     focusElapsedSeconds: Long,
+    attachments: List<IdeaAttachment> = emptyList(),
+    onOpenAttachment: (IdeaAttachment) -> Unit = {},
     onToggleComplete: () -> Unit,
     onToggleFocus: () -> Unit,
     onDelete: () -> Unit,
@@ -668,122 +731,131 @@ private fun MinimalIdeaCard(
         accentBorderColor = if (isFocusActive) MaterialTheme.colorScheme.primary else null,
         onClick = onClick
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            IconButton(
-                onClick = onToggleComplete,
-                modifier = Modifier.testTag("complete_idea_${idea.id}")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (idea.completed) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                    contentDescription = if (idea.completed) "Marcar pendiente" else "Completar idea",
-                    tint = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+                IconButton(
+                    onClick = onToggleComplete,
+                    modifier = Modifier.testTag("complete_idea_${idea.id}")
+                ) {
+                    Icon(
+                        imageVector = if (idea.completed) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        contentDescription = if (idea.completed) "Marcar pendiente" else "Completar idea",
+                        tint = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = idea.title.ifBlank { idea.rawText },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (idea.completed) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (idea.dueAtMillis > 0L) {
-                    val isOverdue = !idea.completed && idea.dueAtMillis < System.currentTimeMillis()
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarToday,
-                            contentDescription = "Fecha límite",
-                            tint = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = formatShortDateEs(idea.dueAtMillis),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else if (idea.aiSummary.isNotBlank() && idea.aiSummary != idea.title) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
-                        text = idea.aiSummary,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = idea.title.ifBlank { idea.rawText },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textDecoration = if (idea.completed) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val metaParts = buildList {
+                        add(if (idea.completed) "Hecha" else "Pendiente")
+                        if (idea.dueAtMillis > 0L) {
+                            val isOverdue = !idea.completed && idea.dueAtMillis < System.currentTimeMillis()
+                            add((if (isOverdue) "Venció " else "Vence ") + formatShortDateEs(idea.dueAtMillis))
+                        }
+                        if (idea.reminderEnabled && idea.reminderAtMillis > 0L) {
+                            add("Rec. ${formatShortDateEs(idea.reminderAtMillis)}")
+                        }
+                        if (idea.focusMinutesLogged > 0L) {
+                            add("${idea.focusMinutesLogged} min")
+                        }
+                        if (attachments.isNotEmpty()) {
+                            add("${attachments.size} ${if (attachments.size == 1) "adjunto" else "adjuntos"}")
+                        }
+                    }
+                    Text(
+                        text = metaParts.joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!idea.completed) {
-                    if (isFocusActive) {
-                        Surface(
-                            onClick = onToggleFocus,
-                            shape = tokens.chipShape,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("focus_idea_${idea.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!idea.completed) {
+                        if (isFocusActive) {
+                            Surface(
+                                onClick = onToggleFocus,
+                                shape = tokens.chipShape,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("focus_idea_${idea.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Stop,
+                                        contentDescription = "Detener foco",
+                                        tint = MaterialTheme.colorScheme.onError,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = formatTimer(focusElapsedSeconds),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onError
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onToggleFocus,
+                                modifier = Modifier.testTag("focus_idea_${idea.id}")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Stop,
-                                    contentDescription = "Detener foco",
-                                    tint = MaterialTheme.colorScheme.onError,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = formatTimer(focusElapsedSeconds),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onError
+                                    imageVector = Icons.Outlined.PlayArrow,
+                                    contentDescription = "Iniciar foco",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
-                    } else {
-                        IconButton(
-                            onClick = onToggleFocus,
-                            modifier = Modifier.testTag("focus_idea_${idea.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PlayArrow,
-                                contentDescription = "Iniciar foco",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    }
+
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("delete_idea_${idea.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Eliminar idea",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
+            }
 
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag("delete_idea_${idea.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Eliminar idea",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+            if (attachments.isNotEmpty()) {
+                CompactAttachmentChipRow(
+                    attachments = attachments,
+                    onOpenAttachment = onOpenAttachment,
+                    modifier = Modifier.padding(start = 48.dp, end = 8.dp, bottom = 4.dp)
+                )
             }
         }
     }

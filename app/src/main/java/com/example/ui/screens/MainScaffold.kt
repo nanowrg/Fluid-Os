@@ -94,6 +94,7 @@ import com.example.ai.BioneuralCacheStore
 import com.example.ai.GeminiApiKeyStore
 import com.example.ai.GeminiIdeaClassifier
 import com.example.auth.signOut
+import com.example.data.attachments.IdeaAttachmentStore
 import com.example.data.model.UiState
 import com.example.data.preferences.ThemePreferencesRepository
 import com.example.data.preferences.UserVisualPreferences
@@ -174,6 +175,7 @@ fun MainScaffold(
                     tasksSyncManager = GoogleTasksSyncManager(app),
                     geminiKeyStore = keyStore,
                     bioneuralCacheStore = BioneuralCacheStore(app),
+                    attachmentStore = IdeaAttachmentStore(app),
                     onIdeasSnapshotUpdated = { snapshot ->
                         WidgetSnapshotCache.saveSnapshot(app, snapshot)
                         FluidIdeasWidgetProvider.refreshAll(app)
@@ -208,6 +210,7 @@ fun MainScaffold(
     val bioEnergyLevel by viewModel.bioEnergyLevel.collectAsStateWithLifecycle()
     val neuralUiState by viewModel.neuralUiState.collectAsStateWithLifecycle()
     val currentNeuralPulse by viewModel.currentNeuralPulse.collectAsStateWithLifecycle()
+    val attachmentsByIdea by viewModel.attachmentsByIdea.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
@@ -366,12 +369,13 @@ fun MainScaffold(
                                         isOnline = isOnline,
                                         autoScheduleReminders = preferences.smartRemindersAutoSchedule,
                                         activeFocus = activeFocus,
-                                        onCaptureIdea = { text, projId, tags ->
+                                        onCaptureIdea = { text, projId, tags, uris ->
                                             viewModel.captureIdea(
                                                 rawText = text,
                                                 manualProjectId = projId,
                                                 autoScheduleReminder = preferences.smartRemindersAutoSchedule,
-                                                manualTags = tags
+                                                manualTags = tags,
+                                                pendingAttachmentUris = uris
                                             )
                                         },
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
@@ -386,7 +390,12 @@ fun MainScaffold(
                                         onCancelReminder = viewModel::cancelIdeaReminder,
                                         onAddManualMinutes = viewModel::addManualFocusMinutes,
                                         onDeleteIdea = viewModel::deleteIdea,
-                                        getRelatedIdeas = viewModel::getRelatedIdeas
+                                        getRelatedIdeas = viewModel::getRelatedIdeas,
+                                        attachmentsByIdea = attachmentsByIdea,
+                                        inspectAttachmentName = viewModel::inspectAttachmentDisplayName,
+                                        onAttachFilesToIdea = viewModel::attachFilesToIdea,
+                                        onRemoveAttachment = viewModel::removeAttachmentFromIdea,
+                                        resolveAttachmentFile = viewModel::resolveAttachmentFile
                                     )
 
                                     FluidTab.PROJECTS -> ProjectsScreen(
@@ -416,11 +425,12 @@ fun MainScaffold(
                                         onSelectFilterMode = viewModel::setFilterMode,
                                         onSearchQueryChange = viewModel::setSearchQuery,
                                         onSelectSortMode = viewModel::setSortMode,
-                                        onCaptureInProject = { text, projectId ->
+                                        onCaptureInProject = { text, projectId, uris ->
                                             viewModel.captureIdea(
                                                 rawText = text,
                                                 manualProjectId = projectId,
-                                                autoScheduleReminder = preferences.smartRemindersAutoSchedule
+                                                autoScheduleReminder = preferences.smartRemindersAutoSchedule,
+                                                pendingAttachmentUris = uris
                                             )
                                         },
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
@@ -434,7 +444,12 @@ fun MainScaffold(
                                         onCancelReminder = viewModel::cancelIdeaReminder,
                                         onAddManualMinutes = viewModel::addManualFocusMinutes,
                                         onDeleteIdea = viewModel::deleteIdea,
-                                        getRelatedIdeas = viewModel::getRelatedIdeas
+                                        getRelatedIdeas = viewModel::getRelatedIdeas,
+                                        attachmentsByIdea = attachmentsByIdea,
+                                        inspectAttachmentName = viewModel::inspectAttachmentDisplayName,
+                                        onAttachFilesToIdea = viewModel::attachFilesToIdea,
+                                        onRemoveAttachment = viewModel::removeAttachmentFromIdea,
+                                        resolveAttachmentFile = viewModel::resolveAttachmentFile
                                     )
 
                                     FluidTab.STATS -> StatsScreen(

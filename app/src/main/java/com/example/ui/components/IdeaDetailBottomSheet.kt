@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaItem
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectCategory
@@ -79,6 +83,10 @@ fun IdeaDetailBottomSheet(
     isBreakingDown: Boolean = false,
     relatedIdeas: List<Pair<IdeaItem, String>> = emptyList(),
     onOpenRelatedIdea: (IdeaItem) -> Unit = {},
+    attachments: List<IdeaAttachment> = emptyList(),
+    onAttachFiles: (List<Uri>) -> Unit = {},
+    onOpenAttachment: (IdeaAttachment) -> Unit = {},
+    onRemoveAttachment: (IdeaAttachment) -> Unit = {},
     onDismiss: () -> Unit,
     onSaveManual: (String, String, String, ProjectCategory?, PriorityLevel, Int, Int, List<String>) -> Unit,
     onGenerateSubtasks: () -> Unit = {},
@@ -106,6 +114,14 @@ fun IdeaDetailBottomSheet(
     var showDatePicker by remember { mutableStateOf(false) }
     var pendingPickedDateMillis by remember { mutableStateOf<Long?>(null) }
     val subtasks = remember(idea.subtasks) { idea.parsedSubtasks }
+
+    val attachPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onAttachFiles(uris)
+        }
+    }
 
     val addTagAction = {
         val cleaned = newTagText.trim().removePrefix("#").lowercase()
@@ -190,6 +206,15 @@ fun IdeaDetailBottomSheet(
                     maxLines = 3,
                     shape = tokens.buttonShape,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            item(key = "idea_attachments_section") {
+                IdeaAttachmentsSection(
+                    attachments = attachments,
+                    onAddAttachmentsClick = { attachPickerLauncher.launch(arrayOf("*/*")) },
+                    onOpenAttachment = onOpenAttachment,
+                    onRemoveAttachment = onRemoveAttachment
                 )
             }
 
