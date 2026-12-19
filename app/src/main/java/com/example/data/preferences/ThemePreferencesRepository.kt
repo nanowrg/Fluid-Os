@@ -15,9 +15,10 @@ import kotlinx.coroutines.flow.map
 private val Context.fluidDataStore: DataStore<Preferences> by preferencesDataStore(name = "fluid_os_prefs")
 
 data class UserVisualPreferences(
-    val themeStyle: FluidThemeStyle = FluidThemeStyle.BRUTALIST,
+    val themeStyle: FluidThemeStyle = FluidThemeStyle.EXPRESSIVE,
     val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
-    val smartRemindersAutoSchedule: Boolean = true
+    val smartRemindersAutoSchedule: Boolean = true,
+    val googleTasksEnabled: Boolean = false
 )
 
 class ThemePreferencesRepository(context: Context) {
@@ -27,13 +28,15 @@ class ThemePreferencesRepository(context: Context) {
         val THEME_STYLE = stringPreferencesKey("theme_style")
         val APPEARANCE_MODE = stringPreferencesKey("appearance_mode")
         val SMART_REMINDERS_AUTO = booleanPreferencesKey("smart_reminders_auto")
+        val GOOGLE_TASKS_ENABLED = booleanPreferencesKey("google_tasks_enabled")
     }
 
     val preferencesFlow: Flow<UserVisualPreferences> = appContext.fluidDataStore.data.map { prefs ->
         UserVisualPreferences(
             themeStyle = FluidThemeStyle.fromId(prefs[Keys.THEME_STYLE]),
             appearanceMode = ThemeAppearanceMode.fromId(prefs[Keys.APPEARANCE_MODE]),
-            smartRemindersAutoSchedule = prefs[Keys.SMART_REMINDERS_AUTO] ?: true
+            smartRemindersAutoSchedule = prefs[Keys.SMART_REMINDERS_AUTO] ?: true,
+            googleTasksEnabled = prefs[Keys.GOOGLE_TASKS_ENABLED] ?: false
         )
     }
 
@@ -52,6 +55,12 @@ class ThemePreferencesRepository(context: Context) {
     suspend fun setSmartRemindersAutoSchedule(enabled: Boolean) {
         appContext.fluidDataStore.edit { prefs ->
             prefs[Keys.SMART_REMINDERS_AUTO] = enabled
+        }
+    }
+
+    suspend fun setGoogleTasksEnabled(enabled: Boolean) {
+        appContext.fluidDataStore.edit { prefs ->
+            prefs[Keys.GOOGLE_TASKS_ENABLED] = enabled
         }
     }
 }

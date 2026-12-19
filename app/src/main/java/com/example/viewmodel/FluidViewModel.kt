@@ -15,6 +15,8 @@ import com.example.data.model.UiState
 import com.example.data.repository.FluidDataSource
 import com.example.data.repository.NetworkConnectivityObserver
 import com.example.notifications.ReminderScheduler
+import com.example.tasks.GoogleTasksSyncManager
+import com.example.tasks.GoogleTasksUnauthorizedException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -41,12 +43,19 @@ data class ActiveFocusSession(
     val elapsedSeconds: Long
 )
 
+data class GoogleTasksUiState(
+    val isSyncing: Boolean = false,
+    val lastSyncMessage: String? = null,
+    val errorMessage: String? = null
+)
+
 class FluidViewModel(
     private val repository: FluidDataSource,
     private val classifier: GeminiIdeaClassifier,
     private val connectivityObserver: NetworkConnectivityObserver,
     private val reminderScheduler: ReminderScheduler,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val tasksSyncManager: GoogleTasksSyncManager? = null
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = connectivityObserver.observeIsOnline()
@@ -119,6 +128,9 @@ class FluidViewModel(
 
     private val _aiDigestState = MutableStateFlow<AiInsightState>(AiInsightState.Idle)
     val aiDigestState: StateFlow<AiInsightState> = _aiDigestState.asStateFlow()
+
+    private val _googleTasksState = MutableStateFlow(GoogleTasksUiState())
+    val googleTasksState: StateFlow<GoogleTasksUiState> = _googleTasksState.asStateFlow()
 
     private var timerJob: Job? = null
 
@@ -635,6 +647,59 @@ class FluidViewModel(
         minutes < 60 -> "$minutes min"
         minutes % 60 == 0 -> "${minutes / 60} h"
         else -> "${minutes / 60} h ${minutes % 60} m"
+    }
+
+    fun syncWithGoogleTasks(accessToken: String, onFinished: (Boolean) -> Unit = {}) {
+        val manager = tasksSyncManager ?: run {
+            _googleTasksState.value = GoogleTasksUiState(errorMessage = "Sincronizador de Google Tasks no disponible.")
+            onFinished(false)
+            return
+        }
+        if (!isOnline.value) {
+            _googleTasksState.value = GoogleTasksUiState(errorMessage = "Conéctate a internet para sincronizar Google Tasks.")
+            onFinished(false)
+            return
+        }
+        if (_googleTasksState.value.isSyncing) return
+
+        val projects = (projectsState.value as? UiState.Success)?.data ?: emptyList()
+        val ideas = (ideasState.value as? UiState.Success)?.data ?: emptyList()
+
+        viewModelScope.launch {
+            _googleTasksState.value = GoogleTasksUiState(isSyncing = true)
+            val result = manager.sync(
+                accessToken = accessToken,
+                repository = repository,
+                userId = currentUserId,
+                currentProjects = projects,
+                currentIdeas = ideas
+            )
+            result.onSuccess { summary ->
+                val msg = "Sincronizado: ${summary.pushedToGoogle} enviadas · ${summary.pulledFromGoogle} importadas"
+                _googleTasksState.value = GoogleTasksUiState(isSyncing = false, lastSyncMessage = msg)
+                _statusBannerMessage.value = "Google Tasks · $msg"
+                onFinished(true)
+            }.onFailure { err ->
+                val msg = if (err is GoogleTasksUnauthorizedException) {
+                    "La autorización expiró. Pulsa sincronizar para renovarla."
+                } else {
+                    err.localizedMessage ?: "No se pudo sincronizar con Google Tasks."
+                }
+                _googleTasksState.value = GoogleTasksUiState(isSyncing = false, errorMessage = msg)
+                onFinished(false)
+            }
+        }
+    }
+
+    fun reportGoogleTasksError(message: String) {
+        _googleTasksState.value = GoogleTasksUiState(isSyncing = false, errorMessage = message)
+    }
+
+    fun disconnectGoogleTasks() {
+        viewModelScope.launch {
+            tasksSyncManager?.clearLocalMapping()
+            _googleTasksState.value = GoogleTasksUiState()
+        }
     }
 
     override fun onCleared() {

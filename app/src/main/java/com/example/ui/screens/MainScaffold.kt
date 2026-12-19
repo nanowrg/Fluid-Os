@@ -22,18 +22,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
@@ -69,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -95,8 +90,8 @@ import com.example.data.repository.FluidRepository
 import com.example.data.repository.LocalGuestRepository
 import com.example.data.repository.NetworkConnectivityObserver
 import com.example.notifications.ReminderScheduler
+import com.example.tasks.GoogleTasksSyncManager
 import com.example.ui.components.FluidBackdrop
-import com.example.ui.components.FluidSectionDivider
 import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
@@ -107,15 +102,13 @@ import kotlinx.coroutines.launch
 
 enum class FluidTab(
     val labelRes: Int,
-    val brutalCode: String,
-    val cyberCode: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    IDEAS(R.string.nav_ideas, "IDEAS", "01_IDEAS", Icons.Filled.Lightbulb, Icons.Outlined.Lightbulb),
-    PROJECTS(R.string.nav_projects, "PROY", "02_MODS", Icons.Filled.Folder, Icons.Outlined.Folder),
-    STATS(R.string.nav_stats, "STATS", "03_DATA", Icons.Filled.BarChart, Icons.Outlined.BarChart),
-    SETTINGS(R.string.nav_settings, "AJUST", "04_SYS", Icons.Filled.Settings, Icons.Outlined.Settings)
+    IDEAS(R.string.nav_ideas, Icons.Filled.Lightbulb, Icons.Outlined.Lightbulb),
+    PROJECTS(R.string.nav_projects, Icons.Filled.Folder, Icons.Outlined.Folder),
+    STATS(R.string.nav_stats, Icons.Filled.BarChart, Icons.Outlined.BarChart),
+    SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
 @Composable
@@ -159,7 +152,8 @@ fun MainScaffold(
                     classifier = GeminiIdeaClassifier(),
                     connectivityObserver = NetworkConnectivityObserver(app),
                     reminderScheduler = ReminderScheduler(app),
-                    currentUserId = sessionKey
+                    currentUserId = sessionKey,
+                    tasksSyncManager = GoogleTasksSyncManager(app)
                 )
             }
         }
@@ -176,6 +170,7 @@ fun MainScaffold(
     val activeFocus by viewModel.activeFocus.collectAsStateWithLifecycle()
     val dashboardStats by viewModel.dashboardStats.collectAsStateWithLifecycle()
     val aiDigestState by viewModel.aiDigestState.collectAsStateWithLifecycle()
+    val googleTasksState by viewModel.googleTasksState.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
 
@@ -197,7 +192,11 @@ fun MainScaffold(
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        containerColor = if (tokens.isAmoled) {
+                            Color.Black
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                        },
                         modifier = Modifier
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -214,15 +213,7 @@ fun MainScaffold(
                                         contentDescription = stringResource(tab.labelRes)
                                     )
                                 },
-                                label = {
-                                    Text(
-                                        text = when (tokens.style) {
-                                            FluidThemeStyle.BRUTALIST -> tab.brutalCode
-                                            FluidThemeStyle.MINIMALIST -> stringResource(tab.labelRes)
-                                            FluidThemeStyle.CYBERPUNK -> tab.cyberCode
-                                        }
-                                    )
-                                }
+                                label = { Text(text = stringResource(tab.labelRes)) }
                             )
                         }
                     }
@@ -233,9 +224,8 @@ fun MainScaffold(
                     containerColor = Color.Transparent,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
-                        ThemedTopBar(
-                            style = tokens.style,
-                            themeTitle = preferences.themeStyle.title,
+                        ExpressiveTopBar(
+                            subtitle = preferences.themeStyle.title,
                             isAuthenticated = isAuthenticated,
                             isOnline = isOnline,
                             activeFocus = activeFocus,
@@ -247,8 +237,7 @@ fun MainScaffold(
                     },
                     bottomBar = {
                         if (!useRail) {
-                            ThemedBottomBar(
-                                style = tokens.style,
+                            ExpressiveBottomBar(
                                 selectedTab = selectedTab,
                                 onSelectTab = { selectedTab = it }
                             )
@@ -350,6 +339,19 @@ fun MainScaffold(
                                             )
                                         },
                                         onSyncPendingOffline = viewModel::syncPendingOfflineIdeas,
+                                        googleTasksState = googleTasksState,
+                                        onGoogleTasksTokenAcquired = { token ->
+                                            viewModel.syncWithGoogleTasks(token) { ok ->
+                                                if (ok) {
+                                                    scope.launch { preferencesRepository.setGoogleTasksEnabled(true) }
+                                                }
+                                            }
+                                        },
+                                        onGoogleTasksAuthError = viewModel::reportGoogleTasksError,
+                                        onDisconnectGoogleTasks = {
+                                            viewModel.disconnectGoogleTasks()
+                                            scope.launch { preferencesRepository.setGoogleTasksEnabled(false) }
+                                        },
                                         onAuthSuccess = onAuthSuccess,
                                         onSignOut = {
                                             signOut(credentialManager, scope)
@@ -366,9 +368,8 @@ fun MainScaffold(
 }
 
 @Composable
-private fun ThemedTopBar(
-    style: FluidThemeStyle,
-    themeTitle: String,
+private fun ExpressiveTopBar(
+    subtitle: String,
     isAuthenticated: Boolean,
     isOnline: Boolean,
     activeFocus: ActiveFocusSession?,
@@ -378,10 +379,10 @@ private fun ThemedTopBar(
     onDismissBanner: () -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    val headerBg = when (style) {
-        FluidThemeStyle.BRUTALIST -> MaterialTheme.colorScheme.surface
-        FluidThemeStyle.MINIMALIST -> MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
-        FluidThemeStyle.CYBERPUNK -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    val headerBg = if (tokens.isAmoled) {
+        Color.Black
+    } else {
+        MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
     }
 
     Column(
@@ -393,61 +394,37 @@ private fun ThemedTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = if (style == FluidThemeStyle.MINIMALIST) 20.dp else 16.dp,
-                    vertical = if (style == FluidThemeStyle.MINIMALIST) 12.dp else 10.dp
-                ),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val logoShape = when (style) {
-                    FluidThemeStyle.BRUTALIST -> RoundedCornerShape(0.dp)
-                    FluidThemeStyle.MINIMALIST -> CircleShape
-                    FluidThemeStyle.CYBERPUNK -> CutCornerShape(8.dp)
-                }
                 Image(
                     painter = painterResource(id = R.drawable.img_fluid_os_icon),
                     contentDescription = "Fluid OS",
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(logoShape)
+                        .size(38.dp)
+                        .clip(CircleShape)
                         .border(
-                            width = if (style == FluidThemeStyle.BRUTALIST) 2.dp else 1.5.dp,
-                            color = if (style == FluidThemeStyle.CYBERPUNK) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outline
-                            },
-                            shape = logoShape
+                            width = 1.2.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape
                         ),
                     contentScale = ContentScale.Crop
                 )
                 Column {
                     Text(
-                        text = when (style) {
-                            FluidThemeStyle.BRUTALIST -> "FLUID // OS"
-                            FluidThemeStyle.MINIMALIST -> "Fluid OS"
-                            FluidThemeStyle.CYBERPUNK -> "[FLUID_OS :: V4]"
-                        },
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = when (style) {
-                            FluidThemeStyle.BRUTALIST -> "SISTEMA_IDEA_INDEX // 001"
-                            FluidThemeStyle.MINIMALIST -> themeTitle
-                            FluidThemeStyle.CYBERPUNK -> "SYS://NEURAL_CORE_ONLINE"
-                        },
+                        text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (style == FluidThemeStyle.CYBERPUNK) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -461,11 +438,6 @@ private fun ThemedTopBar(
                         onClick = onStopFocus,
                         shape = tokens.chipShape,
                         color = MaterialTheme.colorScheme.errorContainer,
-                        border = if (style != FluidThemeStyle.MINIMALIST) {
-                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
-                        } else {
-                            null
-                        },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Row(
@@ -496,16 +468,15 @@ private fun ThemedTopBar(
                         isOnline -> MaterialTheme.colorScheme.surfaceContainerHigh
                         else -> MaterialTheme.colorScheme.tertiaryContainer
                     },
-                    border = when (style) {
-                        FluidThemeStyle.BRUTALIST -> BorderStroke(2.dp, tokens.borderColor)
-                        FluidThemeStyle.MINIMALIST -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
-                        FluidThemeStyle.CYBERPUNK -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
-                    },
+                    border = BorderStroke(
+                        width = if (tokens.isAmoled) 1.dp else 0.8.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -524,10 +495,7 @@ private fun ThemedTopBar(
                         )
                         Text(
                             text = when {
-                                !isAuthenticated && style == FluidThemeStyle.BRUTALIST -> "LOCAL"
-                                !isAuthenticated && style == FluidThemeStyle.CYBERPUNK -> "LCL_MEM"
                                 !isAuthenticated -> "Local"
-                                isOnline && style == FluidThemeStyle.CYBERPUNK -> "NET_OK"
                                 isOnline -> "Cloud"
                                 else -> "Offline"
                             },
@@ -539,16 +507,14 @@ private fun ThemedTopBar(
             }
         }
 
-        if (style != FluidThemeStyle.MINIMALIST) {
-            FluidSectionDivider()
-        }
-
         AnimatedVisibility(visible = !statusBanner.isNullOrBlank()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -574,208 +540,79 @@ private fun ThemedTopBar(
 }
 
 @Composable
-private fun ThemedBottomBar(
-    style: FluidThemeStyle,
+private fun ExpressiveBottomBar(
     selectedTab: FluidTab,
     onSelectTab: (FluidTab) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    when (style) {
-        FluidThemeStyle.BRUTALIST -> {
-            // Stark full-width grid dock with inverted solid active cell & 2dp structural dividers
-            Column(
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = if (tokens.isAmoled) {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            } else {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+            },
+            tonalElevation = if (tokens.isAmoled) 0.dp else 6.dp,
+            shadowElevation = if (tokens.isAmoled || tokens.isDark) 0.dp else 8.dp,
+            border = BorderStroke(
+                width = if (tokens.isAmoled) 1.dp else 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (tokens.isAmoled) 0.9f else 0.65f)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(tokens.borderColor)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(62.dp)
-                ) {
-                    FluidTab.entries.forEachIndexed { idx, tab ->
-                        val isSelected = selectedTab == tab
-                        val cellBg = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-                        val cellFg = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .background(cellBg)
-                                .clickable { onSelectTab(tab) }
-                                .testTag("nav_tab_${tab.name.lowercase()}"),
-                            contentAlignment = Alignment.Center
+                FluidTab.entries.forEach { tab ->
+                    val isSelected = selectedTab == tab
+                    val pillColor = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    }
+                    val fgColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(pillColor)
+                            .clickable { onSelectTab(tab) }
+                            .padding(vertical = 6.dp)
+                            .testTag("nav_tab_${tab.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = stringResource(tab.labelRes),
-                                    tint = cellFg,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = if (isSelected) "[${tab.brutalCode}]" else tab.brutalCode,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cellFg
-                                )
-                            }
-                        }
-                        if (idx < FluidTab.entries.lastIndex) {
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .fillMaxHeight()
-                                    .background(tokens.borderColor)
+                            Icon(
+                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = stringResource(tab.labelRes),
+                                tint = fgColor,
+                                modifier = Modifier.size(21.dp)
                             )
-                        }
-                    }
-                }
-            }
-        }
-
-        FluidThemeStyle.MINIMALIST -> {
-            // Detached floating capsule pill dock
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    tonalElevation = 6.dp,
-                    shadowElevation = 10.dp,
-                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FluidTab.entries.forEach { tab ->
-                            val isSelected = selectedTab == tab
-                            val pillColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                Color.Transparent
-                            }
-                            val fgColor = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 52.dp)
-                                    .clip(RoundedCornerShape(26.dp))
-                                    .background(pillColor)
-                                    .clickable { onSelectTab(tab) }
-                                    .padding(vertical = 6.dp)
-                                    .testTag("nav_tab_${tab.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes),
-                                        tint = fgColor,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(tab.labelRes),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = fgColor,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        FluidThemeStyle.CYBERPUNK -> {
-            // Angled chamfered HUD command deck with glowing neon underline
-            val primary = MaterialTheme.colorScheme.primary
-            val secondary = MaterialTheme.colorScheme.secondary
-            val deckShape = CutCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Surface(
-                    shape = deckShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    border = BorderStroke(1.5.dp, Brush.horizontalGradient(listOf(primary, secondary))),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FluidTab.entries.forEach { tab ->
-                            val isSelected = selectedTab == tab
-                            val fg = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 56.dp)
-                                    .clip(CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp))
-                                    .background(if (isSelected) primary.copy(alpha = 0.14f) else Color.Transparent)
-                                    .clickable { onSelectTab(tab) }
-                                    .padding(vertical = 6.dp)
-                                    .testTag("nav_tab_${tab.name.lowercase()}"),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Icon(
-                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = stringResource(tab.labelRes),
-                                    tint = fg,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = tab.cyberCode,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = fg,
-                                    maxLines = 1
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.65f)
-                                        .height(2.dp)
-                                        .background(
-                                            if (isSelected) Brush.horizontalGradient(listOf(primary, secondary))
-                                            else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                                        )
-                                )
-                            }
+                            Text(
+                                text = stringResource(tab.labelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fgColor,
+                                maxLines = 1
+                            )
                         }
                     }
                 }

@@ -1,45 +1,57 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 @Composable
 fun FluidOsTheme(
-    themeStyle: FluidThemeStyle = FluidThemeStyle.BRUTALIST,
+    themeStyle: FluidThemeStyle = FluidThemeStyle.EXPRESSIVE,
     appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val isDark = when (appearanceMode) {
-        ThemeAppearanceMode.AUTO -> systemDark
-        ThemeAppearanceMode.LIGHT -> false
-        ThemeAppearanceMode.DARK -> true
+    val isAmoled = themeStyle == FluidThemeStyle.AMOLED
+    val isDark = if (isAmoled) {
+        true
+    } else {
+        when (appearanceMode) {
+            ThemeAppearanceMode.AUTO -> systemDark
+            ThemeAppearanceMode.LIGHT -> false
+            ThemeAppearanceMode.DARK -> true
+        }
     }
 
-    val targetScheme = when (themeStyle) {
-        FluidThemeStyle.BRUTALIST -> if (isDark) BrutalistDarkScheme else BrutalistLightScheme
-        FluidThemeStyle.MINIMALIST -> if (isDark) MinimalistDarkScheme else MinimalistLightScheme
-        FluidThemeStyle.CYBERPUNK -> if (isDark) CyberpunkDarkScheme else CyberpunkLightScheme
+    val useDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val baseScheme: ColorScheme = when {
+        useDynamicColor && isDark -> dynamicDarkColorScheme(context)
+        useDynamicColor && !isDark -> dynamicLightColorScheme(context)
+        isDark -> ExpressiveDarkScheme
+        else -> ExpressiveLightScheme
     }
 
-    val animSpec = tween<Color>(durationMillis = 360)
+    val targetScheme: ColorScheme = if (isAmoled) baseScheme.toAmoledPureBlack() else baseScheme
+
+    val animSpec = tween<Color>(durationMillis = 320)
     val primary by animateColorAsState(targetScheme.primary, animSpec, label = "primary")
     val onPrimary by animateColorAsState(targetScheme.onPrimary, animSpec, label = "onPrimary")
     val primaryContainer by animateColorAsState(targetScheme.primaryContainer, animSpec, label = "primaryContainer")
@@ -67,6 +79,8 @@ fun FluidOsTheme(
     val outlineVariant by animateColorAsState(targetScheme.outlineVariant, animSpec, label = "outlineVariant")
     val error by animateColorAsState(targetScheme.error, animSpec, label = "error")
     val onError by animateColorAsState(targetScheme.onError, animSpec, label = "onError")
+    val errorContainer by animateColorAsState(targetScheme.errorContainer, animSpec, label = "errorContainer")
+    val onErrorContainer by animateColorAsState(targetScheme.onErrorContainer, animSpec, label = "onErrorContainer")
 
     val animatedColorScheme: ColorScheme = targetScheme.copy(
         primary = primary,
@@ -95,146 +109,36 @@ fun FluidOsTheme(
         outline = outline,
         outlineVariant = outlineVariant,
         error = error,
-        onError = onError
+        onError = onError,
+        errorContainer = errorContainer,
+        onErrorContainer = onErrorContainer
     )
 
-    val cardCorner by animateDpAsState(
-        targetValue = when (themeStyle) {
-            FluidThemeStyle.BRUTALIST -> 0.dp
-            FluidThemeStyle.MINIMALIST -> 26.dp
-            FluidThemeStyle.CYBERPUNK -> 14.dp
-        },
-        animationSpec = tween(320),
-        label = "cardCorner"
-    )
-    val chipCorner by animateDpAsState(
-        targetValue = when (themeStyle) {
-            FluidThemeStyle.BRUTALIST -> 0.dp
-            FluidThemeStyle.MINIMALIST -> 24.dp
-            FluidThemeStyle.CYBERPUNK -> 6.dp
-        },
-        animationSpec = tween(320),
-        label = "chipCorner"
-    )
-    val buttonCorner by animateDpAsState(
-        targetValue = when (themeStyle) {
-            FluidThemeStyle.BRUTALIST -> 0.dp
-            FluidThemeStyle.MINIMALIST -> 20.dp
-            FluidThemeStyle.CYBERPUNK -> 10.dp
-        },
-        animationSpec = tween(320),
-        label = "buttonCorner"
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = when (themeStyle) {
-            FluidThemeStyle.BRUTALIST -> 2.5.dp
-            FluidThemeStyle.MINIMALIST -> 0.8.dp
-            FluidThemeStyle.CYBERPUNK -> 1.5.dp
-        },
-        animationSpec = tween(320),
-        label = "borderWidth"
-    )
-    val shadowOffset by animateDpAsState(
-        targetValue = when (themeStyle) {
-            FluidThemeStyle.BRUTALIST -> 5.dp
-            FluidThemeStyle.MINIMALIST -> 0.dp
-            FluidThemeStyle.CYBERPUNK -> 3.dp
-        },
-        animationSpec = tween(320),
-        label = "shadowOffset"
+    val tokens = FluidDesignTokens(
+        style = themeStyle,
+        isDark = isDark,
+        isAmoled = isAmoled,
+        cardCornerRadius = 26.dp,
+        chipCornerRadius = 50.dp,
+        buttonCornerRadius = 20.dp,
+        borderWidth = if (isAmoled) 1.dp else 0.8.dp,
+        borderColor = if (isAmoled) Color(0xFF282828) else outlineVariant.copy(alpha = 0.65f),
+        priorityUrgentColor = if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48),
+        priorityHighColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+        priorityMediumColor = primary,
+        priorityLowColor = onSurfaceVariant,
+        successColor = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
+        warningColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
+        animationDurationMs = 300,
+        springDamping = Spring.DampingRatioLowBouncy,
+        springStiffness = Spring.StiffnessMediumLow
     )
 
-    val tokens = when (themeStyle) {
-        FluidThemeStyle.BRUTALIST -> FluidDesignTokens(
-            style = themeStyle,
-            isDark = isDark,
-            cardCornerRadius = cardCorner,
-            chipCornerRadius = chipCorner,
-            buttonCornerRadius = buttonCorner,
-            borderWidth = borderWidth,
-            shadowOffset = shadowOffset,
-            borderColor = outline,
-            hardShadowColor = if (isDark) Color(0xFFD9FF00) else Color(0xFF0D0D0D),
-            priorityUrgentColor = Color(0xFFFF3B00),
-            priorityHighColor = if (isDark) Color(0xFFD9FF00) else Color(0xFF0D0D0D),
-            priorityMediumColor = if (isDark) Color(0xFFA3A39B) else Color(0xFF52524C),
-            priorityLowColor = if (isDark) Color(0xFF6B6B64) else Color(0xFF8A8A82),
-            successColor = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D),
-            warningColor = if (isDark) Color(0xFFFACC15) else Color(0xFFD97706),
-            animationDurationMs = 150,
-            springDamping = Spring.DampingRatioNoBouncy,
-            springStiffness = Spring.StiffnessHigh,
-            uppercaseHeaders = true
-        )
-
-        FluidThemeStyle.MINIMALIST -> FluidDesignTokens(
-            style = themeStyle,
-            isDark = isDark,
-            cardCornerRadius = cardCorner,
-            chipCornerRadius = chipCorner,
-            buttonCornerRadius = buttonCorner,
-            borderWidth = borderWidth,
-            shadowOffset = shadowOffset,
-            borderColor = outlineVariant.copy(alpha = 0.7f),
-            hardShadowColor = Color.Transparent,
-            priorityUrgentColor = if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48),
-            priorityHighColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
-            priorityMediumColor = primary,
-            priorityLowColor = onSurfaceVariant,
-            successColor = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
-            warningColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
-            animationDurationMs = 340,
-            springDamping = Spring.DampingRatioLowBouncy,
-            springStiffness = Spring.StiffnessMediumLow,
-            uppercaseHeaders = false
-        )
-
-        FluidThemeStyle.CYBERPUNK -> FluidDesignTokens(
-            style = themeStyle,
-            isDark = isDark,
-            cardCornerRadius = cardCorner,
-            chipCornerRadius = chipCorner,
-            buttonCornerRadius = buttonCorner,
-            borderWidth = borderWidth,
-            shadowOffset = shadowOffset,
-            borderColor = if (isDark) primary.copy(alpha = 0.85f) else primary,
-            hardShadowColor = secondary.copy(alpha = if (isDark) 0.48f else 0.28f),
-            priorityUrgentColor = Color(0xFFFF2A85),
-            priorityHighColor = Color(0xFFFCEE09),
-            priorityMediumColor = Color(0xFF00F0FF),
-            priorityLowColor = Color(0xFF7B8EC8),
-            successColor = Color(0xFF00FF9F),
-            warningColor = Color(0xFFFCEE09),
-            animationDurationMs = 240,
-            springDamping = Spring.DampingRatioMediumBouncy,
-            springStiffness = Spring.StiffnessMedium,
-            uppercaseHeaders = true
-        )
-    }
-
-    val typography = when (themeStyle) {
-        FluidThemeStyle.BRUTALIST -> BrutalistTypography
-        FluidThemeStyle.MINIMALIST -> MinimalistTypography
-        FluidThemeStyle.CYBERPUNK -> CyberpunkTypography
-    }
-
-    val shapes = when (themeStyle) {
-        FluidThemeStyle.BRUTALIST -> Shapes(
-            small = RoundedCornerShape(0.dp),
-            medium = RoundedCornerShape(0.dp),
-            large = RoundedCornerShape(0.dp)
-        )
-        FluidThemeStyle.MINIMALIST -> Shapes(
-            small = RoundedCornerShape(24.dp),
-            medium = RoundedCornerShape(26.dp),
-            large = RoundedCornerShape(30.dp)
-        )
-        FluidThemeStyle.CYBERPUNK -> Shapes(
-            small = CutCornerShape(topStart = 6.dp, bottomEnd = 6.dp),
-            medium = CutCornerShape(topStart = 14.dp, bottomEnd = 14.dp, topEnd = 3.dp, bottomStart = 3.dp),
-            large = CutCornerShape(topStart = 18.dp, bottomEnd = 18.dp, topEnd = 4.dp, bottomStart = 4.dp)
-        )
-    }
+    val expressiveShapes = Shapes(
+        small = RoundedCornerShape(16.dp),
+        medium = RoundedCornerShape(24.dp),
+        large = RoundedCornerShape(30.dp)
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -250,8 +154,8 @@ fun FluidOsTheme(
     CompositionLocalProvider(LocalFluidTokens provides tokens) {
         MaterialTheme(
             colorScheme = animatedColorScheme,
-            typography = typography,
-            shapes = shapes,
+            typography = ExpressiveTypography,
+            shapes = expressiveShapes,
             content = content
         )
     }

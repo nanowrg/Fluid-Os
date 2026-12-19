@@ -60,10 +60,8 @@ import com.example.data.model.DashboardStats
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
 import com.example.ui.components.FluidCard
-import com.example.ui.components.FluidSectionDivider
 import com.example.ui.components.ProjectIconOptions
 import com.example.ui.components.projectIconForKey
-import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
 
@@ -85,26 +83,14 @@ fun ProjectsScreen(
             FloatingActionButton(
                 onClick = { showCreateSheet = true },
                 shape = tokens.buttonShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                elevation = if (tokens.style == FluidThemeStyle.MINIMALIST) {
-                    FloatingActionButtonDefaults.elevation()
-                } else {
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                elevation = if (tokens.isAmoled) {
                     FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
+                } else {
+                    FloatingActionButtonDefaults.elevation()
                 },
-                modifier = Modifier
-                    .then(
-                        if (tokens.style != FluidThemeStyle.MINIMALIST) {
-                            Modifier.border(
-                                width = if (tokens.style == FluidThemeStyle.BRUTALIST) 2.5.dp else 1.5.dp,
-                                color = if (tokens.style == FluidThemeStyle.BRUTALIST) tokens.borderColor else MaterialTheme.colorScheme.secondary,
-                                shape = tokens.buttonShape
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .testTag("new_project_button")
+                modifier = Modifier.testTag("new_project_button")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Add,
@@ -121,13 +107,9 @@ fun ProjectsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item(key = "header") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = when (tokens.style) {
-                            FluidThemeStyle.BRUTALIST -> "PROYECTOS // CONTEXTO IA"
-                            FluidThemeStyle.MINIMALIST -> "Proyectos y contexto IA"
-                            FluidThemeStyle.CYBERPUNK -> "MODULES // CONTEXT_MATRIX"
-                        },
+                        text = "Proyectos y contexto IA",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -136,9 +118,6 @@ fun ProjectsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (tokens.style != FluidThemeStyle.MINIMALIST) {
-                        FluidSectionDivider(modifier = Modifier.padding(top = 4.dp))
-                    }
                 }
             }
 
@@ -180,9 +159,8 @@ fun ProjectsScreen(
                     }
                 }
             } else {
-                itemsIndexed(items = stats.projectBreakdown, key = { _, item -> item.project.id }) { index, item ->
+                itemsIndexed(items = stats.projectBreakdown, key = { _, item -> item.project.id }) { _, item ->
                     ProjectItemCard(
-                        index = index,
                         item = item,
                         onOpen = { onOpenProjectIdeas(item.project.id) },
                         onEdit = { editingProject = item.project },
@@ -218,7 +196,6 @@ fun ProjectsScreen(
 
 @Composable
 private fun ProjectItemCard(
-    index: Int,
     item: ProjectAnalyticsItem,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
@@ -227,7 +204,6 @@ private fun ProjectItemCard(
     val tokens = LocalFluidTokens.current
     val project = item.project
     val swatch = ProjectAccentColors[project.colorIndex.toInt().coerceIn(0, ProjectAccentColors.lastIndex)]
-    val numPrefix = (index + 1).toString().padStart(2, '0')
 
     FluidCard(
         modifier = Modifier
@@ -245,19 +221,18 @@ private fun ProjectItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    val iconShape = if (tokens.style == FluidThemeStyle.MINIMALIST) CircleShape else tokens.chipShape
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .background(swatch.copy(alpha = 0.16f), iconShape)
+                            .size(44.dp)
+                            .background(swatch.copy(alpha = if (tokens.isDark) 0.18f else 0.12f), CircleShape)
                             .border(
-                                width = if (tokens.style == FluidThemeStyle.BRUTALIST) 2.dp else 1.5.dp,
-                                color = if (tokens.style == FluidThemeStyle.BRUTALIST) tokens.borderColor else swatch,
-                                shape = iconShape
+                                width = 1.dp,
+                                color = swatch.copy(alpha = 0.6f),
+                                shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -265,27 +240,19 @@ private fun ProjectItemCard(
                             imageVector = projectIconForKey(project.iconKey),
                             contentDescription = null,
                             tint = swatch,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = when (tokens.style) {
-                                FluidThemeStyle.BRUTALIST -> "$numPrefix // ${project.name.uppercase()}"
-                                FluidThemeStyle.MINIMALIST -> project.name
-                                FluidThemeStyle.CYBERPUNK -> "MOD_$numPrefix // ${project.name.uppercase()}"
-                            },
+                            text = project.name,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = when (tokens.style) {
-                                FluidThemeStyle.BRUTALIST -> "${item.pendingIdeas} PEND // ${item.completedIdeas} OK"
-                                FluidThemeStyle.MINIMALIST -> "${item.pendingIdeas} pendientes · ${item.completedIdeas} hechas"
-                                FluidThemeStyle.CYBERPUNK -> "QUEUE:${item.pendingIdeas} // DONE:${item.completedIdeas}"
-                            },
+                            text = "${item.pendingIdeas} pendientes · ${item.completedIdeas} hechas",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -322,10 +289,6 @@ private fun ProjectItemCard(
                 )
             }
 
-            if (tokens.style != FluidThemeStyle.MINIMALIST) {
-                FluidSectionDivider()
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -342,11 +305,7 @@ private fun ProjectItemCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (tokens.style == FluidThemeStyle.CYBERPUNK) {
-                            "TIME_LOG: ${item.totalMinutes}M"
-                        } else {
-                            "${item.totalMinutes} min dedicados"
-                        },
+                        text = "${item.totalMinutes} min dedicados",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -356,8 +315,8 @@ private fun ProjectItemCard(
                     Row(
                         modifier = Modifier
                             .background(tokens.warningColor.copy(alpha = 0.16f), tokens.chipShape)
-                            .border(1.2.dp, tokens.warningColor, tokens.chipShape)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .border(1.dp, tokens.warningColor.copy(alpha = 0.7f), tokens.chipShape)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -368,19 +327,14 @@ private fun ProjectItemCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (tokens.uppercaseHeaders) "INACTIVO ${item.daysSinceActivity}D" else "Inactivo ${item.daysSinceActivity}d",
+                            text = "Inactivo ${item.daysSinceActivity}d",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 } else {
                     Text(
-                        text = when {
-                            item.daysSinceActivity == 0L && tokens.uppercaseHeaders -> "[ACTIVO HOY]"
-                            item.daysSinceActivity == 0L -> "Activo hoy"
-                            tokens.uppercaseHeaders -> "HACE ${item.daysSinceActivity}D"
-                            else -> "Hace ${item.daysSinceActivity}d"
-                        },
+                        text = if (item.daysSinceActivity == 0L) "Activo hoy" else "Hace ${item.daysSinceActivity}d",
                         style = MaterialTheme.typography.labelSmall,
                         color = tokens.successColor
                     )
@@ -408,7 +362,8 @@ private fun ProjectEditorBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = if (tokens.style == FluidThemeStyle.MINIMALIST) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else tokens.cardShape
+        containerColor = if (tokens.isAmoled) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -418,11 +373,7 @@ private fun ProjectEditorBottomSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = if (initialProject == null) {
-                    if (tokens.uppercaseHeaders) "NUEVO PROYECTO" else "Nuevo proyecto"
-                } else {
-                    if (tokens.uppercaseHeaders) "EDITAR PROYECTO" else "Editar proyecto"
-                },
+                text = if (initialProject == null) "Nuevo proyecto" else "Editar proyecto",
                 style = MaterialTheme.typography.headlineMedium
             )
 
@@ -457,17 +408,16 @@ private fun ProjectEditorBottomSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ProjectAccentColors.forEachIndexed { idx, color ->
                     val selected = colorIndex == idx
-                    val swatchShape = if (tokens.style == FluidThemeStyle.MINIMALIST) CircleShape else tokens.chipShape
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(34.dp)
-                            .clip(swatchShape)
+                            .clip(CircleShape)
                             .background(color)
                             .border(
                                 width = if (selected) 3.dp else 1.dp,
                                 color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                shape = swatchShape
+                                shape = CircleShape
                             )
                             .clickable { colorIndex = idx }
                     )
@@ -485,7 +435,7 @@ private fun ProjectEditorBottomSheet(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(42.dp)
-                            .clip(tokens.chipShape)
+                            .clip(CircleShape)
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -493,7 +443,7 @@ private fun ProjectEditorBottomSheet(
                             .border(
                                 width = if (selected) 2.dp else 1.dp,
                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                shape = tokens.chipShape
+                                shape = CircleShape
                             )
                             .clickable { iconKey = option.key },
                         contentAlignment = Alignment.Center

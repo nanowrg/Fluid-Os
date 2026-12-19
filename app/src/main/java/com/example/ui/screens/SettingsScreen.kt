@@ -16,13 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -35,6 +33,7 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,11 +62,14 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.onGoogleSignInClicked
 import com.example.data.preferences.UserVisualPreferences
+import com.example.tasks.GoogleTasksAuth
+import com.example.tasks.TasksAuthOutcome
 import com.example.ui.components.FluidCard
-import com.example.ui.components.FluidSectionDivider
 import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
+import com.example.viewmodel.GoogleTasksUiState
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -82,6 +83,10 @@ fun SettingsScreen(
     onToggleAutoReminders: (Boolean) -> Unit,
     onTestNotification: () -> Unit,
     onSyncPendingOffline: () -> Unit,
+    googleTasksState: GoogleTasksUiState,
+    onGoogleTasksTokenAcquired: (String) -> Unit,
+    onGoogleTasksAuthError: (String) -> Unit,
+    onDisconnectGoogleTasks: () -> Unit,
     onAuthSuccess: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -101,34 +106,51 @@ fun SettingsScreen(
         }
     }
 
+    val tasksConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        GoogleTasksAuth.extractTokenFromConsentResult(context, activityResult.data)
+            .onSuccess { token -> onGoogleTasksTokenAcquired(token) }
+            .onFailure { err ->
+                onGoogleTasksAuthError(err.localizedMessage ?: "No se completó el permiso de Google Tasks.")
+            }
+    }
+
+    val launchGoogleTasksSync = {
+        scope.launch {
+            when (val outcome = GoogleTasksAuth.requestAccessToken(context)) {
+                is TasksAuthOutcome.Authorized -> onGoogleTasksTokenAcquired(outcome.accessToken)
+                is TasksAuthOutcome.NeedsConsent -> tasksConsentLauncher.launch(outcome.intentSenderRequest)
+                is TasksAuthOutcome.Failed -> onGoogleTasksAuthError(outcome.message)
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "settings_title") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = when (tokens.style) {
-                        FluidThemeStyle.BRUTALIST -> "CONFIGURACIÓN // CORE"
-                        FluidThemeStyle.MINIMALIST -> stringResource(R.string.settings_title)
-                        FluidThemeStyle.CYBERPUNK -> "SYSTEM_CONFIG // UI_SHELL"
-                    },
+                    text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Cada estilo transforma la arquitectura completa: formas, barras, tarjetas, tipografía y animaciones.",
+                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        "Colores dinámicos del sistema activos en Android 12+."
+                    } else {
+                        "Paleta expresiva adaptativa con modo AMOLED negro puro."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (tokens.style != FluidThemeStyle.MINIMALIST) {
-                    FluidSectionDivider(modifier = Modifier.padding(top = 4.dp))
-                }
             }
         }
 
-        // 3 Radical Themes Switcher
+        // Expressive vs AMOLED Theme Switcher
         item(key = "theme_switcher") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -137,7 +159,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text(
-                        text = if (tokens.uppercaseHeaders) "ARQUITECTURA VISUAL" else "Estilos de interfaz",
+                        text = "Estilo de interfaz",
                         style = MaterialTheme.typography.titleLarge
                     )
                 }
@@ -160,7 +182,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (tokens.uppercaseHeaders) "MODO OSCURO AUTOMÁTICO" else "Modo oscuro automático",
+                        text = "Modo oscuro automático",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Row(
@@ -175,6 +197,7 @@ fun SettingsScreen(
                             }
                             FilterChip(
                                 selected = preferences.appearanceMode == mode,
+                                enabled = preferences.themeStyle != FluidThemeStyle.AMOLED,
                                 onClick = { onSelectAppearanceMode(mode) },
                                 leadingIcon = { Icon(icon, null, Modifier.size(16.dp)) },
                                 label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
@@ -182,6 +205,13 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    }
+                    if (preferences.themeStyle == FluidThemeStyle.AMOLED) {
+                        Text(
+                            text = "AMOLED siempre utiliza fondo negro puro (#000000).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -366,6 +396,116 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // Google Tasks Bidirectional Sync
+        item(key = "google_tasks_sync") {
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.TaskAlt,
+                            contentDescription = null,
+                            tint = if (preferences.googleTasksEnabled) tokens.successColor else MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                text = "Google Tasks",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = if (preferences.googleTasksEnabled) {
+                                    "Sincronización bidireccional vinculada: cada proyecto se refleja como una lista."
+                                } else {
+                                    "Conecta tu cuenta de Google para importar y enviar tus ideas como tareas."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = !googleTasksState.lastSyncMessage.isNullOrBlank()) {
+                        Text(
+                            text = googleTasksState.lastSyncMessage.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.successColor
+                        )
+                    }
+
+                    AnimatedVisibility(visible = !googleTasksState.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = googleTasksState.errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    if (!preferences.googleTasksEnabled) {
+                        Button(
+                            onClick = { launchGoogleTasksSync() },
+                            enabled = !googleTasksState.isSyncing && isOnline,
+                            shape = tokens.buttonShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("google_tasks_connect_button")
+                        ) {
+                            if (googleTasksState.isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Outlined.TaskAlt, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Conectar Google Tasks")
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = { launchGoogleTasksSync() },
+                            enabled = !googleTasksState.isSyncing && isOnline,
+                            shape = tokens.buttonShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("google_tasks_sync_button")
+                        ) {
+                            if (googleTasksState.isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Sincronizar con Google Tasks ahora")
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onDisconnectGoogleTasks,
+                            enabled = !googleTasksState.isSyncing,
+                            shape = tokens.buttonShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("google_tasks_disconnect_button")
+                        ) {
+                            Text("Desconectar Google Tasks")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -375,11 +515,14 @@ private fun ThemePreviewCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val accentContainer = MaterialTheme.colorScheme.primaryContainer
+
     FluidCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("theme_card_${style.id}"),
-        accentBorderColor = if (selected) MaterialTheme.colorScheme.primary else null,
+        accentBorderColor = if (selected) accent else null,
         onClick = onClick
     ) {
         Row(
@@ -389,105 +532,70 @@ private fun ThemePreviewCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Miniature interactive app-architecture wireframe per style
             when (style) {
-                FluidThemeStyle.BRUTALIST -> {
-                    Box(modifier = Modifier.size(64.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 3.dp, y = 3.dp)
-                                .background(Color(0xFF0D0D0D))
-                        )
-                        Column(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(Color(0xFFF5F5EF))
-                                .border(2.dp, Color(0xFF0D0D0D))
-                                .padding(5.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Box(Modifier.size(18.dp, 8.dp).background(Color(0xFFFF3B00)))
-                                Box(Modifier.size(14.dp, 8.dp).background(Color(0xFF0D0D0D)))
-                            }
-                            Box(Modifier.fillMaxWidth().height(12.dp).border(1.5.dp, Color(0xFF0D0D0D)))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Box(Modifier.weight(1f).height(9.dp).background(Color(0xFFFF3B00)))
-                                Box(Modifier.weight(1f).height(9.dp).border(1.dp, Color(0xFF0D0D0D)))
-                                Box(Modifier.weight(1f).height(9.dp).border(1.dp, Color(0xFF0D0D0D)))
-                            }
-                        }
-                    }
-                }
-
-                FluidThemeStyle.MINIMALIST -> {
+                FluidThemeStyle.EXPRESSIVE -> {
                     Column(
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFFF2F4F8))
-                            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(18.dp))
-                            .padding(6.dp),
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                            .padding(7.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).background(Color(0xFF1D4ED8), CircleShape))
-                            Box(Modifier.width(24.dp).height(5.dp).background(Color(0xFF94A3B8), CircleShape))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(10.dp).background(accent, CircleShape))
+                            Box(Modifier.width(24.dp).height(5.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(16.dp)
-                                .background(Color.White, RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
                         )
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.86f)
+                                .fillMaxWidth(0.88f)
                                 .height(9.dp)
                                 .align(Alignment.CenterHorizontally)
-                                .background(Color(0xFF1D4ED8).copy(alpha = 0.2f), CircleShape)
+                                .background(accentContainer, CircleShape)
                         )
                     }
                 }
 
-                FluidThemeStyle.CYBERPUNK -> {
-                    val cyberShape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp)
+                FluidThemeStyle.AMOLED -> {
                     Column(
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(cyberShape)
-                            .background(Color(0xFF060711))
-                            .border(
-                                1.5.dp,
-                                Brush.linearGradient(listOf(Color(0xFF00F0FF), Color(0xFFFF2A85))),
-                                cyberShape
-                            )
-                            .padding(6.dp),
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.Black)
+                            .border(1.2.dp, Color(0xFF333333), RoundedCornerShape(20.dp))
+                            .padding(7.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(Modifier.weight(1f).height(4.dp).background(Color(0xFF00F0FF)))
-                            Box(Modifier.weight(1f).height(4.dp).background(Color(0xFFFF2A85)))
-                            Box(Modifier.weight(1f).height(4.dp).background(Color(0xFF1F274A)))
+                            Box(Modifier.size(10.dp).background(accent, CircleShape))
+                            Box(Modifier.width(24.dp).height(5.dp).background(Color(0xFF404040), CircleShape))
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(14.dp)
-                                .border(1.dp, Color(0xFF00F0FF), CutCornerShape(4.dp))
+                                .height(16.dp)
+                                .background(Color(0xFF101010), RoundedCornerShape(10.dp))
+                                .border(0.8.dp, Color(0xFF282828), RoundedCornerShape(10.dp))
                         )
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .background(Brush.horizontalGradient(listOf(Color(0xFF00F0FF), Color(0xFFFF2A85))))
+                                .fillMaxWidth(0.88f)
+                                .height(9.dp)
+                                .align(Alignment.CenterHorizontally)
+                                .background(accent.copy(alpha = 0.35f), CircleShape)
                         )
                     }
                 }
@@ -513,7 +621,7 @@ private fun ThemePreviewCard(
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = "Tema activo",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = accent,
                     modifier = Modifier.size(24.dp)
                 )
             }

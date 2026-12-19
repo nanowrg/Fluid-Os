@@ -29,14 +29,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -48,7 +45,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Button
@@ -79,8 +75,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -94,11 +88,9 @@ import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectCategory
 import com.example.data.model.UiState
 import com.example.ui.components.FluidCard
-import com.example.ui.components.FluidSectionDivider
 import com.example.ui.components.PriorityBadge
 import com.example.ui.components.ProjectPill
 import com.example.ui.components.ThemeAccentBar
-import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
@@ -176,16 +168,13 @@ fun IdeasScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(if (tokens.style == FluidThemeStyle.MINIMALIST) 16.dp else 14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Quick Capture Composer
         item(key = "quick_capture") {
-            FluidCard(
-                modifier = Modifier.fillMaxWidth(),
-                accentBorderColor = if (tokens.style == FluidThemeStyle.CYBERPUNK) MaterialTheme.colorScheme.primary else null
-            ) {
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -204,12 +193,8 @@ fun IdeasScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = when (tokens.style) {
-                                    FluidThemeStyle.BRUTALIST -> "> TERMINAL_CAPTURA // IA"
-                                    FluidThemeStyle.MINIMALIST -> "Captura inteligente"
-                                    FluidThemeStyle.CYBERPUNK -> "INPUT_NODE // GEMINI_AI"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
+                                text = "Captura inteligente",
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -229,20 +214,12 @@ fun IdeasScreen(
                         }
                     }
 
-                    if (tokens.style != FluidThemeStyle.MINIMALIST) {
-                        FluidSectionDivider()
-                    }
-
                     OutlinedTextField(
                         value = captureText,
                         onValueChange = { captureText = it },
                         placeholder = {
                             Text(
-                                text = when (tokens.style) {
-                                    FluidThemeStyle.BRUTALIST -> "INGRESAR_IDEA // GEMINI CLASIFICA Y PRIORIZA..."
-                                    FluidThemeStyle.MINIMALIST -> stringResource(R.string.capture_placeholder)
-                                    FluidThemeStyle.CYBERPUNK -> ">> TRANSMITIR IDEA AL NÚCLEO NEURAL..."
-                                },
+                                text = stringResource(R.string.capture_placeholder),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         },
@@ -272,11 +249,7 @@ fun IdeasScreen(
                                 onClick = { manualCaptureProjectId = null },
                                 label = {
                                     Text(
-                                        text = when (tokens.style) {
-                                            FluidThemeStyle.BRUTALIST -> "AUTO:IA"
-                                            FluidThemeStyle.MINIMALIST -> "Auto Gemini"
-                                            FluidThemeStyle.CYBERPUNK -> "AUTO_NET"
-                                        },
+                                        text = "Auto Gemini",
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 },
@@ -291,7 +264,7 @@ fun IdeasScreen(
                                     },
                                     label = {
                                         Text(
-                                            text = if (tokens.uppercaseHeaders) project.name.uppercase() else project.name,
+                                            text = project.name,
                                             style = MaterialTheme.typography.labelSmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -326,11 +299,7 @@ fun IdeasScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = when (tokens.style) {
-                                        FluidThemeStyle.BRUTALIST -> "EJECUTAR"
-                                        FluidThemeStyle.MINIMALIST -> stringResource(R.string.capture_button)
-                                        FluidThemeStyle.CYBERPUNK -> "ENVIAR >>"
-                                    },
+                                    text = stringResource(R.string.capture_button),
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -341,10 +310,10 @@ fun IdeasScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(tokens.chipShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
-                                .clickable(onClick = onNavigateToProjects)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                            .clickable(onClick = onNavigateToProjects)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -356,7 +325,7 @@ fun IdeasScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (tokens.uppercaseHeaders) "CREAR ->" else "Crear →",
+                                text = "Crear →",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -381,7 +350,7 @@ fun IdeasScreen(
                             onClick = { onSelectFilterMode(mode) },
                             label = {
                                 Text(
-                                    text = if (tokens.uppercaseHeaders) mode.label.uppercase() else mode.label,
+                                    text = mode.label,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             },
@@ -406,7 +375,7 @@ fun IdeasScreen(
                             onClick = { onSelectProjectFilter(null) },
                             label = {
                                 Text(
-                                    text = if (tokens.uppercaseHeaders) "TODOS [${allIdeas.size}]" else "Todos (${allIdeas.size})",
+                                    text = "Todos (${allIdeas.size})",
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             },
@@ -426,15 +395,12 @@ fun IdeasScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(8.dp)
-                                            .background(
-                                                swatch,
-                                                if (tokens.style == FluidThemeStyle.MINIMALIST) CircleShape else tokens.chipShape
-                                            )
+                                            .background(swatch, CircleShape)
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = if (tokens.uppercaseHeaders) "${project.name.uppercase()} [$count]" else "${project.name} ($count)",
+                                        text = "${project.name} ($count)",
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 },
@@ -507,12 +473,11 @@ fun IdeasScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(items = filteredIdeas, key = { _, item -> item.id }) { index, idea ->
+                    itemsIndexed(items = filteredIdeas, key = { _, item -> item.id }) { _, idea ->
                         val projectColorIndex = projects.firstOrNull { it.id == idea.projectId }
                             ?.colorIndex?.toInt() ?: 0
                         val isFocusActive = activeFocus?.ideaId == idea.id
                         IdeaCard(
-                            index = index,
                             idea = idea,
                             projectColorIndex = projectColorIndex,
                             isFocusActive = isFocusActive,
@@ -562,7 +527,6 @@ fun IdeasScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IdeaCard(
-    index: Int,
     idea: IdeaItem,
     projectColorIndex: Int,
     isFocusActive: Boolean,
@@ -577,8 +541,9 @@ private fun IdeaCard(
     val swatch = ProjectAccentColors[projectColorIndex.coerceIn(0, ProjectAccentColors.lastIndex)]
     val cardBg by animateColorAsState(
         targetValue = when {
-            isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (tokens.isAmoled) 0.28f else 0.45f)
             idea.completed -> MaterialTheme.colorScheme.surfaceContainerLow
+            tokens.isAmoled -> MaterialTheme.colorScheme.surfaceContainerLow
             else -> MaterialTheme.colorScheme.surface
         },
         animationSpec = spring(
@@ -598,10 +563,9 @@ private fun IdeaCard(
         onClick = onClick
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Metadata Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -612,19 +576,6 @@ private fun IdeaCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (tokens.style == FluidThemeStyle.BRUTALIST) {
-                        Text(
-                            text = "#${(index + 1).toString().padStart(2, '0')}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else if (tokens.style == FluidThemeStyle.CYBERPUNK) {
-                        Text(
-                            text = "ID_${(index + 1).toString().padStart(2, '0')}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
                     PriorityBadge(
                         priority = idea.priority,
                         score = idea.priorityScore.toInt()
@@ -652,58 +603,19 @@ private fun IdeaCard(
                     }
                 }
 
-                // Completion Toggle Button (48.dp touch target, themed indicator)
                 IconButton(
                     onClick = onToggleComplete,
                     modifier = Modifier.testTag("complete_idea_${idea.id}")
                 ) {
-                    when (tokens.style) {
-                        FluidThemeStyle.BRUTALIST -> {
-                            Icon(
-                                imageVector = if (idea.completed) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                                contentDescription = if (idea.completed) "Marcar pendiente" else "Completar idea",
-                                tint = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        FluidThemeStyle.MINIMALIST -> {
-                            Icon(
-                                imageVector = if (idea.completed) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                contentDescription = if (idea.completed) "Marcar pendiente" else "Completar idea",
-                                tint = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        FluidThemeStyle.CYBERPUNK -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .background(
-                                        color = if (idea.completed) tokens.successColor else Color.Transparent,
-                                        shape = CutCornerShape(6.dp)
-                                    )
-                                    .border(
-                                        width = 1.8.dp,
-                                        color = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.primary,
-                                        shape = CutCornerShape(6.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (idea.completed) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Completada",
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Icon(
+                        imageVector = if (idea.completed) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        contentDescription = if (idea.completed) "Marcar pendiente" else "Completar idea",
+                        tint = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(23.dp)
+                    )
                 }
             }
 
-            // Title & AI Summary with ThemeAccentBar
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top
@@ -714,7 +626,7 @@ private fun IdeaCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = if (tokens.style == FluidThemeStyle.BRUTALIST) idea.title.uppercase() else idea.title,
+                        text = idea.title,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (idea.completed) TextDecoration.LineThrough else TextDecoration.None
@@ -731,42 +643,6 @@ private fun IdeaCard(
                 }
             }
 
-            // Cyberpunk segmented power telemetry bar for priority
-            if (tokens.style == FluidThemeStyle.CYBERPUNK) {
-                val activeSegments = ((idea.priorityScore / 100f) * 10f).roundToInt().coerceIn(1, 10)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    for (seg in 1..10) {
-                        val lit = seg <= activeSegments
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(4.dp)
-                                .background(
-                                    if (lit) {
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.primary,
-                                                MaterialTheme.colorScheme.secondary
-                                            )
-                                        )
-                                    } else {
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                MaterialTheme.colorScheme.surfaceContainerHighest
-                                            )
-                                        )
-                                    }
-                                )
-                        )
-                    }
-                }
-            }
-
-            // Tags + Smart Reminder Indicator
             if (idea.tags.isNotEmpty() || idea.reminderEnabled) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -780,7 +656,7 @@ private fun IdeaCard(
                                     MaterialTheme.colorScheme.secondaryContainer,
                                     tokens.chipShape
                                 )
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -800,26 +676,21 @@ private fun IdeaCard(
 
                     idea.tags.forEach { tag ->
                         Text(
-                            text = if (tokens.uppercaseHeaders) "#${tag.uppercase()}" else "#$tag",
+                            text = "#$tag",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .border(
-                                    width = if (tokens.style == FluidThemeStyle.BRUTALIST) 1.5.dp else 1.dp,
+                                    width = 1.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant,
                                     shape = tokens.chipShape
                                 )
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
             }
 
-            if (tokens.style != FluidThemeStyle.MINIMALIST) {
-                FluidSectionDivider()
-            }
-
-            // Footer Actions: Time Stats + Focus Timer + Reclassify
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -836,11 +707,7 @@ private fun IdeaCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = if (tokens.style == FluidThemeStyle.CYBERPUNK) {
-                            "T:${idea.focusMinutesLogged}/${idea.estimatedMinutes}M"
-                        } else {
-                            "${idea.focusMinutesLogged}/${idea.estimatedMinutes} min"
-                        },
+                        text = "${idea.focusMinutesLogged}/${idea.estimatedMinutes} min",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -856,8 +723,8 @@ private fun IdeaCard(
                             shape = tokens.chipShape,
                             color = if (isFocusActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(
-                                width = if (tokens.style == FluidThemeStyle.BRUTALIST) 1.8.dp else 1.dp,
-                                color = if (tokens.style == FluidThemeStyle.BRUTALIST) tokens.borderColor else MaterialTheme.colorScheme.outlineVariant
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
                             ),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
@@ -873,12 +740,7 @@ private fun IdeaCard(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = when {
-                                        isFocusActive -> formatTimer(focusElapsedSeconds)
-                                        tokens.style == FluidThemeStyle.BRUTALIST -> "FOCO"
-                                        tokens.style == FluidThemeStyle.CYBERPUNK -> "RUN_FOCO"
-                                        else -> "Foco"
-                                    },
+                                    text = if (isFocusActive) formatTimer(focusElapsedSeconds) else "Foco",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isFocusActive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurface
                                 )
@@ -934,7 +796,8 @@ private fun IdeaDetailBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = if (tokens.style == FluidThemeStyle.MINIMALIST) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else tokens.cardShape
+        containerColor = if (tokens.isAmoled) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         LazyColumn(
             modifier = Modifier
@@ -950,7 +813,7 @@ private fun IdeaDetailBottomSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (tokens.uppercaseHeaders) "DETALLE DE IDEA" else "Detalle de idea",
+                        text = "Detalle de idea",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
