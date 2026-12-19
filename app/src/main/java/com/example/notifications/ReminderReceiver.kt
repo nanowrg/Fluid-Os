@@ -55,19 +55,21 @@ class ReminderReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        if (userId == "local_guest" || userId.isBlank()) {
-                            LocalGuestRepository(context).toggleIdeaCompletion(
-                                userId = "local_guest",
-                                ideaId = ideaId,
-                                completed = true,
-                                projectId = projectId
-                            )
-                        } else if (FirebaseApp.getApps(context).isNotEmpty()) {
-                            val currentUid = FirebaseAuth.getInstance().currentUser?.uid
-                            if (currentUid == userId) {
-                                val dbId = context.getString(R.string.firestore_database_id)
-                                val repo = FluidRepository(FirebaseFirestore.getInstance(dbId))
-                                repo.toggleIdeaCompletion(userId, ideaId, true, projectId)
+                        runCatching {
+                            if (userId == "local_guest" || userId.isBlank()) {
+                                LocalGuestRepository(context).toggleIdeaCompletion(
+                                    userId = "local_guest",
+                                    ideaId = ideaId,
+                                    completed = true,
+                                    projectId = projectId
+                                )
+                            } else if (FirebaseApp.getApps(context).isNotEmpty()) {
+                                val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+                                if (currentUid == userId) {
+                                    val dbId = context.getString(R.string.firestore_database_id)
+                                    val repo = FluidRepository(FirebaseFirestore.getInstance(dbId))
+                                    repo.toggleIdeaCompletion(userId, ideaId, true, projectId)
+                                }
                             }
                         }
                     } finally {

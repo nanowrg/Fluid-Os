@@ -64,10 +64,7 @@ import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectCategory
 import com.example.data.model.SubtaskItem
 import com.example.ui.theme.LocalFluidTokens
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
 
@@ -392,10 +389,9 @@ fun IdeaDetailBottomSheet(
             }
 
             item {
-                val dueFmt = remember { SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.forLanguageTag("es-ES")) }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (idea.dueAtMillis > 0L) "Fecha límite: ${dueFmt.format(Date(idea.dueAtMillis))}" else "Fecha límite: sin definir",
+                        text = if (idea.dueAtMillis > 0L) "Fecha límite: ${formatFullDateEs(idea.dueAtMillis)}" else "Fecha límite: sin definir",
                         style = MaterialTheme.typography.labelLarge
                     )
                     FlowRow(

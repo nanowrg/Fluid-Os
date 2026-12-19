@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,6 +45,23 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.PriorityLevel
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val ES_LOCALE: Locale = Locale.forLanguageTag("es-ES")
+private val SHORT_DATE_FORMATTER = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM · HH:mm", ES_LOCALE)
+}
+private val FULL_DATE_FORMATTER = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM yyyy · HH:mm", ES_LOCALE)
+}
+
+fun formatShortDateEs(millis: Long): String =
+    SHORT_DATE_FORMATTER.get()?.format(Date(millis)).orEmpty()
+
+fun formatFullDateEs(millis: Long): String =
+    FULL_DATE_FORMATTER.get()?.format(Date(millis)).orEmpty()
 
 @Composable
 fun FluidBackdrop(
@@ -63,32 +80,33 @@ fun FluidBackdrop(
                 .background(Color.Black)
         )
     } else {
-        Canvas(
+        Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(bgColor)
-        ) {
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        primary.copy(alpha = if (tokens.isDark) 0.16f else 0.11f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.86f, size.height * 0.08f),
-                    radius = size.maxDimension * 0.56f
-                )
-            )
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        tertiary.copy(alpha = if (tokens.isDark) 0.12f else 0.08f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.10f, size.height * 0.84f),
-                    radius = size.maxDimension * 0.52f
-                )
-            )
-        }
+                .drawWithCache {
+                    val primaryBrush = Brush.radialGradient(
+                        colors = listOf(
+                            primary.copy(alpha = if (tokens.isDark) 0.16f else 0.11f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.86f, size.height * 0.08f),
+                        radius = size.maxDimension * 0.56f
+                    )
+                    val tertiaryBrush = Brush.radialGradient(
+                        colors = listOf(
+                            tertiary.copy(alpha = if (tokens.isDark) 0.12f else 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.10f, size.height * 0.84f),
+                        radius = size.maxDimension * 0.52f
+                    )
+                    onDrawBehind {
+                        drawRect(brush = primaryBrush)
+                        drawRect(brush = tertiaryBrush)
+                    }
+                }
+        )
     }
 }
 

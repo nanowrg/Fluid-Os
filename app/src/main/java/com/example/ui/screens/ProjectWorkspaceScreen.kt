@@ -120,7 +120,10 @@ fun ProjectWorkspaceScreen(
     var inspectedIdea by remember { mutableStateOf<IdeaItem?>(null) }
     var voiceUnavailable by remember { mutableStateOf(false) }
 
-    val endOfTodayMillis = remember {
+    val todayKey = remember(allIdeas.size) {
+        Calendar.getInstance().let { "${it.get(Calendar.YEAR)}-${it.get(Calendar.DAY_OF_YEAR)}" }
+    }
+    val endOfTodayMillis = remember(todayKey) {
         Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 23)
             set(Calendar.MINUTE, 59)
@@ -560,7 +563,8 @@ fun ProjectWorkspaceScreen(
                     onToggleComplete = { onToggleComplete(idea) },
                     onToggleFocus = { onToggleFocusTimer(idea) },
                     onReclassify = { onReclassifyIdea(idea) },
-                    onClick = { inspectedIdea = idea }
+                    onClick = { inspectedIdea = idea },
+                    modifier = Modifier.animateItem()
                 )
             }
         }

@@ -5,10 +5,13 @@ import com.example.data.model.IdeaItem
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectCategory
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,12 +24,17 @@ import java.util.UUID
 class LocalGuestRepository(context: Context) : FluidDataSource {
     private val storeFile = File(context.applicationContext.filesDir, "fluid_os_local_store.json")
     private val mutex = Mutex()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var isLoaded = false
 
     private val _projects = MutableStateFlow<List<ProjectCategory>>(emptyList())
     private val _ideas = MutableStateFlow<List<IdeaItem>>(emptyList())
 
     init {
-        loadFromDisk()
+        // Load persisted local cache off the main thread to avoid cold-start jank.
+        ioScope.launch { ensureLoaded() }
     }
 
     override fun observeProjects(userId: String): Flow<List<ProjectCategory>> = _projects.asStateFlow()
@@ -39,24 +47,27 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         description: String,
         colorIndex: Int,
         iconKey: String
-    ): Result<String> = mutex.withLock {
-        val id = "proj_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val now = Timestamp.now()
-        val project = ProjectCategory(
-            id = id,
-            userId = userId,
-            name = name.trim().take(60),
-            description = description.trim().take(500),
-            colorIndex = colorIndex.coerceIn(0, 7).toLong(),
-            iconKey = iconKey.trim().ifEmpty { "spark" }.take(32),
-            totalMinutesSpent = 0L,
-            lastActivityAt = now,
-            createdAt = now,
-            updatedAt = now
-        )
-        _projects.value = _projects.value + project
-        saveToDisk()
-        Result.success(id)
+    ): Result<String> {
+        ensureLoaded()
+        return mutex.withLock {
+            val id = "proj_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            val now = Timestamp.now()
+            val project = ProjectCategory(
+                id = id,
+                userId = userId,
+                name = name.trim().take(60),
+                description = description.trim().take(500),
+                colorIndex = colorIndex.coerceIn(0, 7).toLong(),
+                iconKey = iconKey.trim().ifEmpty { "spark" }.take(32),
+                totalMinutesSpent = 0L,
+                lastActivityAt = now,
+                createdAt = now,
+                updatedAt = now
+            )
+            _projects.value = _projects.value + project
+            saveToDisk()
+            Result.success(id)
+        }
     }
 
     override suspend fun updateProject(
@@ -66,30 +77,36 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         description: String,
         colorIndex: Int,
         iconKey: String
-    ): Result<Unit> = mutex.withLock {
-        val now = Timestamp.now()
-        _projects.value = _projects.value.map { proj ->
-            if (proj.id == projectId) {
-                proj.copy(
-                    name = name.trim().take(60),
-                    description = description.trim().take(500),
-                    colorIndex = colorIndex.coerceIn(0, 7).toLong(),
-                    iconKey = iconKey.trim().ifEmpty { "spark" }.take(32),
-                    lastActivityAt = now,
-                    updatedAt = now
-                )
-            } else {
-                proj
+    ): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
+            val now = Timestamp.now()
+            _projects.value = _projects.value.map { proj ->
+                if (proj.id == projectId) {
+                    proj.copy(
+                        name = name.trim().take(60),
+                        description = description.trim().take(500),
+                        colorIndex = colorIndex.coerceIn(0, 7).toLong(),
+                        iconKey = iconKey.trim().ifEmpty { "spark" }.take(32),
+                        lastActivityAt = now,
+                        updatedAt = now
+                    )
+                } else {
+                    proj
+                }
             }
+            saveToDisk()
+            Result.success(Unit)
         }
-        saveToDisk()
-        Result.success(Unit)
     }
 
-    override suspend fun deleteProject(userId: String, projectId: String): Result<Unit> = mutex.withLock {
-        _projects.value = _projects.value.filterNot { it.id == projectId }
-        saveToDisk()
-        Result.success(Unit)
+    override suspend fun deleteProject(userId: String, projectId: String): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
+            _projects.value = _projects.value.filterNot { it.id == projectId }
+            saveToDisk()
+            Result.success(Unit)
+        }
     }
 
     override suspend fun createIdea(
@@ -107,7 +124,9 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         reminderText: String,
         reminderAtMillis: Long,
         reminderEnabled: Boolean
-    ): Result<String> = mutex.withLock {
+    ): Result<String> {
+        ensureLoaded()
+        return mutex.withLock {
         val id = "idea_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val now = Timestamp.now()
         val idea = IdeaItem(
@@ -138,6 +157,7 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         }
         saveToDisk()
         Result.success(id)
+        }
     }
 
     override suspend fun toggleIdeaCompletion(
@@ -145,7 +165,9 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         ideaId: String,
         completed: Boolean,
         projectId: String
-    ): Result<Unit> = mutex.withLock {
+    ): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
         val now = Timestamp.now()
         _ideas.value = _ideas.value.map { idea ->
             if (idea.id == ideaId) {
@@ -163,6 +185,7 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         }
         saveToDisk()
         Result.success(Unit)
+        }
     }
 
     override suspend fun updateIdeaClassification(
@@ -178,7 +201,9 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         aiPending: Boolean,
         tags: List<String>,
         reminderText: String
-    ): Result<Unit> = mutex.withLock {
+    ): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
         val now = Timestamp.now()
         _ideas.value = _ideas.value.map { idea ->
             if (idea.id == ideaId) {
@@ -204,6 +229,7 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         }
         saveToDisk()
         Result.success(Unit)
+        }
     }
 
     override suspend fun updateIdeaManual(
@@ -218,7 +244,9 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         priorityScore: Int,
         estimatedMinutes: Int,
         tags: List<String>
-    ): Result<Unit> = mutex.withLock {
+    ): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
         val now = Timestamp.now()
         _ideas.value = _ideas.value.map { idea ->
             if (idea.id == ideaId) {
@@ -243,6 +271,7 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         }
         saveToDisk()
         Result.success(Unit)
+        }
     }
 
     override suspend fun updateIdeaReminder(
@@ -251,49 +280,58 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         reminderText: String,
         reminderAtMillis: Long,
         reminderEnabled: Boolean
-    ): Result<Unit> = mutex.withLock {
-        val now = Timestamp.now()
-        _ideas.value = _ideas.value.map { idea ->
-            if (idea.id == ideaId) {
-                idea.copy(
-                    reminderText = reminderText.trim().take(200),
-                    reminderAtMillis = reminderAtMillis.coerceAtLeast(0L),
-                    reminderEnabled = reminderEnabled,
-                    updatedAt = now
-                )
-            } else {
-                idea
+    ): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
+            val now = Timestamp.now()
+            _ideas.value = _ideas.value.map { idea ->
+                if (idea.id == ideaId) {
+                    idea.copy(
+                        reminderText = reminderText.trim().take(200),
+                        reminderAtMillis = reminderAtMillis.coerceAtLeast(0L),
+                        reminderEnabled = reminderEnabled,
+                        updatedAt = now
+                    )
+                } else {
+                    idea
+                }
             }
+            saveToDisk()
+            Result.success(Unit)
         }
-        saveToDisk()
-        Result.success(Unit)
     }
 
     override suspend fun updateIdeaSubtasks(
         userId: String,
         ideaId: String,
         subtasks: List<String>
-    ): Result<Unit> = mutex.withLock {
-        val now = Timestamp.now()
-        val clean = subtasks.map { it.trim().take(130) }.filter { it.isNotEmpty() }.take(12)
-        _ideas.value = _ideas.value.map { idea ->
-            if (idea.id == ideaId) idea.copy(subtasks = clean, updatedAt = now) else idea
+    ): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
+            val now = Timestamp.now()
+            val clean = subtasks.map { it.trim().take(130) }.filter { it.isNotEmpty() }.take(12)
+            _ideas.value = _ideas.value.map { idea ->
+                if (idea.id == ideaId) idea.copy(subtasks = clean, updatedAt = now) else idea
+            }
+            saveToDisk()
+            Result.success(Unit)
         }
-        saveToDisk()
-        Result.success(Unit)
     }
 
     override suspend fun updateIdeaDueDate(
         userId: String,
         ideaId: String,
         dueAtMillis: Long
-    ): Result<Unit> = mutex.withLock {
-        val now = Timestamp.now()
-        _ideas.value = _ideas.value.map { idea ->
-            if (idea.id == ideaId) idea.copy(dueAtMillis = dueAtMillis.coerceAtLeast(0L), updatedAt = now) else idea
+    ): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
+            val now = Timestamp.now()
+            _ideas.value = _ideas.value.map { idea ->
+                if (idea.id == ideaId) idea.copy(dueAtMillis = dueAtMillis.coerceAtLeast(0L), updatedAt = now) else idea
+            }
+            saveToDisk()
+            Result.success(Unit)
         }
-        saveToDisk()
-        Result.success(Unit)
     }
 
     override suspend fun logFocusMinutes(
@@ -301,46 +339,53 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         ideaId: String,
         projectId: String,
         minutesToAdd: Long
-    ): Result<Unit> = mutex.withLock {
-        if (minutesToAdd <= 0L) return@withLock Result.success(Unit)
-        val now = Timestamp.now()
-        _ideas.value = _ideas.value.map { idea ->
-            if (idea.id == ideaId) {
-                idea.copy(
-                    focusMinutesLogged = idea.focusMinutesLogged + minutesToAdd,
-                    updatedAt = now
-                )
-            } else {
-                idea
-            }
-        }
-        if (projectId.isNotBlank()) {
-            _projects.value = _projects.value.map { proj ->
-                if (proj.id == projectId) {
-                    proj.copy(
-                        totalMinutesSpent = proj.totalMinutesSpent + minutesToAdd,
-                        lastActivityAt = now,
+    ): Result<Unit> {
+        if (minutesToAdd <= 0L) return Result.success(Unit)
+        ensureLoaded()
+        return mutex.withLock {
+            val now = Timestamp.now()
+            _ideas.value = _ideas.value.map { idea ->
+                if (idea.id == ideaId) {
+                    idea.copy(
+                        focusMinutesLogged = idea.focusMinutesLogged + minutesToAdd,
                         updatedAt = now
                     )
                 } else {
-                    proj
+                    idea
                 }
             }
+            if (projectId.isNotBlank()) {
+                _projects.value = _projects.value.map { proj ->
+                    if (proj.id == projectId) {
+                        proj.copy(
+                            totalMinutesSpent = proj.totalMinutesSpent + minutesToAdd,
+                            lastActivityAt = now,
+                            updatedAt = now
+                        )
+                    } else {
+                        proj
+                    }
+                }
+            }
+            saveToDisk()
+            Result.success(Unit)
         }
-        saveToDisk()
-        Result.success(Unit)
     }
 
-    override suspend fun deleteIdea(userId: String, ideaId: String): Result<Unit> = mutex.withLock {
-        _ideas.value = _ideas.value.filterNot { it.id == ideaId }
-        saveToDisk()
-        Result.success(Unit)
+    override suspend fun deleteIdea(userId: String, ideaId: String): Result<Unit> {
+        ensureLoaded()
+        return mutex.withLock {
+            _ideas.value = _ideas.value.filterNot { it.id == ideaId }
+            saveToDisk()
+            Result.success(Unit)
+        }
     }
 
     suspend fun migrateToCloudAndClear(
         cloudRepo: FluidRepository,
         cloudUserId: String
     ) {
+        ensureLoaded()
         val snapshotProjects: List<ProjectCategory>
         val snapshotIdeas: List<IdeaItem>
         mutex.withLock {
@@ -413,8 +458,18 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         }
     }
 
-    private fun loadFromDisk() {
-        if (!storeFile.exists()) return
+    private suspend fun ensureLoaded() {
+        if (isLoaded) return
+        mutex.withLock {
+            if (!isLoaded) {
+                loadFromDiskUnlocked()
+                isLoaded = true
+            }
+        }
+    }
+
+    private suspend fun loadFromDiskUnlocked() = withContext(Dispatchers.IO) {
+        if (!storeFile.exists()) return@withContext
         try {
             val root = JSONObject(storeFile.readText())
             val projArray = root.optJSONArray("projects") ?: JSONArray()
@@ -531,7 +586,12 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         }
         root.put("projects", projArray)
         root.put("ideas", ideaArray)
-        storeFile.writeText(root.toString())
+        val tmpFile = File(storeFile.parentFile, "${storeFile.name}.tmp")
+        tmpFile.writeText(root.toString())
+        if (!tmpFile.renameTo(storeFile)) {
+            storeFile.writeText(root.toString())
+            tmpFile.delete()
+        }
     }
 
     private fun Long.toTimestampOrNull(): Timestamp? =

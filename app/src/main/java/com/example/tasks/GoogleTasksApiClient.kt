@@ -184,15 +184,20 @@ class GoogleTasksApiClient {
         accessToken: String,
         body: JSONObject? = null
     ): JSONObject {
+        val cleanToken = accessToken.trim()
+        if (cleanToken.isEmpty() || cleanToken.any { it.code < 0x21 || it.code == 0x7F }) {
+            throw GoogleTasksUnauthorizedException()
+        }
         val url = URL("$BASE_URL$path")
         check(url.protocol == "https" && url.host == "tasks.googleapis.com") {
             "Destino inválido para Google Tasks API."
         }
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("Authorization", "Bearer $cleanToken")
             setRequestProperty("Accept", "application/json")
             if (body != null) {
                 doOutput = true
@@ -207,7 +212,7 @@ class GoogleTasksApiClient {
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val text = readStreamBounded(stream, maxBytes = 2 * 1024 * 1024)
             if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
                 throw GoogleTasksUnauthorizedException()
             }
@@ -227,6 +232,25 @@ class GoogleTasksApiClient {
 
     private fun encodeSegment(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    private fun readStreamBounded(stream: java.io.InputStream?, maxBytes: Int): String {
+        if (stream == null) return ""
+        return runCatching {
+            stream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (total < maxBytes) {
+                    val toRead = minOf(buf.size, maxBytes - total)
+                    val read = input.read(buf, 0, toRead)
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                    total += read
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
+        }.getOrDefault("")
+    }
 
     private fun formatRfc3339(millis: Long): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)

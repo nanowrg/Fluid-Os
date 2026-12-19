@@ -60,10 +60,10 @@ class GeminiRestClient {
             }
             val code = conn.responseCode
             if (code !in 200..299) {
-                val errBody = readStreamSafely(conn.errorStream)
+                val errBody = readStreamSafely(conn.errorStream, MAX_ERROR_BYTES)
                 throw mapHttpError(code, errBody, cleanKey)
             }
-            val responseText = readStreamSafely(conn.inputStream)
+            val responseText = readStreamSafely(conn.inputStream, MAX_RESPONSE_BYTES)
             extractTextFromCandidateJson(responseText)
         } catch (e: GeminiApiException) {
             throw e
@@ -104,7 +104,7 @@ class GeminiRestClient {
             }
             val code = conn.responseCode
             if (code !in 200..299) {
-                val errBody = readStreamSafely(conn.errorStream)
+                val errBody = readStreamSafely(conn.errorStream, MAX_ERROR_BYTES)
                 throw mapHttpError(code, errBody, cleanKey)
             }
 
@@ -168,9 +168,14 @@ class GeminiRestClient {
         apiKey: String,
         readTimeoutMs: Int
     ): HttpURLConnection {
-        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        val url = URL(endpoint)
+        check(url.protocol == "https" && url.host == ALLOWED_HOST) {
+            "Destino inválido para Gemini API."
+        }
+        val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
+            instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = readTimeoutMs
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -254,17 +259,32 @@ class GeminiRestClient {
         return GeminiApiException(statusCode = statusCode, message = message, isTransient = isTransient)
     }
 
-    private fun readStreamSafely(stream: java.io.InputStream?): String {
+    private fun readStreamSafely(stream: java.io.InputStream?, maxBytes: Int): String {
         if (stream == null) return ""
         return runCatching {
-            stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            stream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (total < maxBytes) {
+                    val toRead = minOf(buf.size, maxBytes - total)
+                    val read = input.read(buf, 0, toRead)
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                    total += read
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
         }.getOrDefault("")
     }
 
     companion object {
-        private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val ALLOWED_HOST = "generativelanguage.googleapis.com"
+        private const val BASE_URL = "https://$ALLOWED_HOST/v1beta/models"
         private const val CONNECT_TIMEOUT_MS = 12_000
         private const val READ_TIMEOUT_MS = 30_000
         private const val STREAM_READ_TIMEOUT_MS = 40_000
+        private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+        private const val MAX_ERROR_BYTES = 64 * 1024
     }
 }

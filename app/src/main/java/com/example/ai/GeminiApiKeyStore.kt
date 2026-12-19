@@ -30,9 +30,17 @@ class GeminiApiKeyStore(context: Context) {
         Context.MODE_PRIVATE
     )
 
+    @Volatile
+    private var cachedApiKey: String? = null
+
+    @Volatile
+    private var keyLoaded: Boolean = false
+
+    private val lock = Any()
+
     private val _configState = MutableStateFlow(
         GeminiConfigState(
-            isConfigured = !getApiKey().isNullOrBlank(),
+            isConfigured = hasStoredCiphertext(),
             modelName = getModelName()
         )
     )
@@ -59,52 +67,94 @@ class GeminiApiKeyStore(context: Context) {
             clearApiKey()
             return false
         }
-        return try {
-            val secretKey = getOrCreateSecretKey()
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-            val iv = cipher.iv
-            val cipherBytes = cipher.doFinal(cleanKey.toByteArray(Charsets.UTF_8))
+        // Reject control characters/newlines to prevent malformed HTTP headers.
+        if (cleanKey.any { it.code < 0x21 || it.code == 0x7F }) {
+            return false
+        }
+        return synchronized(lock) {
+            try {
+                val secretKey = getOrCreateSecretKey()
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+                val iv = cipher.iv
+                val cipherBytes = cipher.doFinal(cleanKey.toByteArray(Charsets.UTF_8))
 
-            prefs.edit()
-                .putString(KEY_API_KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-                .putString(KEY_API_KEY_CIPHER, Base64.encodeToString(cipherBytes, Base64.NO_WRAP))
-                .apply()
-            refreshState()
-            true
-        } catch (_: Exception) {
-            false
+                prefs.edit()
+                    .putString(KEY_API_KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                    .putString(KEY_API_KEY_CIPHER, Base64.encodeToString(cipherBytes, Base64.NO_WRAP))
+                    .apply()
+                cachedApiKey = cleanKey
+                keyLoaded = true
+                refreshState()
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 
     fun getApiKey(): String? {
-        val ivEncoded = prefs.getString(KEY_API_KEY_IV, null) ?: return null
-        val cipherEncoded = prefs.getString(KEY_API_KEY_CIPHER, null) ?: return null
-        return try {
-            val secretKey = getExistingSecretKey() ?: return null
-            val iv = Base64.decode(ivEncoded, Base64.NO_WRAP)
-            val cipherBytes = Base64.decode(cipherEncoded, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(cipherBytes), Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-        } catch (_: Exception) {
-            // If Keystore key was invalidated/corrupted, remove unreadable ciphertext safely.
-            clearApiKey()
-            null
+        if (keyLoaded) return cachedApiKey
+        return synchronized(lock) {
+            if (keyLoaded) return@synchronized cachedApiKey
+            val ivEncoded = prefs.getString(KEY_API_KEY_IV, null)
+            val cipherEncoded = prefs.getString(KEY_API_KEY_CIPHER, null)
+            if (ivEncoded == null || cipherEncoded == null) {
+                cachedApiKey = null
+                keyLoaded = true
+                return@synchronized null
+            }
+            val decrypted = try {
+                val secretKey = getExistingSecretKey()
+                if (secretKey == null) {
+                    null
+                } else {
+                    val iv = Base64.decode(ivEncoded, Base64.NO_WRAP)
+                    val cipherBytes = Base64.decode(cipherEncoded, Base64.NO_WRAP)
+                    val cipher = Cipher.getInstance(TRANSFORMATION)
+                    cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+                    String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
+                        .trim()
+                        .takeIf { key -> key.isNotEmpty() && key.none { it.code < 0x21 || it.code == 0x7F } }
+                }
+            } catch (_: Exception) {
+                // If Keystore key was invalidated/corrupted, remove unreadable ciphertext safely.
+                prefs.edit()
+                    .remove(KEY_API_KEY_IV)
+                    .remove(KEY_API_KEY_CIPHER)
+                    .apply()
+                null
+            }
+            cachedApiKey = decrypted
+            keyLoaded = true
+            _configState.value = GeminiConfigState(
+                isConfigured = !decrypted.isNullOrBlank(),
+                modelName = getModelName()
+            )
+            decrypted
         }
     }
 
     fun clearApiKey() {
-        prefs.edit()
-            .remove(KEY_API_KEY_IV)
-            .remove(KEY_API_KEY_CIPHER)
-            .apply()
-        refreshState()
+        synchronized(lock) {
+            prefs.edit()
+                .remove(KEY_API_KEY_IV)
+                .remove(KEY_API_KEY_CIPHER)
+                .apply()
+            cachedApiKey = null
+            keyLoaded = true
+            refreshState()
+        }
     }
 
+    private fun hasStoredCiphertext(): Boolean =
+        !prefs.getString(KEY_API_KEY_IV, null).isNullOrBlank() &&
+            !prefs.getString(KEY_API_KEY_CIPHER, null).isNullOrBlank()
+
     private fun refreshState() {
+        val configured = if (keyLoaded) !cachedApiKey.isNullOrBlank() else hasStoredCiphertext()
         _configState.value = GeminiConfigState(
-            isConfigured = !getApiKey().isNullOrBlank(),
+            isConfigured = configured,
             modelName = getModelName()
         )
     }

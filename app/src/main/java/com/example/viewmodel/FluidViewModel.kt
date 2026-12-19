@@ -27,6 +27,7 @@ import com.example.tasks.GoogleTasksSyncManager
 import com.example.tasks.GoogleTasksUnauthorizedException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,7 +125,9 @@ class FluidViewModel(
                     .thenByDescending { it.priorityScore }
                     .thenByDescending { it.createdAt?.seconds ?: 0L }
             )
-            onIdeasSnapshotUpdated(sorted)
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { onIdeasSnapshotUpdated(sorted) }
+            }
             UiState.Success(sorted)
         }
         .catch { error ->
@@ -325,7 +328,7 @@ class FluidViewModel(
         viewModelScope.launch {
             _isCapturing.value = true
             try {
-                val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
+                val nowLabel = formatNowEs()
                 val hasKey = classifier.hasApiKey()
                 val classification = when {
                     forceUncategorized -> classifier.classifyOfflineFallback(trimmed, projects)
@@ -438,7 +441,7 @@ class FluidViewModel(
         viewModelScope.launch {
             _reclassifyingIdeaId.value = idea.id
             try {
-                val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
+                val nowLabel = formatNowEs()
                 val result = classifier.classifyIdea(idea.rawText, projects, nowLabel)
                 repository.updateIdeaClassification(
                     userId = currentUserId,
@@ -460,9 +463,13 @@ class FluidViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: GeminiApiKeyMissingException) {
+                _openSettingsPrompt.value = e.message
+            } catch (e: GeminiApiException) {
+                _statusBannerMessage.value = e.message
             } catch (e: Exception) {
-                Log.e(TAG, "Reclassification failed", e)
-                _statusBannerMessage.value = "Error Gemini: ${e.localizedMessage ?: "desconocido"}"
+                Log.w(TAG, "Reclassification failed: ${e.message}")
+                _statusBannerMessage.value = "No se pudo reclasificar con Gemini."
             } finally {
                 _reclassifyingIdeaId.value = null
             }
@@ -487,7 +494,7 @@ class FluidViewModel(
         val projects = (projectsState.value as? UiState.Success)?.data ?: emptyList()
         viewModelScope.launch {
             var syncedCount = 0
-            val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
+            val nowLabel = formatNowEs()
             for (idea in pending) {
                 try {
                     val res = classifier.classifyIdea(idea.rawText, projects, nowLabel)
@@ -541,7 +548,7 @@ class FluidViewModel(
             _isReclassifyingUnassigned.value = true
             var moved = 0
             try {
-                val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
+                val nowLabel = formatNowEs()
                 for (idea in unassigned) {
                     try {
                         val res = classifier.classifyIdea(idea.rawText.ifBlank { idea.title }, projects, nowLabel)
@@ -1012,7 +1019,7 @@ class FluidViewModel(
         viewModelScope.launch {
             _aiDigestState.value = AiInsightState.Loading
             try {
-                val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
+                val nowLabel = formatNowEs()
                 var finalResult = ""
                 classifier.streamProjectDigest(ideas, stats.projectBreakdown, nowLabel).collect { partial ->
                     finalResult = partial
@@ -1198,7 +1205,15 @@ class FluidViewModel(
         timerJob?.cancel()
     }
 
+    private fun formatNowEs(): String =
+        NOW_ES_FORMATTER.get()?.format(Date()).orEmpty()
+
     private companion object {
         const val TAG = "FluidViewModel"
+        val ES_LOCALE: Locale = Locale.forLanguageTag("es-ES")
+        val NOW_ES_FORMATTER = object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat =
+                SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", ES_LOCALE)
+        }
     }
 }

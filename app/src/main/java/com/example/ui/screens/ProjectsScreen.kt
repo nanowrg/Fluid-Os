@@ -345,7 +345,8 @@ fun ProjectsScreen(
                                     onSelectProjectId(item.project.id)
                                 },
                                 onEdit = { editingProject = item.project },
-                                onDelete = { projectToDelete = item }
+                                onDelete = { projectToDelete = item },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -431,14 +432,15 @@ private fun ProjectItemCard(
     item: ProjectAnalyticsItem,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
     val project = item.project
     val swatch = ProjectAccentColors[project.colorIndex.toInt().coerceIn(0, ProjectAccentColors.lastIndex)]
 
     FluidCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("project_card_${project.id}"),
         onClick = onOpen

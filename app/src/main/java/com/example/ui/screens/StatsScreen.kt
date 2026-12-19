@@ -18,9 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -289,7 +289,7 @@ fun StatsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.TrendingUp,
+                                imageVector = Icons.AutoMirrored.Outlined.TrendingUp,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(18.dp)
@@ -333,7 +333,9 @@ fun StatsScreen(
 
             items(items = stats.abandonedProjects, key = { "abandoned_${it.project.id}" }) { item ->
                 FluidCard(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(),
                     accentBorderColor = tokens.warningColor.copy(alpha = 0.7f)
                 ) {
                     Row(
@@ -379,7 +381,12 @@ fun StatsScreen(
             items(items = stats.projectBreakdown, key = { "bar_${it.project.id}" }) { item ->
                 val swatch = ProjectAccentColors[item.project.colorIndex.toInt().coerceIn(0, ProjectAccentColors.lastIndex)]
                 val ratio = (item.totalMinutes.toFloat() / maxMins.toFloat()).coerceIn(0.06f, 1f)
-                FluidCard(modifier = Modifier.fillMaxWidth()) {
+                FluidCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(),
+                    onClick = { onOpenProject(item.project.id) }
+                ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)

@@ -131,8 +131,9 @@ fun MainScaffold(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val appContext = remember(context) { context.applicationContext }
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val reminderScheduler = remember(context) { ReminderScheduler(context) }
+    val reminderScheduler = remember(appContext) { ReminderScheduler(appContext) }
     val tokens = LocalFluidTokens.current
     val isAuthenticated = !currentUserId.isNullOrBlank()
     val sessionKey = currentUserId ?: "local_guest"

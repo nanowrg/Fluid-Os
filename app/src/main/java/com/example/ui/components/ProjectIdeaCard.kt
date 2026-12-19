@@ -45,9 +45,6 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.IdeaItem
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -60,7 +57,8 @@ fun ProjectIdeaCard(
     onToggleComplete: () -> Unit,
     onToggleFocus: () -> Unit,
     onReclassify: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
     val swatch = ProjectAccentColors[projectColorIndex.coerceIn(0, ProjectAccentColors.lastIndex)]
@@ -79,7 +77,7 @@ fun ProjectIdeaCard(
     )
 
     FluidCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .alpha(if (idea.completed) 0.72f else 1f)
             .testTag("project_idea_card_${idea.id}"),
@@ -171,7 +169,6 @@ fun ProjectIdeaCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (idea.dueAtMillis > 0L) {
-                        val dueFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.forLanguageTag("es-ES")) }
                         val isOverdue = !idea.completed && idea.dueAtMillis < System.currentTimeMillis()
                         Row(
                             modifier = Modifier
@@ -191,7 +188,7 @@ fun ProjectIdeaCard(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = (if (isOverdue) "Venció " else "Vence ") + dueFmt.format(Date(idea.dueAtMillis)),
+                                text = (if (isOverdue) "Venció " else "Vence ") + formatShortDateEs(idea.dueAtMillis),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isOverdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer
                             )
@@ -225,7 +222,6 @@ fun ProjectIdeaCard(
                     }
 
                     if (idea.reminderEnabled && idea.reminderAtMillis > 0L) {
-                        val fmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.forLanguageTag("es-ES")) }
                         Row(
                             modifier = Modifier
                                 .background(
@@ -243,7 +239,7 @@ fun ProjectIdeaCard(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = fmt.format(Date(idea.reminderAtMillis)),
+                                text = formatShortDateEs(idea.reminderAtMillis),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )

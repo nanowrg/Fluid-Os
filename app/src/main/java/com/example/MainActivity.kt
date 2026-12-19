@@ -67,10 +67,11 @@ fun FluidOsAppRoot(
     onSharedTextConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val auth = remember(context) {
-        if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
+    val appContext = remember(context) { context.applicationContext }
+    val auth = remember(appContext) {
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) Firebase.auth else null
     }
-    val preferencesRepository = remember(context) { ThemePreferencesRepository(context) }
+    val preferencesRepository = remember(appContext) { ThemePreferencesRepository(appContext) }
     val preferences by preferencesRepository.preferencesFlow
         .collectAsStateWithLifecycle(initialValue = UserVisualPreferences())
 

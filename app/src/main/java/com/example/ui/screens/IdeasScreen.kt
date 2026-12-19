@@ -83,12 +83,11 @@ import com.example.data.model.SubtaskItem
 import com.example.data.model.UiState
 import com.example.ui.components.FluidCard
 import com.example.ui.components.IdeaDetailBottomSheet
+import com.example.ui.components.formatShortDateEs
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.LocalFluidTokens
 import com.example.viewmodel.ActiveFocusSession
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.Calendar
 
 private const val CAPTURE_MODE_UNCATEGORIZED = ""
 
@@ -585,7 +584,8 @@ fun IdeasScreen(
                             onToggleComplete = { onToggleComplete(idea) },
                             onToggleFocus = { onToggleFocusTimer(idea) },
                             onDelete = { onDeleteIdea(idea) },
-                            onClick = { inspectedIdea = idea }
+                            onClick = { inspectedIdea = idea },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
@@ -635,7 +635,8 @@ private fun MinimalIdeaCard(
     onToggleComplete: () -> Unit,
     onToggleFocus: () -> Unit,
     onDelete: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
     val cardBg by animateColorAsState(
@@ -653,7 +654,7 @@ private fun MinimalIdeaCard(
     )
 
     FluidCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .alpha(if (idea.completed) 0.68f else 1f)
             .testTag("idea_card_${idea.id}"),
@@ -694,7 +695,6 @@ private fun MinimalIdeaCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (idea.dueAtMillis > 0L) {
-                    val dueFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.forLanguageTag("es-ES")) }
                     val isOverdue = !idea.completed && idea.dueAtMillis < System.currentTimeMillis()
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -707,7 +707,7 @@ private fun MinimalIdeaCard(
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = dueFmt.format(Date(idea.dueAtMillis)),
+                            text = formatShortDateEs(idea.dueAtMillis),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
