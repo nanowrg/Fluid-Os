@@ -3,6 +3,11 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -85,6 +90,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.ai.BioneuralCacheStore
 import com.example.ai.GeminiApiKeyStore
 import com.example.ai.GeminiIdeaClassifier
 import com.example.auth.signOut
@@ -167,6 +173,7 @@ fun MainScaffold(
                     currentUserId = sessionKey,
                     tasksSyncManager = GoogleTasksSyncManager(app),
                     geminiKeyStore = keyStore,
+                    bioneuralCacheStore = BioneuralCacheStore(app),
                     onIdeasSnapshotUpdated = { snapshot ->
                         WidgetSnapshotCache.saveSnapshot(app, snapshot)
                         FluidIdeasWidgetProvider.refreshAll(app)
@@ -198,6 +205,9 @@ fun MainScaffold(
     val geminiConfigState by viewModel.geminiConfigState.collectAsStateWithLifecycle()
     val geminiTestState by viewModel.geminiTestState.collectAsStateWithLifecycle()
     val openSettingsPrompt by viewModel.openSettingsPrompt.collectAsStateWithLifecycle()
+    val bioEnergyLevel by viewModel.bioEnergyLevel.collectAsStateWithLifecycle()
+    val neuralUiState by viewModel.neuralUiState.collectAsStateWithLifecycle()
+    val currentNeuralPulse by viewModel.currentNeuralPulse.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
@@ -249,7 +259,10 @@ fun MainScaffold(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        FluidBackdrop()
+        FluidBackdrop(
+            bioEnergyLevel = bioEnergyLevel,
+            isFocusActive = activeFocus != null
+        )
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
@@ -299,6 +312,7 @@ fun MainScaffold(
                             isAuthenticated = isAuthenticated,
                             isOnline = isOnline,
                             activeFocus = activeFocus,
+                            isSymbiosisActive = currentNeuralPulse.isAiGenerated || activeFocus != null,
                             statusBanner = statusBanner,
                             onStopFocus = viewModel::stopAndSaveFocusSession,
                             onOpenSettings = { selectedTab = FluidTab.SETTINGS },
@@ -371,7 +385,8 @@ fun MainScaffold(
                                         onScheduleReminder = viewModel::scheduleCustomReminder,
                                         onCancelReminder = viewModel::cancelIdeaReminder,
                                         onAddManualMinutes = viewModel::addManualFocusMinutes,
-                                        onDeleteIdea = viewModel::deleteIdea
+                                        onDeleteIdea = viewModel::deleteIdea,
+                                        getRelatedIdeas = viewModel::getRelatedIdeas
                                     )
 
                                     FluidTab.PROJECTS -> ProjectsScreen(
@@ -418,12 +433,22 @@ fun MainScaffold(
                                         onScheduleReminder = viewModel::scheduleCustomReminder,
                                         onCancelReminder = viewModel::cancelIdeaReminder,
                                         onAddManualMinutes = viewModel::addManualFocusMinutes,
-                                        onDeleteIdea = viewModel::deleteIdea
+                                        onDeleteIdea = viewModel::deleteIdea,
+                                        getRelatedIdeas = viewModel::getRelatedIdeas
                                     )
 
                                     FluidTab.STATS -> StatsScreen(
                                         stats = dashboardStats,
                                         aiDigestState = aiDigestState,
+                                        bioEnergyLevel = bioEnergyLevel,
+                                        neuralUiState = neuralUiState,
+                                        neuralPulse = currentNeuralPulse,
+                                        allIdeas = allIdeas,
+                                        onSelectEnergy = viewModel::setBioEnergyLevel,
+                                        onSyncNeuralPulse = viewModel::syncBioneuralPulse,
+                                        onStartFocusIdea = { idea ->
+                                            viewModel.toggleFocusTimer(idea)
+                                        },
                                         onGenerateDigest = viewModel::generateExecutiveDigest,
                                         onOpenProject = { projectId ->
                                             viewModel.setProjectFilter(projectId)
@@ -494,6 +519,7 @@ private fun ExpressiveTopBar(
     isAuthenticated: Boolean,
     isOnline: Boolean,
     activeFocus: ActiveFocusSession?,
+    isSymbiosisActive: Boolean = false,
     statusBanner: String?,
     onStopFocus: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -537,11 +563,34 @@ private fun ExpressiveTopBar(
                     contentScale = ContentScale.Crop
                 )
                 Column {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (isSymbiosisActive) {
+                            val pulseTransition = rememberInfiniteTransition(label = "topBarBioPulse")
+                            val pulseAlpha by pulseTransition.animateFloat(
+                                initialValue = 0.35f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "topBarDotAlpha"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha))
+                            )
+                        }
+                    }
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,

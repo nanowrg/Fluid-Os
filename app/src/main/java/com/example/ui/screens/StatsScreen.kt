@@ -40,7 +40,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AiInsightState
+import com.example.data.model.BioEnergyLevel
 import com.example.data.model.DashboardStats
+import com.example.data.model.IdeaItem
+import com.example.data.model.NeuralPulse
+import com.example.data.model.NeuralUiState
+import com.example.ui.components.BioneuralPulseCard
 import com.example.ui.components.FluidCard
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
@@ -49,6 +54,13 @@ import com.example.ui.theme.ProjectAccentColors
 fun StatsScreen(
     stats: DashboardStats,
     aiDigestState: AiInsightState,
+    bioEnergyLevel: BioEnergyLevel = BioEnergyLevel.BALANCED,
+    neuralUiState: NeuralUiState = NeuralUiState.Idle,
+    neuralPulse: NeuralPulse? = null,
+    allIdeas: List<IdeaItem> = emptyList(),
+    onSelectEnergy: (BioEnergyLevel) -> Unit = {},
+    onSyncNeuralPulse: () -> Unit = {},
+    onStartFocusIdea: (IdeaItem) -> Unit = {},
     onGenerateDigest: () -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenSettings: () -> Unit = {}
@@ -67,10 +79,27 @@ fun StatsScreen(
     ) {
         item(key = "stats_header") {
             Text(
-                text = "Estadísticas y proyectos",
+                text = "Estadísticas y red bioneural",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
+        }
+
+        if (neuralPulse != null) {
+            item(key = "bioneural_pulse") {
+                BioneuralPulseCard(
+                    energyLevel = bioEnergyLevel,
+                    neuralUiState = neuralUiState,
+                    pulse = neuralPulse,
+                    projectBreakdown = stats.projectBreakdown,
+                    allIdeas = allIdeas,
+                    onSelectEnergy = onSelectEnergy,
+                    onSyncNeuralPulse = onSyncNeuralPulse,
+                    onStartFocusIdea = onStartFocusIdea,
+                    onOpenProject = onOpenProject,
+                    onOpenSettings = onOpenSettings
+                )
+            }
         }
 
         // Expressive Ring Gauge Overview

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.AlertDialog
@@ -41,6 +42,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -58,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.IdeaItem
 import com.example.data.model.PriorityLevel
@@ -74,6 +77,8 @@ fun IdeaDetailBottomSheet(
     idea: IdeaItem,
     projects: List<ProjectCategory>,
     isBreakingDown: Boolean = false,
+    relatedIdeas: List<Pair<IdeaItem, String>> = emptyList(),
+    onOpenRelatedIdea: (IdeaItem) -> Unit = {},
     onDismiss: () -> Unit,
     onSaveManual: (String, String, String, ProjectCategory?, PriorityLevel, Int, Int, List<String>) -> Unit,
     onGenerateSubtasks: () -> Unit = {},
@@ -487,6 +492,57 @@ fun IdeaDetailBottomSheet(
                                 Icon(Icons.Outlined.NotificationsOff, null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Desactivar")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (relatedIdeas.isNotEmpty()) {
+                item(key = "related_synapses") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Hub,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Sinapsis relacionadas (${relatedIdeas.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        relatedIdeas.forEach { (related, reason) ->
+                            Surface(
+                                onClick = { onOpenRelatedIdea(related) },
+                                shape = tokens.buttonShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.6f else 0.85f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = related.title.ifBlank { related.rawText.take(48) },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${related.projectName.ifBlank { "Ideas" }} · $reason",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

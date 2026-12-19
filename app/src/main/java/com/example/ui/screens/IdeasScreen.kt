@@ -115,7 +115,8 @@ fun IdeasScreen(
     onScheduleReminder: (IdeaItem, Int, String) -> Unit,
     onCancelReminder: (IdeaItem) -> Unit,
     onAddManualMinutes: (IdeaItem, Long) -> Unit,
-    onDeleteIdea: (IdeaItem) -> Unit
+    onDeleteIdea: (IdeaItem) -> Unit,
+    getRelatedIdeas: (IdeaItem) -> List<Pair<IdeaItem, String>> = { emptyList() }
 ) {
     val tokens = LocalFluidTokens.current
     var captureText by remember { mutableStateOf("") }
@@ -598,10 +599,15 @@ fun IdeasScreen(
     }
 
     if (currentInspected != null) {
+        val relatedIdeas = remember(currentInspected.id, allIdeas) {
+            getRelatedIdeas(currentInspected)
+        }
         IdeaDetailBottomSheet(
             idea = currentInspected,
             projects = projects,
             isBreakingDown = breakingDownIdeaId == currentInspected.id,
+            relatedIdeas = relatedIdeas,
+            onOpenRelatedIdea = { related -> inspectedIdea = related },
             onDismiss = { inspectedIdea = null },
             onSaveManual = { title, raw, summary, project, priority, score, estMins, tags ->
                 onUpdateIdeaManual(currentInspected, title, raw, summary, project, priority, score, estMins, tags)

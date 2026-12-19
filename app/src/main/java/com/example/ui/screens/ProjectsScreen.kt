@@ -122,7 +122,8 @@ fun ProjectsScreen(
     onScheduleReminder: (IdeaItem, Int, String) -> Unit,
     onCancelReminder: (IdeaItem) -> Unit,
     onAddManualMinutes: (IdeaItem, Long) -> Unit,
-    onDeleteIdea: (IdeaItem) -> Unit
+    onDeleteIdea: (IdeaItem) -> Unit,
+    getRelatedIdeas: (IdeaItem) -> List<Pair<IdeaItem, String>> = { emptyList() }
 ) {
     val tokens = LocalFluidTokens.current
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -171,7 +172,8 @@ fun ProjectsScreen(
                 onScheduleReminder = onScheduleReminder,
                 onCancelReminder = onCancelReminder,
                 onAddManualMinutes = onAddManualMinutes,
-                onDeleteIdea = onDeleteIdea
+                onDeleteIdea = onDeleteIdea,
+                getRelatedIdeas = getRelatedIdeas
             )
         } else {
             Scaffold(

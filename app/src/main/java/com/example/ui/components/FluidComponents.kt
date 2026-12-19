@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BioEnergyLevel
 import com.example.data.model.PriorityLevel
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
@@ -65,12 +71,36 @@ fun formatFullDateEs(millis: Long): String =
 
 @Composable
 fun FluidBackdrop(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bioEnergyLevel: BioEnergyLevel = BioEnergyLevel.BALANCED,
+    isFocusActive: Boolean = false
 ) {
     val tokens = LocalFluidTokens.current
     val bgColor = MaterialTheme.colorScheme.background
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
+    val basePrimary = MaterialTheme.colorScheme.primary
+    val baseTertiary = MaterialTheme.colorScheme.tertiary
+
+    val targetPrimary = when {
+        isFocusActive -> basePrimary
+        bioEnergyLevel == BioEnergyLevel.HIGH -> basePrimary
+        bioEnergyLevel == BioEnergyLevel.LOW -> baseTertiary
+        else -> basePrimary
+    }
+    val targetTertiary = when (bioEnergyLevel) {
+        BioEnergyLevel.HIGH -> baseTertiary
+        BioEnergyLevel.BALANCED -> baseTertiary
+        BioEnergyLevel.LOW -> basePrimary.copy(alpha = 0.7f)
+    }
+    val animPrimary by animateColorAsState(
+        targetValue = targetPrimary,
+        animationSpec = tween(durationMillis = 650),
+        label = "bioBackdropPrimary"
+    )
+    val animTertiary by animateColorAsState(
+        targetValue = targetTertiary,
+        animationSpec = tween(durationMillis = 650),
+        label = "bioBackdropTertiary"
+    )
 
     if (tokens.isAmoled) {
         // Pure #000000 black canvas so OLED pixels stay truly off
@@ -80,14 +110,37 @@ fun FluidBackdrop(
                 .background(Color.Black)
         )
     } else {
+        val breatheAlpha = if (isFocusActive) {
+            val transition = rememberInfiniteTransition(label = "bioFocusBreath")
+            val v by transition.animateFloat(
+                initialValue = 0.62f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "breathFactor"
+            )
+            v
+        } else {
+            1f
+        }
+        val energyScale = when (bioEnergyLevel) {
+            BioEnergyLevel.HIGH -> 1.18f
+            BioEnergyLevel.BALANCED -> 1.0f
+            BioEnergyLevel.LOW -> 0.78f
+        }
+
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(bgColor)
                 .drawWithCache {
+                    val primaryAlpha = (if (tokens.isDark) 0.16f else 0.11f) * energyScale
+                    val tertiaryAlpha = (if (tokens.isDark) 0.12f else 0.08f) * energyScale
                     val primaryBrush = Brush.radialGradient(
                         colors = listOf(
-                            primary.copy(alpha = if (tokens.isDark) 0.16f else 0.11f),
+                            animPrimary.copy(alpha = primaryAlpha.coerceIn(0.05f, 0.28f)),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.86f, size.height * 0.08f),
@@ -95,15 +148,15 @@ fun FluidBackdrop(
                     )
                     val tertiaryBrush = Brush.radialGradient(
                         colors = listOf(
-                            tertiary.copy(alpha = if (tokens.isDark) 0.12f else 0.08f),
+                            animTertiary.copy(alpha = tertiaryAlpha.coerceIn(0.04f, 0.22f)),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.10f, size.height * 0.84f),
                         radius = size.maxDimension * 0.52f
                     )
                     onDrawBehind {
-                        drawRect(brush = primaryBrush)
-                        drawRect(brush = tertiaryBrush)
+                        drawRect(brush = primaryBrush, alpha = breatheAlpha)
+                        drawRect(brush = tertiaryBrush, alpha = breatheAlpha)
                     }
                 }
         )

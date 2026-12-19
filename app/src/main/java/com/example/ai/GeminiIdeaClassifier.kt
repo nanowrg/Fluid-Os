@@ -1,11 +1,14 @@
 package com.example.ai
 
 import com.example.data.model.AiClassificationResult
+import com.example.data.model.BioEnergyLevel
 import com.example.data.model.IdeaItem
+import com.example.data.model.NeuralPulse
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
 import com.example.data.model.SuggestedProject
+import com.example.data.model.SynapseLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -117,6 +120,36 @@ class GeminiIdeaClassifier(
                     .put("colorIndex", schemaInteger("Índice de color sugerido entre 0 y 7."))
             )
             .put("required", JSONArray(listOf("name", "description", "colorIndex")))
+    }
+
+    private val bioneuralSchema: JSONObject by lazy {
+        val linkSchema = JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("sourceId", schemaString("ID exacto de la primera idea."))
+                    .put("targetId", schemaString("ID exacto de la segunda idea."))
+                    .put("reason", schemaString("Por qué están conectadas en español (máx 70 caracteres)."))
+                    .put("strength", JSONObject().put("type", "NUMBER").put("description", "Fuerza entre 0.3 y 1.0."))
+            )
+            .put("required", JSONArray(listOf("sourceId", "targetId", "reason", "strength")))
+
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("headline", schemaString("Síntesis orgánica muy breve (máx 55 caracteres)."))
+                    .put("insight", schemaString("Consejo accionable que conecta proyectos, bandeja y energía (máx 210 caracteres)."))
+                    .put("recommendedIdeaId", schemaString("ID exacto de la mejor idea para atacar ahora según la energía y hora."))
+                    .put("suggestedFocusMinutes", schemaInteger("Duración sugerida de foco entre 10 y 60 minutos."))
+                    .put("synapses", JSONObject().put("type", "ARRAY").put("items", linkSchema))
+            )
+            .put(
+                "required",
+                JSONArray(listOf("headline", "insight", "recommendedIdeaId", "suggestedFocusMinutes", "synapses"))
+            )
     }
 
     fun hasApiKey(): Boolean = keyStore.hasApiKey()
@@ -366,6 +399,103 @@ class GeminiIdeaClassifier(
         return SuggestedProject(name = name, description = description, colorIndex = colorIndex)
     }
 
+    suspend fun analyzeBioneuralEcosystem(
+        ideas: List<IdeaItem>,
+        analytics: List<ProjectAnalyticsItem>,
+        energy: BioEnergyLevel,
+        currentTimeContext: String
+    ): NeuralPulse {
+        val activeIdeas = ideas.filter { !it.completed }
+        val byId = activeIdeas.associateBy { it.id }
+
+        val projectLines = if (analytics.isEmpty()) {
+            "Sin proyectos creados."
+        } else {
+            analytics.joinToString("\n") { item ->
+                "- ${item.project.name}: ${item.pendingIdeas} pendientes, ${item.completedIdeas} hechas, ${item.totalMinutes} min, inactivo ${item.daysSinceActivity}d"
+            }
+        }
+        val ideasBlock = BioneuralEngine.summarizeForPrompt(activeIdeas)
+
+        val prompt = """
+            Hora y contexto actual: $currentTimeContext
+            Energía biológica actual del usuario: ${energy.labelEs} (${energy.hintEs})
+
+            Proyectos (vitalidad actual):
+            $projectLines
+
+            Ideas y tareas activas (incluye bandeja sin categoría y proyectos):
+            $ideasBlock
+
+            Analiza el ecosistema como una red bioneural:
+            1) Resume el estado mental/operativo en un headline muy corto.
+            2) Da un insight breve de simbiosis conectando energía, proyectos activos/fríos y bandeja.
+            3) Elige recommendedIdeaId usando SOLO un ID exacto de la lista de arriba.
+            4) Propón entre 2 y 6 sinapsis (synapses) con relaciones semánticas reales entre pares de IDs distintos de la lista.
+        """.trimIndent()
+
+        val jsonString = executeWithOptionalFallback(
+            systemInstruction = BIONEURAL_SYSTEM_PROMPT,
+            prompt = prompt,
+            responseSchema = bioneuralSchema,
+            maxOutputTokens = 2048
+        )
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Gemini devolvió un pulso bioneural vacío.")
+        }
+
+        val root = JSONObject(jsonString)
+        val rawRecId = root.optString("recommendedIdeaId", "").trim()
+        val validRec = byId[rawRecId] ?: activeIdeas.maxByOrNull { it.priorityScore }
+
+        val seenPairs = mutableSetOf<String>()
+        val rawSynapses = root.optJSONArray("synapses") ?: JSONArray()
+        val validLinks = buildList {
+            for (i in 0 until minOf(rawSynapses.length(), 6)) {
+                val obj = rawSynapses.optJSONObject(i) ?: continue
+                val srcId = obj.optString("sourceId", "").trim()
+                val tgtId = obj.optString("targetId", "").trim()
+                if (srcId == tgtId) continue
+                val src = byId[srcId] ?: continue
+                val tgt = byId[tgtId] ?: continue
+                val pairKey = if (srcId < tgtId) "$srcId|$tgtId" else "$tgtId|$srcId"
+                if (!seenPairs.add(pairKey)) continue
+                val reason = obj.optString("reason", "Conexión semántica detectada").trim().take(80)
+                val strength = obj.optDouble("strength", 0.7).toFloat().coerceIn(0.3f, 1f)
+                add(
+                    SynapseLink(
+                        sourceId = src.id,
+                        targetId = tgt.id,
+                        sourceTitle = src.title.ifBlank { src.rawText.take(40) },
+                        targetTitle = tgt.title.ifBlank { tgt.rawText.take(40) },
+                        reason = reason,
+                        strength = strength,
+                        isAiGenerated = true
+                    )
+                )
+            }
+        }
+
+        val headline = root.optString("headline", "Simbiosis bioneural activa")
+            .trim().ifBlank { "Simbiosis bioneural activa" }.take(70)
+        val insight = root.optString("insight", "")
+            .trim().ifBlank { "Enfócate en tu prioridad más alineada a tu energía actual." }.take(240)
+        val focusMins = root.optInt("suggestedFocusMinutes", 25).coerceIn(10, 60)
+
+        return NeuralPulse(
+            headline = headline,
+            insight = insight,
+            recommendedIdeaId = validRec?.id.orEmpty(),
+            recommendedIdeaTitle = validRec?.title.orEmpty(),
+            suggestedEnergy = energy,
+            suggestedFocusMinutes = focusMins,
+            synapseLinks = if (validLinks.isNotEmpty()) validLinks else BioneuralEngine.computeLocalSynapses(activeIdeas, 6),
+            generatedAtMillis = System.currentTimeMillis(),
+            isAiGenerated = true
+        )
+    }
+
     fun classifyOfflineFallback(
         rawText: String,
         projects: List<ProjectCategory>
@@ -431,5 +561,9 @@ class GeminiIdeaClassifier(
 
         const val PROJECT_SUGGESTER_SYSTEM_PROMPT =
             "Eres el arquitecto de proyectos de Fluid OS. Detectas temas comunes entre ideas sueltas en 'General' y propones un nuevo proyecto útil en español."
+
+        const val BIONEURAL_SYSTEM_PROMPT =
+            "Eres el núcleo bioneural de Fluid OS. Analizas ideas, proyectos y energía humana como un ecosistema orgánico interconectado. " +
+                "Responde siempre en español natural, breve, preciso y sin relleno. Usa únicamente los IDs exactos proporcionados."
     }
 }

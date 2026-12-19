@@ -108,7 +108,8 @@ fun ProjectWorkspaceScreen(
     onScheduleReminder: (IdeaItem, Int, String) -> Unit,
     onCancelReminder: (IdeaItem) -> Unit,
     onAddManualMinutes: (IdeaItem, Long) -> Unit,
-    onDeleteIdea: (IdeaItem) -> Unit
+    onDeleteIdea: (IdeaItem) -> Unit,
+    getRelatedIdeas: (IdeaItem) -> List<Pair<IdeaItem, String>> = { emptyList() }
 ) {
     BackHandler(onBack = onBack)
 
@@ -575,10 +576,15 @@ fun ProjectWorkspaceScreen(
     }
 
     if (currentInspected != null) {
+        val relatedIdeas = remember(currentInspected.id, allIdeas) {
+            getRelatedIdeas(currentInspected)
+        }
         IdeaDetailBottomSheet(
             idea = currentInspected,
             projects = allProjects,
             isBreakingDown = breakingDownIdeaId == currentInspected.id,
+            relatedIdeas = relatedIdeas,
+            onOpenRelatedIdea = { related -> inspectedIdea = related },
             onDismiss = { inspectedIdea = null },
             onSaveManual = { title, raw, summary, chosenProject, priority, score, estMins, tags ->
                 onUpdateIdeaManual(currentInspected, title, raw, summary, chosenProject, priority, score, estMins, tags)

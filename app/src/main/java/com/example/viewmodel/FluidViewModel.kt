@@ -3,6 +3,8 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.BioneuralCacheStore
+import com.example.ai.BioneuralEngine
 import com.example.ai.GeminiApiException
 import com.example.ai.GeminiApiKeyMissingException
 import com.example.ai.GeminiApiKeyStore
@@ -10,10 +12,13 @@ import com.example.ai.GeminiConfigState
 import com.example.ai.GeminiIdeaClassifier
 import com.example.ai.GeminiRestClient
 import com.example.data.model.AiInsightState
+import com.example.data.model.BioEnergyLevel
 import com.example.data.model.DashboardStats
 import com.example.data.model.IdeaFilterMode
 import com.example.data.model.IdeaItem
 import com.example.data.model.IdeaSortMode
+import com.example.data.model.NeuralPulse
+import com.example.data.model.NeuralUiState
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
@@ -89,6 +94,7 @@ class FluidViewModel(
     private val tasksSyncManager: GoogleTasksSyncManager? = null,
     private val geminiKeyStore: GeminiApiKeyStore? = null,
     private val geminiRestClient: GeminiRestClient = GeminiRestClient(),
+    private val bioneuralCacheStore: BioneuralCacheStore? = null,
     private val onIdeasSnapshotUpdated: (List<IdeaItem>) -> Unit = {}
 ) : ViewModel() {
 
@@ -199,6 +205,20 @@ class FluidViewModel(
     private val _openSettingsPrompt = MutableStateFlow<String?>(null)
     val openSettingsPrompt: StateFlow<String?> = _openSettingsPrompt.asStateFlow()
 
+    private val _bioEnergyLevel = MutableStateFlow(
+        bioneuralCacheStore?.loadEnergyLevel() ?: BioEnergyLevel.BALANCED
+    )
+    val bioEnergyLevel: StateFlow<BioEnergyLevel> = _bioEnergyLevel.asStateFlow()
+
+    private val _cachedAiPulse = MutableStateFlow<NeuralPulse?>(
+        bioneuralCacheStore?.loadCachedPulse()
+    )
+
+    private val _neuralUiState = MutableStateFlow<NeuralUiState>(
+        _cachedAiPulse.value?.let { NeuralUiState.Ready(it) } ?: NeuralUiState.Idle
+    )
+    val neuralUiState: StateFlow<NeuralUiState> = _neuralUiState.asStateFlow()
+
     // Strictly in-memory OAuth token for silent session auto-sync; never persisted or logged.
     @Volatile
     private var inMemoryTasksToken: String? = null
@@ -216,6 +236,40 @@ class FluidViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = DashboardStats()
+    )
+
+    val currentNeuralPulse: StateFlow<NeuralPulse> = combine(
+        ideasState,
+        projectsState,
+        bioEnergyLevel,
+        _cachedAiPulse
+    ) { ideasUi, projUi, energy, aiPulse ->
+        val ideas = (ideasUi as? UiState.Success)?.data ?: emptyList()
+        val projects = (projUi as? UiState.Success)?.data ?: emptyList()
+        val localPulse = BioneuralEngine.buildLocalPulse(ideas, projects, energy)
+        if (aiPulse != null && aiPulse.isAiGenerated) {
+            val activeIds = ideas.filter { !it.completed }.map { it.id }.toSet()
+            val validAiLinks = aiPulse.synapseLinks.filter {
+                it.sourceId in activeIds && it.targetId in activeIds
+            }
+            val mergedLinks = if (validAiLinks.isNotEmpty()) validAiLinks else localPulse.synapseLinks
+            val validRecId = aiPulse.recommendedIdeaId.takeIf { it in activeIds }
+                ?: localPulse.recommendedIdeaId
+            val validRecTitle = ideas.firstOrNull { it.id == validRecId }?.title
+                ?: localPulse.recommendedIdeaTitle
+            aiPulse.copy(
+                synapseLinks = mergedLinks,
+                recommendedIdeaId = validRecId,
+                recommendedIdeaTitle = validRecTitle,
+                suggestedEnergy = energy
+            )
+        } else {
+            localPulse
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = BioneuralEngine.buildLocalPulse(emptyList(), emptyList(), _bioEnergyLevel.value)
     )
 
     fun setProjectFilter(projectId: String?) {
@@ -248,6 +302,65 @@ class FluidViewModel(
 
     fun clearOpenSettingsPrompt() {
         _openSettingsPrompt.value = null
+    }
+
+    fun setBioEnergyLevel(level: BioEnergyLevel) {
+        _bioEnergyLevel.value = level
+        bioneuralCacheStore?.saveEnergyLevel(level)
+    }
+
+    fun getRelatedIdeas(idea: IdeaItem): List<Pair<IdeaItem, String>> {
+        val ideas = (ideasState.value as? UiState.Success)?.data ?: return emptyList()
+        val synapses = _cachedAiPulse.value?.synapseLinks.orEmpty()
+        return BioneuralEngine.findRelatedIdeas(
+            target = idea,
+            allIdeas = ideas,
+            aiSynapses = synapses,
+            limit = 3
+        )
+    }
+
+    fun syncBioneuralPulse() {
+        if (_neuralUiState.value is NeuralUiState.Loading) return
+        val ideas = (ideasState.value as? UiState.Success)?.data ?: emptyList()
+        if (ideas.none { !it.completed }) {
+            _neuralUiState.value = NeuralUiState.Error("Añade al menos una idea o tarea activa para sincronizar la red bioneural.")
+            return
+        }
+        if (!classifier.hasApiKey()) {
+            _neuralUiState.value = NeuralUiState.Error("Configura tu API Key de Gemini en Ajustes para sincronizar sinapsis.")
+            return
+        }
+        if (!isOnline.value) {
+            _neuralUiState.value = NeuralUiState.Error("Necesitas conexión a internet para analizar tu red con Gemini.")
+            return
+        }
+        val analytics = dashboardStats.value.projectBreakdown
+        val energy = _bioEnergyLevel.value
+        viewModelScope.launch {
+            _neuralUiState.value = NeuralUiState.Loading
+            try {
+                val pulse = classifier.analyzeBioneuralEcosystem(
+                    ideas = ideas,
+                    analytics = analytics,
+                    energy = energy,
+                    currentTimeContext = formatNowEs()
+                )
+                _cachedAiPulse.value = pulse
+                bioneuralCacheStore?.savePulse(pulse)
+                _neuralUiState.value = NeuralUiState.Ready(pulse)
+                _statusBannerMessage.value = "Red bioneural sincronizada (${pulse.synapseLinks.size} sinapsis)."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiApiKeyMissingException) {
+                _neuralUiState.value = NeuralUiState.Error(e.message ?: "Configura tu API Key de Gemini en Ajustes.")
+            } catch (e: GeminiApiException) {
+                _neuralUiState.value = NeuralUiState.Error(e.message)
+            } catch (e: Exception) {
+                Log.w(TAG, "Bioneural sync failed: ${e.message}")
+                _neuralUiState.value = NeuralUiState.Error(e.localizedMessage ?: "No se pudo sincronizar con Gemini.")
+            }
+        }
     }
 
     fun saveGeminiConfig(rawApiKey: String, modelName: String) {
