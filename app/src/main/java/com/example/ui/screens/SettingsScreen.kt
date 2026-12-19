@@ -24,24 +24,31 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,9 +64,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.ai.GeminiConfigState
 import com.example.auth.onGoogleSignInClicked
 import com.example.data.preferences.UserVisualPreferences
 import com.example.tasks.GoogleTasksAuth
@@ -68,6 +78,7 @@ import com.example.ui.components.FluidCard
 import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
+import com.example.viewmodel.GeminiTestState
 import com.example.viewmodel.GoogleTasksUiState
 import kotlinx.coroutines.launch
 
@@ -87,6 +98,11 @@ fun SettingsScreen(
     onGoogleTasksTokenAcquired: (String) -> Unit,
     onGoogleTasksAuthError: (String) -> Unit,
     onDisconnectGoogleTasks: () -> Unit,
+    geminiConfigState: GeminiConfigState = GeminiConfigState(),
+    geminiTestState: GeminiTestState = GeminiTestState.Idle,
+    onSaveGeminiConfig: (String, String) -> Unit = { _, _ -> },
+    onClearGeminiApiKey: () -> Unit = {},
+    onTestGeminiConnection: (String, String) -> Unit = { _, _ -> },
     onAuthSuccess: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -97,6 +113,9 @@ fun SettingsScreen(
 
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var apiKeyInput by remember { mutableStateOf("") }
+    var apiKeyVisible by remember { mutableStateOf(false) }
+    var modelNameInput by remember(geminiConfigState.modelName) { mutableStateOf(geminiConfigState.modelName) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -147,6 +166,182 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        // Direct Gemini API Key Configuration
+        item(key = "gemini_api_config") {
+            FluidCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentBorderColor = if (geminiConfigState.isConfigured) {
+                    tokens.successColor.copy(alpha = 0.6f)
+                } else {
+                    tokens.warningColor.copy(alpha = 0.6f)
+                }
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "API de Gemini",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Surface(
+                            shape = tokens.chipShape,
+                            color = if (geminiConfigState.isConfigured) {
+                                tokens.successColor.copy(alpha = 0.16f)
+                            } else {
+                                tokens.warningColor.copy(alpha = 0.16f)
+                            }
+                        ) {
+                            Text(
+                                text = if (geminiConfigState.isConfigured) "Configurada" else "Sin configurar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (geminiConfigState.isConfigured) tokens.successColor else tokens.warningColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Usa tu propia API Key de Google AI Studio. Se guarda cifrada solo en este dispositivo (Android Keystore AES/GCM) sin depender de App Check.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = apiKeyInput,
+                        onValueChange = { apiKeyInput = it },
+                        label = {
+                            Text(
+                                if (geminiConfigState.isConfigured) "Nueva Gemini API Key (opcional)"
+                                else "Gemini API Key"
+                            )
+                        },
+                        placeholder = { Text("Pega tu clave de AI Studio") },
+                        singleLine = true,
+                        visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { apiKeyVisible = !apiKeyVisible },
+                                modifier = Modifier.testTag("toggle_api_key_visibility")
+                            ) {
+                                Icon(
+                                    imageVector = if (apiKeyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (apiKeyVisible) "Ocultar clave" else "Mostrar clave"
+                                )
+                            }
+                        },
+                        shape = tokens.buttonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gemini_api_key_input")
+                    )
+
+                    OutlinedTextField(
+                        value = modelNameInput,
+                        onValueChange = { modelNameInput = it },
+                        label = { Text("Modelo de Gemini") },
+                        singleLine = true,
+                        shape = tokens.buttonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gemini_model_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                onSaveGeminiConfig(apiKeyInput, modelNameInput)
+                                if (apiKeyInput.isNotBlank()) apiKeyInput = ""
+                            },
+                            shape = tokens.buttonShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("save_gemini_key_button")
+                        ) {
+                            Text("Guardar")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                apiKeyInput = ""
+                                onClearGeminiApiKey()
+                            },
+                            enabled = geminiConfigState.isConfigured,
+                            shape = tokens.buttonShape,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("clear_gemini_key_button")
+                        ) {
+                            Text("Borrar")
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { onTestGeminiConnection(apiKeyInput, modelNameInput) },
+                        enabled = geminiTestState !is GeminiTestState.Testing,
+                        shape = tokens.buttonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("test_gemini_connection_button")
+                    ) {
+                        if (geminiTestState is GeminiTestState.Testing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Probando conexión…")
+                        } else {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Probar conexión")
+                        }
+                    }
+
+                    when (geminiTestState) {
+                        is GeminiTestState.Success -> {
+                            Text(
+                                text = geminiTestState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.successColor
+                            )
+                        }
+                        is GeminiTestState.Error -> {
+                            Text(
+                                text = geminiTestState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
             }
         }
 

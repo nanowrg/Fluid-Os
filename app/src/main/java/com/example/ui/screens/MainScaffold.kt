@@ -85,6 +85,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.ai.GeminiApiKeyStore
 import com.example.ai.GeminiIdeaClassifier
 import com.example.auth.signOut
 import com.example.data.model.UiState
@@ -155,13 +156,15 @@ fun MainScaffold(
                 } else {
                     LocalGuestRepository(app)
                 }
+                val keyStore = GeminiApiKeyStore(app)
                 FluidViewModel(
                     repository = dataSource,
-                    classifier = GeminiIdeaClassifier(),
+                    classifier = GeminiIdeaClassifier(keyStore),
                     connectivityObserver = NetworkConnectivityObserver(app),
                     reminderScheduler = ReminderScheduler(app),
                     currentUserId = sessionKey,
                     tasksSyncManager = GoogleTasksSyncManager(app),
+                    geminiKeyStore = keyStore,
                     onIdeasSnapshotUpdated = { snapshot ->
                         WidgetSnapshotCache.saveSnapshot(app, snapshot)
                         FluidIdeasWidgetProvider.refreshAll(app)
@@ -190,6 +193,9 @@ fun MainScaffold(
     val dashboardStats by viewModel.dashboardStats.collectAsStateWithLifecycle()
     val aiDigestState by viewModel.aiDigestState.collectAsStateWithLifecycle()
     val googleTasksState by viewModel.googleTasksState.collectAsStateWithLifecycle()
+    val geminiConfigState by viewModel.geminiConfigState.collectAsStateWithLifecycle()
+    val geminiTestState by viewModel.geminiTestState.collectAsStateWithLifecycle()
+    val openSettingsPrompt by viewModel.openSettingsPrompt.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
@@ -197,6 +203,19 @@ fun MainScaffold(
     LaunchedEffect(initialSharedText) {
         if (!initialSharedText.isNullOrBlank()) {
             selectedTab = FluidTab.IDEAS
+        }
+    }
+
+    LaunchedEffect(openSettingsPrompt) {
+        val msg = openSettingsPrompt ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = msg,
+            actionLabel = "Ir a Ajustes",
+            duration = SnackbarDuration.Long
+        )
+        viewModel.clearOpenSettingsPrompt()
+        if (result == SnackbarResult.ActionPerformed) {
+            selectedTab = FluidTab.SETTINGS
         }
     }
 
@@ -376,7 +395,8 @@ fun MainScaffold(
                                         onOpenProject = { projectId ->
                                             viewModel.setProjectFilter(projectId)
                                             selectedTab = FluidTab.IDEAS
-                                        }
+                                        },
+                                        onOpenSettings = { selectedTab = FluidTab.SETTINGS }
                                     )
 
                                     FluidTab.SETTINGS -> SettingsScreen(
@@ -415,6 +435,11 @@ fun MainScaffold(
                                             viewModel.disconnectGoogleTasks()
                                             scope.launch { preferencesRepository.setGoogleTasksEnabled(false) }
                                         },
+                                        geminiConfigState = geminiConfigState,
+                                        geminiTestState = geminiTestState,
+                                        onSaveGeminiConfig = viewModel::saveGeminiConfig,
+                                        onClearGeminiApiKey = viewModel::clearGeminiApiKey,
+                                        onTestGeminiConnection = viewModel::testGeminiConnection,
                                         onAuthSuccess = onAuthSuccess,
                                         onSignOut = {
                                             signOut(credentialManager, scope)

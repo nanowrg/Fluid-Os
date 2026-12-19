@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.firebase.configureAppCheck
 import com.example.data.preferences.ThemePreferencesRepository
 import com.example.data.preferences.UserVisualPreferences
 import com.example.ui.screens.MainScaffold
@@ -30,8 +29,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Step 1: Configure App Check with launch intent before UI or ViewModels
-        configureAppCheck(this, intent)
+        // Initialize Firebase softly for Auth/Firestore (Gemini uses direct REST API key).
+        runCatching {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+        }
         sharedTextState.value = extractSharedText(intent)
 
         enableEdgeToEdge()

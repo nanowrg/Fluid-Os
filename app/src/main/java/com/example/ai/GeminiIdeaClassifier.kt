@@ -1,249 +1,161 @@
 package com.example.ai
 
-import android.util.Log
 import com.example.data.model.AiClassificationResult
 import com.example.data.model.IdeaItem
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
 import com.example.data.model.SuggestedProject
-import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 
-private const val TAG = "GeminiIdeaClassifier"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+class GeminiIdeaClassifier(
+    private val keyStore: GeminiApiKeyStore,
+    private val restClient: GeminiRestClient = GeminiRestClient()
+) {
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
-    "unavailable",
-    "overloaded",
-    "high demand",
-    "resource exhausted",
-    "resource_exhausted",
-    "quota",
-    "rate limit",
-    "too many requests",
-    "deadline exceeded"
-)
-
-class GeminiIdeaClassifier {
-
-    private val classificationSchema = Schema.obj(
-        properties = mapOf(
-            "title" to Schema.string(description = "Título claro, breve y accionable en español (máx 90 caracteres)."),
-            "aiSummary" to Schema.string(description = "Siguiente paso concreto o nota de contexto útil en español (máx 180 caracteres)."),
-            "matchedProjectId" to Schema.string(description = "El ID exacto del proyecto que mejor encaja con la idea según su descripción, o cadena vacía si ninguno aplica."),
-            "matchedProjectName" to Schema.string(description = "Nombre del proyecto seleccionado, o 'General' si no hay proyectos creados."),
-            "priorityLevel" to Schema.enumeration(
-                values = listOf("URGENT", "HIGH", "MEDIUM", "LOW"),
-                description = "Nivel de prioridad de la idea."
-            ),
-            "priorityScore" to Schema.integer(description = "Puntuación numérica de prioridad de 1 a 100 (mayor = más prioritario)."),
-            "estimatedMinutes" to Schema.integer(description = "Tiempo estimado realista en minutos entre 5 y 240."),
-            "tags" to Schema.array(
-                items = Schema.string(),
-                description = "Entre 1 y 3 etiquetas cortas relevantes en minúsculas."
-            ),
-            "reminderText" to Schema.string(description = "Recordatorio contextual inteligente breve adaptado al momento del día y urgencia."),
-            "suggestedDelayMinutes" to Schema.integer(description = "Minutos recomendados desde ahora para enviar el recordatorio (ej: 30, 120, 480, 1440).")
-        )
-    )
-
-    private fun classificationConfig(level: ThinkingLevel) = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = classificationSchema
-        maxOutputTokens = 4096
-        thinkingConfig = com.google.firebase.ai.type.thinkingConfig {
-            thinkingLevel = level
-        }
-    }
-
-    private fun textConfig(level: ThinkingLevel) = generationConfig {
-        maxOutputTokens = 2048
-        thinkingConfig = com.google.firebase.ai.type.thinkingConfig {
-            thinkingLevel = level
-        }
-    }
-
-    private val systemPrompt = content {
-        text(
-            "Eres el motor inteligente de clasificación y prioridad de Fluid OS. " +
-                "Analizas ideas y tareas en bruto del usuario, las asignas al proyecto correcto " +
-                "comparando el contenido de la idea con el nombre y la descripción de cada proyecto, " +
-                "calculas su prioridad del 1 al 100 (URGENT 88-100, HIGH 68-87, MEDIUM 40-67, LOW 1-39) " +
-                "y sugieres un recordatorio contextual práctico en español."
-        )
-    }
-
-    private val primaryClassifierModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            generationConfig = classificationConfig(ThinkingLevel.LOW),
-            systemInstruction = systemPrompt
-        )
-    }
-
-    private val fallbackClassifierModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = classificationConfig(ThinkingLevel.MINIMAL),
-            systemInstruction = systemPrompt
-        )
-    }
-
-    private val primaryInsightModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            generationConfig = textConfig(ThinkingLevel.LOW),
-            systemInstruction = content {
-                text(
-                    "Eres el estratega de enfoque personal de Fluid OS. Responde siempre en español claro, " +
-                        "directo, minimalista y accionable en 3 viñetas breves."
-                )
-            }
-        )
-    }
-
-    private val fallbackInsightModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = textConfig(ThinkingLevel.MINIMAL),
-            systemInstruction = content {
-                text(
-                    "Eres el estratega de enfoque personal de Fluid OS. Responde siempre en español claro, " +
-                        "directo, minimalista y accionable en 3 viñetas breves."
-                )
-            }
-        )
-    }
-
-    private val subtasksSchema = Schema.obj(
-        properties = mapOf(
-            "steps" to Schema.array(
-                items = Schema.string(),
-                description = "Entre 3 y 6 pasos concretos, cortos y accionables en español (máx 100 caracteres cada uno)."
+    private val classificationSchema: JSONObject by lazy {
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject()
+                    .put(
+                        "title",
+                        schemaString("Título claro, breve y accionable en español (máx 90 caracteres).")
+                    )
+                    .put(
+                        "aiSummary",
+                        schemaString("Siguiente paso concreto o nota de contexto útil en español (máx 180 caracteres).")
+                    )
+                    .put(
+                        "matchedProjectId",
+                        schemaString("El ID exacto del proyecto que mejor encaja con la idea según su descripción, o cadena vacía si ninguno aplica.")
+                    )
+                    .put(
+                        "matchedProjectName",
+                        schemaString("Nombre del proyecto seleccionado, o 'General' si no hay proyectos creados.")
+                    )
+                    .put(
+                        "priorityLevel",
+                        JSONObject()
+                            .put("type", "STRING")
+                            .put("enum", JSONArray(listOf("URGENT", "HIGH", "MEDIUM", "LOW")))
+                            .put("description", "Nivel de prioridad de la idea.")
+                    )
+                    .put(
+                        "priorityScore",
+                        schemaInteger("Puntuación numérica de prioridad de 1 a 100 (mayor = más prioritario).")
+                    )
+                    .put(
+                        "estimatedMinutes",
+                        schemaInteger("Tiempo estimado realista en minutos entre 5 y 240.")
+                    )
+                    .put(
+                        "tags",
+                        JSONObject()
+                            .put("type", "ARRAY")
+                            .put("items", JSONObject().put("type", "STRING"))
+                            .put("description", "Entre 1 y 3 etiquetas cortas relevantes en minúsculas.")
+                    )
+                    .put(
+                        "reminderText",
+                        schemaString("Recordatorio contextual inteligente breve adaptado al momento del día y urgencia.")
+                    )
+                    .put(
+                        "suggestedDelayMinutes",
+                        schemaInteger("Minutos recomendados desde ahora para enviar el recordatorio (ej: 30, 120, 480, 1440).")
+                    )
             )
-        )
-    )
-
-    private fun subtasksConfig(level: ThinkingLevel) = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = subtasksSchema
-        maxOutputTokens = 2048
-        thinkingConfig = com.google.firebase.ai.type.thinkingConfig {
-            thinkingLevel = level
-        }
+            .put(
+                "required",
+                JSONArray(
+                    listOf(
+                        "title",
+                        "aiSummary",
+                        "matchedProjectId",
+                        "matchedProjectName",
+                        "priorityLevel",
+                        "priorityScore",
+                        "estimatedMinutes",
+                        "tags",
+                        "reminderText",
+                        "suggestedDelayMinutes"
+                    )
+                )
+            )
     }
 
-    private val primarySubtasksModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            generationConfig = subtasksConfig(ThinkingLevel.LOW),
-            systemInstruction = content {
-                text("Eres el planificador táctico de Fluid OS. Descompones ideas en pasos breves y ejecutables en español.")
-            }
-        )
+    private val subtasksSchema: JSONObject by lazy {
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "steps",
+                    JSONObject()
+                        .put("type", "ARRAY")
+                        .put("items", JSONObject().put("type", "STRING"))
+                        .put("description", "Entre 3 y 6 pasos concretos, cortos y accionables en español (máx 100 caracteres cada uno).")
+                )
+            )
+            .put("required", JSONArray(listOf("steps")))
     }
 
-    private val fallbackSubtasksModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = subtasksConfig(ThinkingLevel.MINIMAL),
-            systemInstruction = content {
-                text("Eres el planificador táctico de Fluid OS. Descompones ideas en pasos breves y ejecutables en español.")
-            }
-        )
+    private val suggestProjectSchema: JSONObject by lazy {
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("name", schemaString("Nombre corto y claro del proyecto sugerido (máx 40 caracteres)."))
+                    .put("description", schemaString("Descripción clara de qué trata este proyecto para futuras clasificaciones IA (máx 260 caracteres)."))
+                    .put("colorIndex", schemaInteger("Índice de color sugerido entre 0 y 7."))
+            )
+            .put("required", JSONArray(listOf("name", "description", "colorIndex")))
     }
 
-    private val suggestProjectSchema = Schema.obj(
-        properties = mapOf(
-            "name" to Schema.string(description = "Nombre corto y claro del proyecto sugerido (máx 40 caracteres)."),
-            "description" to Schema.string(description = "Descripción clara de qué trata este proyecto para futuras clasificaciones IA (máx 260 caracteres)."),
-            "colorIndex" to Schema.integer(description = "Índice de color sugerido entre 0 y 7.")
-        )
-    )
+    fun hasApiKey(): Boolean = keyStore.hasApiKey()
 
-    private fun suggestProjectConfig(level: ThinkingLevel) = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = suggestProjectSchema
-        maxOutputTokens = 2048
-        thinkingConfig = com.google.firebase.ai.type.thinkingConfig {
-            thinkingLevel = level
-        }
-    }
+    private fun requireApiKey(): String =
+        keyStore.getApiKey()?.takeIf { it.isNotBlank() } ?: throw GeminiApiKeyMissingException()
 
-    private val primaryProjectSuggesterModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            generationConfig = suggestProjectConfig(ThinkingLevel.LOW),
-            systemInstruction = content {
-                text("Eres el arquitecto de proyectos de Fluid OS. Detectas temas comunes entre ideas sueltas en 'General' y propones un nuevo proyecto útil en español.")
-            }
-        )
-    }
-
-    private val fallbackProjectSuggesterModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = suggestProjectConfig(ThinkingLevel.MINIMAL),
-            systemInstruction = content {
-                text("Eres el arquitecto de proyectos de Fluid OS. Detectas temas comunes entre ideas sueltas en 'General' y propones un nuevo proyecto útil en español.")
-            }
-        )
-    }
-
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
-        }
-        return false
-    }
-
-    private suspend fun <T> runWithFallback(
-        primary: GenerativeModel,
-        fallback: GenerativeModel,
-        block: suspend (GenerativeModel) -> T
-    ): T {
+    private suspend fun executeWithOptionalFallback(
+        systemInstruction: String,
+        prompt: String,
+        responseSchema: JSONObject?,
+        maxOutputTokens: Int
+    ): String {
+        val apiKey = requireApiKey()
+        val configuredModel = keyStore.getModelName()
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            return restClient.generateContent(
+                apiKey = apiKey,
+                modelName = configuredModel,
+                systemInstruction = systemInstruction,
+                prompt = prompt,
+                responseSchema = responseSchema,
+                maxOutputTokens = maxOutputTokens
+            )
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
+        } catch (e: GeminiApiException) {
+            if (!e.isTransient || configuredModel != GeminiApiKeyStore.DEFAULT_MODEL) {
                 throw e
             }
-            Log.w(TAG, "Primary model hit transient error; falling back", e)
+            return restClient.generateContent(
+                apiKey = apiKey,
+                modelName = GeminiApiKeyStore.FALLBACK_MODEL,
+                systemInstruction = systemInstruction,
+                prompt = prompt,
+                responseSchema = responseSchema,
+                maxOutputTokens = maxOutputTokens
+            )
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     suspend fun classifyIdea(
@@ -271,19 +183,12 @@ class GeminiIdeaClassifier {
             Clasifica la idea en el proyecto más adecuado leyendo cuidadosamente de qué trata cada proyecto, asigna prioridad numérica (1-100) y sugiere un recordatorio contextual inteligente.
         """.trimIndent()
 
-        val jsonString = runWithFallback(
-            primary = primaryClassifierModel,
-            fallback = fallbackClassifierModel
-        ) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                }
-            }
-            buffer.toString()
-        }
+        val jsonString = executeWithOptionalFallback(
+            systemInstruction = CLASSIFIER_SYSTEM_PROMPT,
+            prompt = prompt,
+            responseSchema = classificationSchema,
+            maxOutputTokens = 4096
+        )
 
         if (jsonString.isBlank()) {
             throw IllegalStateException("Gemini devolvió una respuesta vacía.")
@@ -330,6 +235,9 @@ class GeminiIdeaClassifier {
         analytics: List<ProjectAnalyticsItem>,
         currentTimeContext: String
     ): Flow<String> = flow {
+        val apiKey = requireApiKey()
+        val modelName = keyStore.getModelName()
+
         val projectSummary = if (analytics.isEmpty()) {
             "Sin proyectos creados."
         } else {
@@ -360,23 +268,34 @@ class GeminiIdeaClassifier {
             3) Sugerencia inteligente de bloque o recordatorio para hoy.
         """.trimIndent()
 
-        val result = runWithFallback(
-            primary = primaryInsightModel,
-            fallback = fallbackInsightModel
-        ) { model ->
-            val accumulated = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    accumulated.append(delta)
-                    emit(accumulated.toString())
-                }
+        var emittedAny = false
+        try {
+            restClient.streamGenerateContent(
+                apiKey = apiKey,
+                modelName = modelName,
+                systemInstruction = INSIGHT_SYSTEM_PROMPT,
+                prompt = prompt,
+                maxOutputTokens = 2048
+            ).collect { partial ->
+                emittedAny = true
+                emit(partial)
             }
-            accumulated.toString()
-        }
-
-        if (result.isBlank()) {
-            throw IllegalStateException("Gemini no generó contenido.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GeminiApiException) {
+            if (!emittedAny && e.isTransient && modelName == GeminiApiKeyStore.DEFAULT_MODEL) {
+                emitAll(
+                    restClient.streamGenerateContent(
+                        apiKey = apiKey,
+                        modelName = GeminiApiKeyStore.FALLBACK_MODEL,
+                        systemInstruction = INSIGHT_SYSTEM_PROMPT,
+                        prompt = prompt,
+                        maxOutputTokens = 2048
+                    )
+                )
+            } else {
+                throw e
+            }
         }
     }
 
@@ -389,17 +308,12 @@ class GeminiIdeaClassifier {
             Tiempo estimado: ${idea.estimatedMinutes} min
         """.trimIndent()
 
-        val jsonString = runWithFallback(
-            primary = primarySubtasksModel,
-            fallback = fallbackSubtasksModel
-        ) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
-            }
-            buffer.toString()
-        }
+        val jsonString = executeWithOptionalFallback(
+            systemInstruction = SUBTASKS_SYSTEM_PROMPT,
+            prompt = prompt,
+            responseSchema = subtasksSchema,
+            maxOutputTokens = 2048
+        )
 
         if (jsonString.isBlank()) {
             throw IllegalStateException("Gemini devolvió una lista vacía.")
@@ -431,17 +345,12 @@ class GeminiIdeaClassifier {
             Propón UN proyecto nuevo (diferente a los existentes) que agrupe el tema principal de estas ideas.
         """.trimIndent()
 
-        val jsonString = runWithFallback(
-            primary = primaryProjectSuggesterModel,
-            fallback = fallbackProjectSuggesterModel
-        ) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
-            }
-            buffer.toString()
-        }
+        val jsonString = executeWithOptionalFallback(
+            systemInstruction = PROJECT_SUGGESTER_SYSTEM_PROMPT,
+            prompt = prompt,
+            responseSchema = suggestProjectSchema,
+            maxOutputTokens = 2048
+        )
 
         if (jsonString.isBlank()) {
             throw IllegalStateException("Gemini no pudo sugerir un proyecto.")
@@ -486,7 +395,7 @@ class GeminiIdeaClassifier {
 
         return AiClassificationResult(
             title = cleanTitle,
-            aiSummary = "Guardada en caché offline. Se refinará con Gemini al recuperar conexión.",
+            aiSummary = "Guardada en caché offline. Se refinará con Gemini al configurar tu API Key y recuperar conexión.",
             matchedProjectId = bestProject?.id ?: "",
             matchedProjectName = bestProject?.name ?: "General",
             priorityLevel = priority,
@@ -497,5 +406,30 @@ class GeminiIdeaClassifier {
             suggestedDelayMinutes = delayMins,
             isOfflineFallback = true
         )
+    }
+
+    private fun schemaString(description: String): JSONObject =
+        JSONObject().put("type", "STRING").put("description", description)
+
+    private fun schemaInteger(description: String): JSONObject =
+        JSONObject().put("type", "INTEGER").put("description", description)
+
+    private companion object {
+        const val CLASSIFIER_SYSTEM_PROMPT =
+            "Eres el motor inteligente de clasificación y prioridad de Fluid OS. " +
+                "Analizas ideas y tareas en bruto del usuario, las asignas al proyecto correcto " +
+                "comparando el contenido de la idea con el nombre y la descripción de cada proyecto, " +
+                "calculas su prioridad del 1 al 100 (URGENT 88-100, HIGH 68-87, MEDIUM 40-67, LOW 1-39) " +
+                "y sugieres un recordatorio contextual práctico en español."
+
+        const val INSIGHT_SYSTEM_PROMPT =
+            "Eres el estratega de enfoque personal de Fluid OS. Responde siempre en español claro, " +
+                "directo, minimalista y accionable en 3 viñetas breves."
+
+        const val SUBTASKS_SYSTEM_PROMPT =
+            "Eres el planificador táctico de Fluid OS. Descompones ideas en pasos breves y ejecutables en español."
+
+        const val PROJECT_SUGGESTER_SYSTEM_PROMPT =
+            "Eres el arquitecto de proyectos de Fluid OS. Detectas temas comunes entre ideas sueltas en 'General' y propones un nuevo proyecto útil en español."
     }
 }

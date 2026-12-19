@@ -3,7 +3,12 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.GeminiApiException
+import com.example.ai.GeminiApiKeyMissingException
+import com.example.ai.GeminiApiKeyStore
+import com.example.ai.GeminiConfigState
 import com.example.ai.GeminiIdeaClassifier
+import com.example.ai.GeminiRestClient
 import com.example.data.model.AiInsightState
 import com.example.data.model.DashboardStats
 import com.example.data.model.IdeaFilterMode
@@ -67,6 +72,13 @@ sealed interface UndoEvent {
     ) : UndoEvent
 }
 
+sealed interface GeminiTestState {
+    data object Idle : GeminiTestState
+    data object Testing : GeminiTestState
+    data class Success(val message: String) : GeminiTestState
+    data class Error(val message: String) : GeminiTestState
+}
+
 class FluidViewModel(
     private val repository: FluidDataSource,
     private val classifier: GeminiIdeaClassifier,
@@ -74,6 +86,8 @@ class FluidViewModel(
     private val reminderScheduler: ReminderScheduler,
     private val currentUserId: String,
     private val tasksSyncManager: GoogleTasksSyncManager? = null,
+    private val geminiKeyStore: GeminiApiKeyStore? = null,
+    private val geminiRestClient: GeminiRestClient = GeminiRestClient(),
     private val onIdeasSnapshotUpdated: (List<IdeaItem>) -> Unit = {}
 ) : ViewModel() {
 
@@ -173,6 +187,15 @@ class FluidViewModel(
     private val _googleTasksState = MutableStateFlow(GoogleTasksUiState())
     val googleTasksState: StateFlow<GoogleTasksUiState> = _googleTasksState.asStateFlow()
 
+    val geminiConfigState: StateFlow<GeminiConfigState> = geminiKeyStore?.configState
+        ?: MutableStateFlow(GeminiConfigState()).asStateFlow()
+
+    private val _geminiTestState = MutableStateFlow<GeminiTestState>(GeminiTestState.Idle)
+    val geminiTestState: StateFlow<GeminiTestState> = _geminiTestState.asStateFlow()
+
+    private val _openSettingsPrompt = MutableStateFlow<String?>(null)
+    val openSettingsPrompt: StateFlow<String?> = _openSettingsPrompt.asStateFlow()
+
     // Strictly in-memory OAuth token for silent session auto-sync; never persisted or logged.
     @Volatile
     private var inMemoryTasksToken: String? = null
@@ -220,6 +243,64 @@ class FluidViewModel(
         _suggestedProject.value = null
     }
 
+    fun clearOpenSettingsPrompt() {
+        _openSettingsPrompt.value = null
+    }
+
+    fun saveGeminiConfig(rawApiKey: String, modelName: String) {
+        val store = geminiKeyStore ?: return
+        val savedModel = store.saveModelName(modelName)
+        val trimmedKey = rawApiKey.trim()
+        if (trimmedKey.isNotEmpty()) {
+            val ok = store.saveApiKey(trimmedKey)
+            if (ok) {
+                _geminiTestState.value = GeminiTestState.Success("API Key guardada cifrada (modelo: $savedModel).")
+                _statusBannerMessage.value = "API de Gemini configurada."
+            } else {
+                _geminiTestState.value = GeminiTestState.Error("No se pudo cifrar y guardar la API Key en este dispositivo.")
+            }
+        } else {
+            _geminiTestState.value = if (store.hasApiKey()) {
+                GeminiTestState.Success("Modelo actualizado a $savedModel.")
+            } else {
+                GeminiTestState.Error("Pega tu API Key de Gemini antes de guardar.")
+            }
+        }
+    }
+
+    fun clearGeminiApiKey() {
+        geminiKeyStore?.clearApiKey()
+        _geminiTestState.value = GeminiTestState.Idle
+        _statusBannerMessage.value = "API Key de Gemini eliminada."
+    }
+
+    fun testGeminiConnection(rawInputKey: String, modelName: String) {
+        val store = geminiKeyStore ?: return
+        val keyToTest = rawInputKey.trim().ifBlank { store.getApiKey().orEmpty() }
+        val modelToTest = modelName.trim().ifBlank { store.getModelName() }
+        if (keyToTest.isEmpty()) {
+            _geminiTestState.value = GeminiTestState.Error("Ingresa o guarda una API Key de Gemini para probar la conexión.")
+            return
+        }
+        if (!isOnline.value) {
+            _geminiTestState.value = GeminiTestState.Error("Sin conexión a internet para probar Gemini.")
+            return
+        }
+        viewModelScope.launch {
+            _geminiTestState.value = GeminiTestState.Testing
+            val res = geminiRestClient.testConnection(keyToTest, modelToTest)
+            res.onSuccess { reply ->
+                _geminiTestState.value = GeminiTestState.Success(
+                    "Conexión exitosa con $modelToTest (respuesta: ${reply.take(30)})."
+                )
+            }.onFailure { err ->
+                _geminiTestState.value = GeminiTestState.Error(
+                    err.message ?: "No se pudo conectar con la API de Gemini."
+                )
+            }
+        }
+    }
+
     fun captureIdea(
         rawText: String,
         manualProjectId: String? = null,
@@ -235,19 +316,27 @@ class FluidViewModel(
             _isCapturing.value = true
             try {
                 val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
-                val classification = if (online) {
-                    try {
-                        classifier.classifyIdea(trimmed, projects, nowLabel)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Gemini classification error", e)
-                        _statusBannerMessage.value =
-                            "Gemini no respondió (${e.localizedMessage ?: "error"}); guardada en modo local para reintento."
+                val hasKey = classifier.hasApiKey()
+                val classification = when {
+                    !hasKey -> {
+                        _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para clasificar con IA."
                         classifier.classifyOfflineFallback(trimmed, projects)
                     }
-                } else {
-                    classifier.classifyOfflineFallback(trimmed, projects)
+                    online -> {
+                        try {
+                            classifier.classifyIdea(trimmed, projects, nowLabel)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: GeminiApiKeyMissingException) {
+                            _openSettingsPrompt.value = e.message
+                            classifier.classifyOfflineFallback(trimmed, projects)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Gemini classification error: ${e.message}")
+                            _statusBannerMessage.value = e.message ?: "Gemini no respondió; guardada localmente."
+                            classifier.classifyOfflineFallback(trimmed, projects)
+                        }
+                    }
+                    else -> classifier.classifyOfflineFallback(trimmed, projects)
                 }
 
                 val forcedProject = manualProjectId?.let { id -> projects.firstOrNull { it.id == id } }
@@ -308,6 +397,10 @@ class FluidViewModel(
     }
 
     fun reclassifyIdeaWithGemini(idea: IdeaItem) {
+        if (!classifier.hasApiKey()) {
+            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para reclasificar."
+            return
+        }
         if (!isOnline.value) {
             _statusBannerMessage.value = "Conéctate a internet para reclasificar con Gemini."
             return
@@ -352,6 +445,10 @@ class FluidViewModel(
         val pending = ideas.filter { it.aiPending && !it.completed }
         if (pending.isEmpty()) {
             _statusBannerMessage.value = "Todas tus ideas ya están clasificadas por Gemini."
+            return
+        }
+        if (!classifier.hasApiKey()) {
+            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para clasificar ideas pendientes."
             return
         }
         if (!isOnline.value) {
@@ -401,6 +498,10 @@ class FluidViewModel(
         val unassigned = ideas.filter { it.projectId.isBlank() && !it.completed }
         if (unassigned.isEmpty()) {
             _statusBannerMessage.value = "No hay ideas pendientes en General."
+            return
+        }
+        if (!classifier.hasApiKey()) {
+            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para reclasificar ideas de General."
             return
         }
         if (!isOnline.value) {
@@ -457,6 +558,10 @@ class FluidViewModel(
             _statusBannerMessage.value = "Acumula al menos 2 ideas en General para sugerir un proyecto."
             return
         }
+        if (!classifier.hasApiKey()) {
+            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para sugerir proyectos."
+            return
+        }
         if (!isOnline.value) {
             _statusBannerMessage.value = "Necesitas conexión para que Gemini sugiera un proyecto."
             return
@@ -480,6 +585,10 @@ class FluidViewModel(
 
     fun generateSubtasksForIdea(idea: IdeaItem) {
         if (_breakingDownIdeaId.value != null) return
+        if (!classifier.hasApiKey()) {
+            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para dividir en pasos."
+            return
+        }
         if (!isOnline.value) {
             _statusBannerMessage.value = "Conéctate a internet para dividir en pasos con Gemini."
             return
@@ -853,6 +962,10 @@ class FluidViewModel(
     fun generateExecutiveDigest() {
         val ideas = (ideasState.value as? UiState.Success)?.data ?: emptyList()
         val stats = dashboardStats.value
+        if (!classifier.hasApiKey()) {
+            _aiDigestState.value = AiInsightState.Error("Configura tu API Key de Gemini en Ajustes para generar el análisis estratégico.")
+            return
+        }
         if (!isOnline.value) {
             _aiDigestState.value = AiInsightState.Error("Necesitas conexión para generar el análisis estratégico con Gemini.")
             return
@@ -873,8 +986,12 @@ class FluidViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: GeminiApiKeyMissingException) {
+                _aiDigestState.value = AiInsightState.Error(e.message ?: "Configura tu API Key de Gemini en Ajustes.")
+            } catch (e: GeminiApiException) {
+                _aiDigestState.value = AiInsightState.Error(e.message)
             } catch (e: Exception) {
-                Log.e(TAG, "Digest failed", e)
+                Log.w(TAG, "Digest failed: ${e.message}")
                 _aiDigestState.value = AiInsightState.Error(e.localizedMessage ?: "Error al consultar Gemini.")
             }
         }

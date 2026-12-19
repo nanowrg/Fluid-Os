@@ -1,0 +1,270 @@
+package com.example.ai
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
+
+class GeminiApiKeyMissingException :
+    IOException("Configura tu API Key de Gemini en Ajustes para usar las funciones de IA.")
+
+class GeminiApiException(
+    val statusCode: Int,
+    override val message: String,
+    val isTransient: Boolean = false
+) : IOException(message)
+
+/**
+ * Direct HTTPS client for the Gemini Developer REST API (v1beta).
+ * Sends the user's API key strictly via the `x-goog-api-key` HTTP header,
+ * never in the URL, logs, or error messages.
+ */
+class GeminiRestClient {
+
+    suspend fun generateContent(
+        apiKey: String,
+        modelName: String,
+        systemInstruction: String,
+        prompt: String,
+        responseSchema: JSONObject? = null,
+        maxOutputTokens: Int = 4096
+    ): String = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) throw GeminiApiKeyMissingException()
+        val safeModel = validateModelName(modelName)
+
+        val endpoint = "$BASE_URL/$safeModel:generateContent"
+        val body = buildRequestBody(
+            systemInstruction = systemInstruction,
+            prompt = prompt,
+            responseSchema = responseSchema,
+            maxOutputTokens = maxOutputTokens
+        )
+
+        val conn = openPostConnection(endpoint, cleanKey, READ_TIMEOUT_MS)
+        try {
+            conn.outputStream.use { out ->
+                out.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = readStreamSafely(conn.errorStream)
+                throw mapHttpError(code, errBody, cleanKey)
+            }
+            val responseText = readStreamSafely(conn.inputStream)
+            extractTextFromCandidateJson(responseText)
+        } catch (e: GeminiApiException) {
+            throw e
+        } catch (e: SocketTimeoutException) {
+            throw GeminiApiException(0, "Tiempo de espera agotado al conectar con Gemini.", isTransient = true)
+        } catch (e: UnknownHostException) {
+            throw GeminiApiException(0, "Sin conexión a internet para contactar a Gemini.", isTransient = true)
+        } catch (e: IOException) {
+            throw GeminiApiException(0, "Error de conexión con Gemini. Verifica tu red.", isTransient = true)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun streamGenerateContent(
+        apiKey: String,
+        modelName: String,
+        systemInstruction: String,
+        prompt: String,
+        maxOutputTokens: Int = 2048
+    ): Flow<String> = flow {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) throw GeminiApiKeyMissingException()
+        val safeModel = validateModelName(modelName)
+
+        val endpoint = "$BASE_URL/$safeModel:streamGenerateContent?alt=sse"
+        val body = buildRequestBody(
+            systemInstruction = systemInstruction,
+            prompt = prompt,
+            responseSchema = null,
+            maxOutputTokens = maxOutputTokens
+        )
+
+        val conn = openPostConnection(endpoint, cleanKey, STREAM_READ_TIMEOUT_MS)
+        try {
+            conn.outputStream.use { out ->
+                out.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = readStreamSafely(conn.errorStream)
+                throw mapHttpError(code, errBody, cleanKey)
+            }
+
+            val accumulated = StringBuilder()
+            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
+                var line: String?
+                while (reader.readLine().also { line = it } != null) {
+                    currentCoroutineContext().ensureActive()
+                    val rawLine = line?.trim().orEmpty()
+                    if (!rawLine.startsWith("data:")) continue
+                    val jsonPayload = rawLine.removePrefix("data:").trim()
+                    if (jsonPayload.isEmpty() || jsonPayload == "[DONE]") continue
+                    val delta = runCatching { extractTextFromCandidateJson(jsonPayload) }.getOrDefault("")
+                    if (delta.isNotEmpty()) {
+                        accumulated.append(delta)
+                        emit(accumulated.toString())
+                    }
+                }
+            }
+            if (accumulated.isEmpty()) {
+                throw GeminiApiException(0, "Gemini devolvió una respuesta vacía.")
+            }
+        } catch (e: GeminiApiException) {
+            throw e
+        } catch (e: SocketTimeoutException) {
+            throw GeminiApiException(0, "Tiempo de espera agotado al conectar con Gemini.", isTransient = true)
+        } catch (e: UnknownHostException) {
+            throw GeminiApiException(0, "Sin conexión a internet para contactar a Gemini.", isTransient = true)
+        } catch (e: IOException) {
+            throw GeminiApiException(0, "Error de conexión con Gemini. Verifica tu red.", isTransient = true)
+        } finally {
+            conn.disconnect()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    suspend fun testConnection(apiKey: String, modelName: String): Result<String> = runCatching {
+        val text = generateContent(
+            apiKey = apiKey,
+            modelName = modelName,
+            systemInstruction = "Responde de forma mínima en español.",
+            prompt = "Responde únicamente con: OK",
+            responseSchema = null,
+            maxOutputTokens = 64
+        )
+        text.trim().ifBlank { "OK" }
+    }
+
+    private fun validateModelName(modelName: String): String {
+        val clean = modelName.trim().removePrefix("models/")
+        if (!GeminiApiKeyStore.MODEL_NAME_REGEX.matches(clean)) {
+            throw GeminiApiException(
+                404,
+                "Nombre de modelo inválido. Usa un identificador como ${GeminiApiKeyStore.DEFAULT_MODEL}."
+            )
+        }
+        return clean
+    }
+
+    private fun openPostConnection(
+        endpoint: String,
+        apiKey: String,
+        readTimeoutMs: Int
+    ): HttpURLConnection {
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = readTimeoutMs
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("x-goog-api-key", apiKey)
+        }
+        return conn
+    }
+
+    private fun buildRequestBody(
+        systemInstruction: String,
+        prompt: String,
+        responseSchema: JSONObject?,
+        maxOutputTokens: Int
+    ): JSONObject {
+        val generationConfig = JSONObject().put("maxOutputTokens", maxOutputTokens)
+        if (responseSchema != null) {
+            generationConfig
+                .put("responseMimeType", "application/json")
+                .put("responseSchema", responseSchema)
+        }
+
+        return JSONObject().apply {
+            if (systemInstruction.isNotBlank()) {
+                put(
+                    "systemInstruction",
+                    JSONObject().put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", systemInstruction))
+                    )
+                )
+            }
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                )
+            )
+            put("generationConfig", generationConfig)
+        }
+    }
+
+    private fun extractTextFromCandidateJson(rawJson: String): String {
+        if (rawJson.isBlank()) return ""
+        val root = JSONObject(rawJson)
+        val candidates = root.optJSONArray("candidates") ?: return ""
+        if (candidates.length() == 0) return ""
+        val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
+        val parts = content.optJSONArray("parts") ?: return ""
+        return buildString {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optBoolean("thought", false)) continue
+                val txt = part.optString("text", "")
+                if (txt.isNotEmpty()) append(txt)
+            }
+        }
+    }
+
+    private fun mapHttpError(statusCode: Int, errorBody: String, apiKey: String): GeminiApiException {
+        val apiDetail = runCatching {
+            JSONObject(errorBody).optJSONObject("error")?.optString("message").orEmpty()
+        }.getOrDefault("").replace(apiKey, "***").trim()
+
+        val message = when (statusCode) {
+            400, 401, 403 -> {
+                if (apiDetail.contains("model", ignoreCase = true) && statusCode == 400) {
+                    "Solicitud rechazada por Gemini. Verifica el nombre del modelo o tu API Key."
+                } else {
+                    "API Key de Gemini inválida o sin permisos (HTTP $statusCode). Revísala en Ajustes."
+                }
+            }
+            404 -> "Modelo de Gemini no encontrado o no disponible (HTTP 404). Revisa el nombre en Ajustes."
+            429 -> "Límite de cuota de Gemini alcanzado (HTTP 429). Intenta de nuevo más tarde."
+            500, 503, 504 -> "El servicio de Gemini no está disponible temporalmente (HTTP $statusCode)."
+            else -> "Error al llamar a Gemini (HTTP $statusCode)."
+        }
+
+        val isTransient = statusCode in setOf(429, 500, 503, 504)
+        return GeminiApiException(statusCode = statusCode, message = message, isTransient = isTransient)
+    }
+
+    private fun readStreamSafely(stream: java.io.InputStream?): String {
+        if (stream == null) return ""
+        return runCatching {
+            stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+    }
+
+    companion object {
+        private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val CONNECT_TIMEOUT_MS = 12_000
+        private const val READ_TIMEOUT_MS = 30_000
+        private const val STREAM_READ_TIMEOUT_MS = 40_000
+    }
+}

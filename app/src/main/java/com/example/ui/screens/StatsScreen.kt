@@ -50,7 +50,8 @@ fun StatsScreen(
     stats: DashboardStats,
     aiDigestState: AiInsightState,
     onGenerateDigest: () -> Unit,
-    onOpenProject: (String) -> Unit
+    onOpenProject: (String) -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val tokens = LocalFluidTokens.current
     val animatedCompletion by animateFloatAsState(
@@ -220,11 +221,22 @@ fun StatsScreen(
                             )
                         }
                         is AiInsightState.Error -> {
-                            Text(
-                                text = aiDigestState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = aiDigestState.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                if (aiDigestState.message.contains("Ajustes", ignoreCase = true)) {
+                                    OutlinedButton(
+                                        onClick = onOpenSettings,
+                                        shape = tokens.buttonShape,
+                                        modifier = Modifier.testTag("digest_open_settings_button")
+                                    ) {
+                                        Text("Ir a Ajustes")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
