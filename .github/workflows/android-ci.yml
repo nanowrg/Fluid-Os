@@ -10,11 +10,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -24,6 +24,230 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate version & generate changelog
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          git fetch --tags --force >/dev/null 2>&1 || true
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          def run_cmd(*args):
+              res = subprocess.run(args, capture_output=True, text=True, check=False)
+              return res.stdout.strip() if res.returncode == 0 else ""
+
+          def parse_semver(text):
+              m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+              if not m:
+                  return (1, 0, 0)
+              return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+          runner_temp = os.environ["RUNNER_TEMP"]
+          gradle_path = "app/build.gradle.kts"
+          gradle_text = ""
+          base_ver = (1, 0, 0)
+          base_code = 1
+          app_id = "com.aistudio.fluidos.kmpqzx"
+
+          if os.path.exists(gradle_path):
+              with open(gradle_path, "r", encoding="utf-8") as f:
+                  gradle_text = f.read()
+              m_name = re.search(r'^[ \t]*versionName[ \t]*=[ \t]*"([^"]+)"', gradle_text, re.MULTILINE)
+              m_code = re.search(r'^[ \t]*versionCode[ \t]*=[ \t]*(\d+)', gradle_text, re.MULTILINE)
+              m_app = re.search(r'^[ \t]*applicationId[ \t]*=[ \t]*"([^"]+)"', gradle_text, re.MULTILINE)
+              if m_name:
+                  base_ver = parse_semver(m_name.group(1))
+              if m_code:
+                  base_code = int(m_code.group(1))
+              if m_app:
+                  app_id = m_app.group(1)
+
+          all_tags = run_cmd("git", "tag", "--list").splitlines()
+          valid_tags = [t.strip() for t in all_tags if re.fullmatch(r"v\d+\.\d+\.\d+", t.strip())]
+          tag_set = set(valid_tags)
+          prev_tag = max(valid_tags, key=parse_semver) if valid_tags else ""
+          prev_ver = parse_semver(prev_tag) if prev_tag else None
+
+          commits = []
+          bodies = ""
+          files_changed = 0
+          insertions = 0
+          deletions = 0
+
+          if prev_tag:
+              log_range = f"{prev_tag}..HEAD"
+              raw_commits = run_cmd("git", "log", "--no-merges", "--pretty=format:%h%x09%s", log_range)
+              if not raw_commits:
+                  raw_commits = run_cmd("git", "log", "--pretty=format:%h%x09%s", log_range)
+              bodies = run_cmd("git", "log", "--pretty=format:%B", log_range)
+              shortstat = run_cmd("git", "diff", "--shortstat", prev_tag, "HEAD")
+              m_files = re.search(r"(\d+)\s+files?\s+changed", shortstat)
+              m_ins = re.search(r"(\d+)\s+insertions?\(\+\)", shortstat)
+              m_del = re.search(r"(\d+)\s+deletions?\(-\)", shortstat)
+              files_changed = int(m_files.group(1)) if m_files else 0
+              insertions = int(m_ins.group(1)) if m_ins else 0
+              deletions = int(m_del.group(1)) if m_del else 0
+          else:
+              raw_commits = run_cmd("git", "log", "--no-merges", "-n", "30", "--pretty=format:%h%x09%s", "HEAD")
+              bodies = run_cmd("git", "log", "-n", "30", "--pretty=format:%B", "HEAD")
+              files_changed = len([p for p in run_cmd("git", "ls-files").splitlines() if p])
+
+          for line in raw_commits.splitlines():
+              if "\t" not in line:
+                  continue
+              sha, subj = line.split("\t", 1)
+              commits.append((sha.strip(), subj.strip()))
+
+          breaking_items, feat_items, fix_items, other_items = [], [], [], []
+          has_breaking = bool(re.search(r"(?im)^BREAKING[ -]CHANGE:", bodies))
+          has_feat = False
+          for sha, subj in commits:
+              entry = f"- {subj} (`{sha}`)"
+              if re.match(r"^[a-zA-Z]+(\([^)]+\))?!:", subj):
+                  has_breaking = True
+                  breaking_items.append(entry)
+              elif re.match(r"^feat(\([^)]+\))?:", subj, re.IGNORECASE):
+                  has_feat = True
+                  feat_items.append(entry)
+              elif re.match(r"^fix(\([^)]+\))?:", subj, re.IGNORECASE):
+                  fix_items.append(entry)
+              else:
+                  other_items.append(entry)
+
+          total_lines = insertions + deletions
+          detail = f"{len(commits)} commit(s), {files_changed} archivo(s), +{insertions}/-{deletions} líneas"
+
+          if not prev_tag:
+              bump_type = "INITIAL"
+              nmaj, nmin, npat = base_ver
+              bump_reason = f"Primera versión publicada ({files_changed} archivos)"
+          elif base_ver > prev_ver:
+              bump_type = "MANUAL"
+              nmaj, nmin, npat = base_ver
+              bump_reason = f"Versión subida en build.gradle.kts ({prev_tag} → v{nmaj}.{nmin}.{npat})"
+          elif len(commits) == 0:
+              bump_type = "PATCH"
+              nmaj, nmin, npat = prev_ver[0], prev_ver[1], prev_ver[2] + 1
+              bump_reason = f"Recompilación sin commits nuevos desde {prev_tag}"
+          elif has_breaking or files_changed >= 40 or total_lines >= 2500:
+              bump_type = "MAJOR"
+              nmaj, nmin, npat = prev_ver[0] + 1, 0, 0
+              trigger = "BREAKING CHANGE, " if has_breaking else ""
+              bump_reason = f"Salto mayor ({trigger}{detail})"
+          elif has_feat or files_changed >= 8 or total_lines >= 300 or len(commits) >= 5:
+              bump_type = "MINOR"
+              nmaj, nmin, npat = prev_ver[0], prev_ver[1] + 1, 0
+              trigger = "nuevas funciones, " if has_feat else ""
+              bump_reason = f"Cambios significativos ({trigger}{detail})"
+          else:
+              bump_type = "PATCH"
+              nmaj, nmin, npat = prev_ver[0], prev_ver[1], prev_ver[2] + 1
+              bump_reason = f"Cambios menores ({detail})"
+
+          while f"v{nmaj}.{nmin}.{npat}" in tag_set:
+              npat += 1
+
+          new_version = f"{nmaj}.{nmin}.{npat}"
+          new_tag = f"v{new_version}"
+
+          max_prev_code = 0
+          try:
+              out = subprocess.check_output(
+                  ["gh", "release", "list", "--limit", "20", "--json", "body"],
+                  text=True,
+                  stderr=subprocess.DEVNULL,
+              )
+              for item in json.loads(out or "[]"):
+                  body = item.get("body") or ""
+                  mc = re.search(r"\*\*Versión:\*\*\s*`[^`]+`\s*\(code\s*`(\d+)`\)", body)
+                  if mc:
+                      max_prev_code = max(max_prev_code, int(mc.group(1)))
+          except Exception:
+              pass
+
+          run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+          new_code = max(base_code, max_prev_code + 1, run_num)
+          apk_name = f"FluidOS-{new_tag}.apk"
+
+          if gradle_text:
+              updated, code_subs = re.subn(
+                  r'^([ \t]*versionCode[ \t]*=[ \t]*)\d+',
+                  lambda m: f"{m.group(1)}{new_code}",
+                  gradle_text,
+                  count=1,
+                  flags=re.MULTILINE,
+              )
+              updated, name_subs = re.subn(
+                  r'^([ \t]*versionName[ \t]*=[ \t]*)"[^"]*"',
+                  lambda m: f'{m.group(1)}"{new_version}"',
+                  updated,
+                  count=1,
+                  flags=re.MULTILINE,
+              )
+              if code_subs != 1 or name_subs != 1:
+                  print(f"::warning::No se pudo actualizar versionCode ({code_subs}) / versionName ({name_subs}) en {gradle_path}.")
+              with open(gradle_path, "w", encoding="utf-8") as f:
+                  f.write(updated)
+          else:
+              print(f"::warning::No se encontró {gradle_path}; se omitió la actualización de versión en Gradle.")
+
+          def format_section(title, items, limit):
+              if not items:
+                  return []
+              shown = items[:limit]
+              lines = [f"#### {title}", *shown]
+              if len(items) > limit:
+                  lines.append(f"- ... y {len(items) - limit} cambio(s) más.")
+              lines.append("")
+              return lines
+
+          cl_lines = [
+              "### Registro de cambios",
+              f"**Tipo de versión:** `{bump_type}` — {bump_reason}",
+              "",
+          ]
+          if not commits:
+              cl_lines.append(f"- Recompilación manual sin commits nuevos desde `{prev_tag}`." if prev_tag else "- Compilación inicial.")
+              cl_lines.append("")
+          else:
+              remaining = 50
+              for title, group in (
+                  ("Cambios importantes (Breaking)", breaking_items),
+                  ("Nuevas funciones", feat_items),
+                  ("Correcciones", fix_items),
+                  ("Otros cambios", other_items),
+              ):
+                  if remaining <= 0 or not group:
+                      continue
+                  cl_lines.extend(format_section(title, group, remaining))
+                  remaining -= min(len(group), remaining)
+
+          changelog_path = os.path.join(runner_temp, "changelog.md")
+          with open(changelog_path, "w", encoding="utf-8") as f:
+              f.write("\n".join(cl_lines).strip() + "\n")
+
+          outputs = {
+              "version_name": new_version,
+              "version_code": str(new_code),
+              "tag": new_tag,
+              "prev_tag": prev_tag or "N/A",
+              "bump_type": bump_type,
+              "bump_reason": re.sub(r"[\r\n]+", " ", bump_reason),
+              "app_id": app_id,
+              "apk_name": apk_name,
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              for k, v in outputs.items():
+                  f.write(f"{k}={v}\n")
+          PY
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -131,38 +355,66 @@ jobs:
             gradle :app:testDebugUnitTest --no-daemon --stacktrace
           fi
 
-      - name: Verify APK metadata and build summary
+      - name: Verify APK metadata, changelog & build summary
         env:
           SIGN_SHA1: ${{ steps.release_signing.outputs.sha1 }}
           IS_TEMP: ${{ steps.release_signing.outputs.is_temp }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+          APP_ID: ${{ steps.version.outputs.app_id }}
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          APK_FILE=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          APK_FILE="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | sort | head -n 1)"
           if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
-            echo "::error::No se generó ningún APK release en app/build/outputs/apk/release/"
+            echo "::error::No se generó ningún APK release firmado en app/build/outputs/apk/release/"
             exit 1
           fi
-          APK_SIZE=$(stat -c%s "$APK_FILE")
-          APK_SHA256=$(sha256sum "$APK_FILE" | awk '{print $1}')
-          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
-          VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
-          APP_ID=$(grep -E '^\s*applicationId\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          APK_DEST="${RUNNER_TEMP}/${APK_NAME}"
+          cp "$APK_FILE" "$APK_DEST"
+          APK_SIZE="$(stat -c%s "$APK_DEST")"
+          APK_SIZE_MB="$(awk -v s="$APK_SIZE" 'BEGIN {printf "%.2f", s/1048576}')"
+          APK_SHA256="$(sha256sum "$APK_DEST" | awk '{print $1}')"
           SHORT_SHA="${GITHUB_SHA:0:7}"
 
           {
             echo "### Fluid OS — APK Release"
-            echo "- **Archivo:** \`$(basename "$APK_FILE")\` ($(awk "BEGIN {printf \"%.2f\", $APK_SIZE/1048576}") MB)"
-            echo "- **Paquete:** \`${APP_ID:-com.aistudio.fluidos.kmpqzx}\`"
-            echo "- **Versión:** \`${VERSION_NAME:-1.0}\` (code \`${VERSION_CODE:-1}\`)"
+            echo "- **Archivo:** \`$APK_NAME\` ($APK_SIZE_MB MB)"
+            echo "- **Paquete:** \`$APP_ID\`"
+            echo "- **Versión:** \`$VERSION_NAME\` (code \`$VERSION_CODE\`)"
+            echo "- **Tag anterior:** \`$PREV_TAG\`"
             echo "- **Commit Hash:** \`$SHORT_SHA\`"
             echo "- **Run ID:** \`$GITHUB_RUN_ID\` (Build \`#$GITHUB_RUN_NUMBER\`)"
             echo "- **SHA-256 APK:** \`$APK_SHA256\`"
             echo "- **SHA-1 firma:** \`$SIGN_SHA1\` (temporal: \`$IS_TEMP\`)"
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo ""
+            cat "${RUNNER_TEMP}/changelog.md"
+          } > "${RUNNER_TEMP}/release_notes.md"
+
+          cat "${RUNNER_TEMP}/release_notes.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Descarga directa del APK:** https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: fluid-os-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ runner.temp }}/${{ steps.version.outputs.apk_name }}
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release (direct APK)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+        run: |
+          gh release create "$TAG" "${RUNNER_TEMP}/${APK_NAME}" \
+            --target "$GITHUB_SHA" \
+            --title "Fluid OS ${TAG}" \
+            --notes-file "${RUNNER_TEMP}/release_notes.md"
