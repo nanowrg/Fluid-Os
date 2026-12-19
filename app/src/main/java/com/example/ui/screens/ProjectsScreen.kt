@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,18 +68,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.DashboardStats
+import com.example.data.model.IdeaFilterMode
+import com.example.data.model.IdeaItem
+import com.example.data.model.IdeaSortMode
+import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
+import com.example.data.model.SubtaskItem
 import com.example.data.model.SuggestedProject
 import com.example.ui.components.FluidCard
 import com.example.ui.components.ProjectIconOptions
 import com.example.ui.components.projectIconForKey
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
+import com.example.viewmodel.ActiveFocusSession
 
 @Composable
 fun ProjectsScreen(
     stats: DashboardStats,
+    allProjects: List<ProjectCategory>,
+    allIdeas: List<IdeaItem>,
+    selectedProjectId: String?,
+    onSelectProjectId: (String?) -> Unit,
+    filterMode: IdeaFilterMode,
+    searchQuery: String,
+    sortMode: IdeaSortMode,
+    isCapturing: Boolean,
+    reclassifyingIdeaId: String?,
+    breakingDownIdeaId: String?,
+    autoScheduleReminders: Boolean,
+    activeFocus: ActiveFocusSession?,
     unassignedGeneralCount: Int = 0,
     isReclassifyingUnassigned: Boolean = false,
     isSuggestingProject: Boolean = false,
@@ -85,183 +108,247 @@ fun ProjectsScreen(
     onCreateProject: (String, String, Int, String) -> Unit,
     onUpdateProject: (String, String, String, Int, String) -> Unit,
     onDeleteProject: (String) -> Unit,
-    onOpenProjectIdeas: (String) -> Unit
+    onSelectFilterMode: (IdeaFilterMode) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectSortMode: (IdeaSortMode) -> Unit,
+    onCaptureInProject: (String, String) -> Unit,
+    onToggleComplete: (IdeaItem) -> Unit,
+    onToggleFocusTimer: (IdeaItem) -> Unit,
+    onReclassifyIdea: (IdeaItem) -> Unit,
+    onGenerateSubtasks: (IdeaItem) -> Unit,
+    onUpdateSubtasks: (IdeaItem, List<SubtaskItem>) -> Unit,
+    onUpdateDueDate: (IdeaItem, Long) -> Unit,
+    onUpdateIdeaManual: (IdeaItem, String, String, String, ProjectCategory?, PriorityLevel, Int, Int, List<String>) -> Unit,
+    onScheduleReminder: (IdeaItem, Int, String) -> Unit,
+    onCancelReminder: (IdeaItem) -> Unit,
+    onAddManualMinutes: (IdeaItem, Long) -> Unit,
+    onDeleteIdea: (IdeaItem) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
     var showCreateSheet by remember { mutableStateOf(false) }
     var editingProject by remember { mutableStateOf<ProjectCategory?>(null) }
     var projectToDelete by remember { mutableStateOf<ProjectAnalyticsItem?>(null) }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showCreateSheet = true },
-                shape = tokens.buttonShape,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                elevation = if (tokens.isAmoled) {
-                    FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
-                } else {
-                    FloatingActionButtonDefaults.elevation()
-                },
-                modifier = Modifier.testTag("new_project_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = stringResource(R.string.new_project)
-                )
-            }
-        }
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "header") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Proyectos y contexto IA",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "Define de qué trata cada proyecto. Gemini usa esa descripción para clasificar tus ideas automáticamente.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    val activeWorkspaceItem = remember(selectedProjectId, stats.projectBreakdown) {
+        selectedProjectId?.let { id -> stats.projectBreakdown.firstOrNull { it.project.id == id } }
+    }
 
-            if (unassignedGeneralCount > 0) {
-                item(key = "unassigned_general_banner") {
-                    FluidCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (tokens.isAmoled) 0.35f else 0.7f),
-                        accentBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+    AnimatedContent(
+        targetState = activeWorkspaceItem,
+        transitionSpec = {
+            fadeIn(tween(tokens.animationDurationMs)) togetherWith
+                fadeOut(tween(tokens.animationDurationMs))
+        },
+        label = "projectsWorkspaceTransition"
+    ) { workspaceItem ->
+        if (workspaceItem != null) {
+            ProjectWorkspaceScreen(
+                projectItem = workspaceItem,
+                allProjects = allProjects,
+                allIdeas = allIdeas,
+                filterMode = filterMode,
+                searchQuery = searchQuery,
+                sortMode = sortMode,
+                isCapturing = isCapturing,
+                reclassifyingIdeaId = reclassifyingIdeaId,
+                breakingDownIdeaId = breakingDownIdeaId,
+                autoScheduleReminders = autoScheduleReminders,
+                activeFocus = activeFocus,
+                onBack = { onSelectProjectId(null) },
+                onEditProject = { editingProject = workspaceItem.project },
+                onDeleteProject = { projectToDelete = workspaceItem },
+                onSelectFilterMode = onSelectFilterMode,
+                onSearchQueryChange = onSearchQueryChange,
+                onSelectSortMode = onSelectSortMode,
+                onCaptureInProject = { text -> onCaptureInProject(text, workspaceItem.project.id) },
+                onToggleComplete = onToggleComplete,
+                onToggleFocusTimer = onToggleFocusTimer,
+                onReclassifyIdea = onReclassifyIdea,
+                onGenerateSubtasks = onGenerateSubtasks,
+                onUpdateSubtasks = onUpdateSubtasks,
+                onUpdateDueDate = onUpdateDueDate,
+                onUpdateIdeaManual = onUpdateIdeaManual,
+                onScheduleReminder = onScheduleReminder,
+                onCancelReminder = onCancelReminder,
+                onAddManualMinutes = onAddManualMinutes,
+                onDeleteIdea = onDeleteIdea
+            )
+        } else {
+            Scaffold(
+                containerColor = Color.Transparent,
+                floatingActionButton = {
+                    FloatingActionButton(
+                        onClick = { showCreateSheet = true },
+                        shape = tokens.buttonShape,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        elevation = if (tokens.isAmoled) {
+                            FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
+                        } else {
+                            FloatingActionButtonDefaults.elevation()
+                        },
+                        modifier = Modifier.testTag("new_project_button")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "$unassignedGeneralCount ${if (unassignedGeneralCount == 1) "idea" else "ideas"} pendientes en General",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Text(
-                                text = "Reubícalas en tus proyectos existentes o pide a Gemini que te sugiera un nuevo proyecto.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (stats.projectBreakdown.isNotEmpty()) {
-                                    Button(
-                                        onClick = onReclassifyUnassigned,
-                                        enabled = !isReclassifyingUnassigned,
-                                        shape = tokens.buttonShape,
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("reclassify_unassigned_button")
-                                    ) {
-                                        if (isReclassifyingUnassigned) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp,
-                                                color = MaterialTheme.colorScheme.onPrimary
-                                            )
-                                        } else {
-                                            Text("Reclasificar")
-                                        }
-                                    }
-                                }
-                                if (unassignedGeneralCount >= 2) {
-                                    OutlinedButton(
-                                        onClick = onSuggestProject,
-                                        enabled = !isSuggestingProject,
-                                        shape = tokens.buttonShape,
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("suggest_project_button")
-                                    ) {
-                                        if (isSuggestingProject) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp
-                                            )
-                                        } else {
-                                            Text("Sugerir proyecto")
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = stringResource(R.string.new_project)
+                        )
                     }
                 }
-            }
-
-            if (stats.projectBreakdown.isEmpty()) {
-                item(key = "empty_projects") {
-                    FluidCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(42.dp)
+            ) { innerPadding ->
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "header") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Proyectos",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = stringResource(R.string.empty_projects_title),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                text = stringResource(R.string.empty_projects_subtitle),
+                                text = "Toca un proyecto para abrir su espacio de trabajo con todas sus tareas.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Button(
-                                onClick = { showCreateSheet = true },
-                                shape = tokens.buttonShape,
-                                modifier = Modifier.height(48.dp)
+                        }
+                    }
+
+                    if (unassignedGeneralCount > 0) {
+                        item(key = "unassigned_general_banner") {
+                            FluidCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (tokens.isAmoled) 0.35f else 0.7f),
+                                accentBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                             ) {
-                                Icon(Icons.Outlined.Add, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.new_project))
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "$unassignedGeneralCount ${if (unassignedGeneralCount == 1) "idea" else "ideas"} sin categoría en Ideas",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        text = "Reubícalas en tus proyectos existentes o pide a Gemini que te sugiera un nuevo proyecto.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (stats.projectBreakdown.isNotEmpty()) {
+                                            Button(
+                                                onClick = onReclassifyUnassigned,
+                                                enabled = !isReclassifyingUnassigned,
+                                                shape = tokens.buttonShape,
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("reclassify_unassigned_button")
+                                            ) {
+                                                if (isReclassifyingUnassigned) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                } else {
+                                                    Text("Reclasificar")
+                                                }
+                                            }
+                                        }
+                                        if (unassignedGeneralCount >= 2) {
+                                            OutlinedButton(
+                                                onClick = onSuggestProject,
+                                                enabled = !isSuggestingProject,
+                                                shape = tokens.buttonShape,
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("suggest_project_button")
+                                            ) {
+                                                if (isSuggestingProject) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Text("Sugerir proyecto")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                itemsIndexed(items = stats.projectBreakdown, key = { _, item -> item.project.id }) { _, item ->
-                    ProjectItemCard(
-                        item = item,
-                        onOpen = { onOpenProjectIdeas(item.project.id) },
-                        onEdit = { editingProject = item.project },
-                        onDelete = { projectToDelete = item }
-                    )
+
+                    if (stats.projectBreakdown.isEmpty()) {
+                        item(key = "empty_projects") {
+                            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FolderOpen,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(42.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.empty_projects_title),
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.empty_projects_subtitle),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(
+                                        onClick = { showCreateSheet = true },
+                                        shape = tokens.buttonShape,
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Add, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.new_project))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(items = stats.projectBreakdown, key = { _, item -> item.project.id }) { _, item ->
+                            ProjectItemCard(
+                                item = item,
+                                onOpen = {
+                                    onSearchQueryChange("")
+                                    onSelectProjectId(item.project.id)
+                                },
+                                onEdit = { editingProject = item.project },
+                                onDelete = { projectToDelete = item }
+                            )
+                        }
+                    }
                 }
             }
         }

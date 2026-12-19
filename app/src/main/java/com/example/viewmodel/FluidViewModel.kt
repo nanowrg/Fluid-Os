@@ -304,13 +304,23 @@ class FluidViewModel(
     fun captureIdea(
         rawText: String,
         manualProjectId: String? = null,
-        autoScheduleReminder: Boolean = true
+        autoScheduleReminder: Boolean = true,
+        manualTags: List<String> = emptyList()
     ) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty() || _isCapturing.value) return
 
         val projects = (projectsState.value as? UiState.Success)?.data ?: emptyList()
         val online = isOnline.value
+        val forceUncategorized = manualProjectId != null && manualProjectId.isEmpty()
+        val forcedProject = manualProjectId?.takeIf { it.isNotBlank() }?.let { id ->
+            projects.firstOrNull { it.id == id }
+        }
+        val cleanedManualTags = manualTags
+            .map { it.trim().removePrefix("#").lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(6)
 
         viewModelScope.launch {
             _isCapturing.value = true
@@ -318,8 +328,11 @@ class FluidViewModel(
                 val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
                 val hasKey = classifier.hasApiKey()
                 val classification = when {
+                    forceUncategorized -> classifier.classifyOfflineFallback(trimmed, projects)
                     !hasKey -> {
-                        _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para clasificar con IA."
+                        if (forcedProject == null) {
+                            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para clasificar con IA."
+                        }
                         classifier.classifyOfflineFallback(trimmed, projects)
                     }
                     online -> {
@@ -328,7 +341,9 @@ class FluidViewModel(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: GeminiApiKeyMissingException) {
-                            _openSettingsPrompt.value = e.message
+                            if (forcedProject == null) {
+                                _openSettingsPrompt.value = e.message
+                            }
                             classifier.classifyOfflineFallback(trimmed, projects)
                         } catch (e: Exception) {
                             Log.w(TAG, "Gemini classification error: ${e.message}")
@@ -339,12 +354,26 @@ class FluidViewModel(
                     else -> classifier.classifyOfflineFallback(trimmed, projects)
                 }
 
-                val forcedProject = manualProjectId?.let { id -> projects.firstOrNull { it.id == id } }
-                val finalProjectId = forcedProject?.id ?: classification.matchedProjectId
-                val finalProjectName = forcedProject?.name ?: classification.matchedProjectName
+                val finalProjectId = when {
+                    forceUncategorized -> ""
+                    forcedProject != null -> forcedProject.id
+                    else -> classification.matchedProjectId
+                }
+                val finalProjectName = when {
+                    forceUncategorized -> "General"
+                    forcedProject != null -> forcedProject.name
+                    else -> classification.matchedProjectName
+                }
+                val finalTags = if (forceUncategorized) {
+                    cleanedManualTags
+                } else {
+                    (cleanedManualTags + classification.tags).distinct().take(6)
+                }
+                val finalAiPending = !forceUncategorized && classification.isOfflineFallback
 
                 val shouldSchedule = autoScheduleReminder &&
                     reminderScheduler.hasNotificationPermission() &&
+                    !forceUncategorized &&
                     !classification.isOfflineFallback
                 val triggerAt = if (shouldSchedule) {
                     System.currentTimeMillis() + classification.suggestedDelayMinutes * 60_000L
@@ -354,17 +383,17 @@ class FluidViewModel(
 
                 val createResult = repository.createIdea(
                     userId = currentUserId,
-                    title = classification.title,
+                    title = if (forceUncategorized) trimmed.lines().first().take(80) else classification.title,
                     rawText = trimmed,
-                    aiSummary = classification.aiSummary,
+                    aiSummary = if (forceUncategorized) "" else classification.aiSummary,
                     projectId = finalProjectId,
                     projectName = finalProjectName,
                     priorityLevel = classification.priorityLevel,
                     priorityScore = classification.priorityScore,
                     estimatedMinutes = classification.estimatedMinutes,
-                    aiPending = classification.isOfflineFallback,
-                    tags = classification.tags,
-                    reminderText = classification.reminderText,
+                    aiPending = finalAiPending,
+                    tags = finalTags,
+                    reminderText = if (forceUncategorized) "" else classification.reminderText,
                     reminderAtMillis = triggerAt,
                     reminderEnabled = shouldSchedule
                 )
@@ -381,10 +410,10 @@ class FluidViewModel(
                             userId = currentUserId
                         )
                     }
-                    _statusBannerMessage.value = if (classification.isOfflineFallback) {
-                        "Idea guardada offline en «$finalProjectName» · Pendiente de IA"
-                    } else {
-                        "Gemini clasificó en «$finalProjectName» · Prioridad ${classification.priorityScore}/100"
+                    _statusBannerMessage.value = when {
+                        forceUncategorized -> "Idea añadida a tu bandeja."
+                        classification.isOfflineFallback -> "Guardada en «$finalProjectName» · Pendiente de IA"
+                        else -> "Clasificada en «$finalProjectName» · Prioridad ${classification.priorityScore}/100"
                     }
                     triggerSilentTasksAutoSync()
                 }.onFailure { err ->
@@ -685,8 +714,14 @@ class FluidViewModel(
         project: ProjectCategory?,
         priorityLevel: PriorityLevel,
         priorityScore: Int,
-        estimatedMinutes: Int
+        estimatedMinutes: Int,
+        tags: List<String> = idea.tags
     ) {
+        val cleanedTags = tags
+            .map { it.trim().removePrefix("#").lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(6)
         viewModelScope.launch {
             repository.updateIdeaManual(
                 userId = currentUserId,
@@ -699,9 +734,13 @@ class FluidViewModel(
                 priorityLevel = priorityLevel,
                 priorityScore = priorityScore,
                 estimatedMinutes = estimatedMinutes,
-                tags = idea.tags
+                tags = cleanedTags
             ).onSuccess {
-                _statusBannerMessage.value = "Idea actualizada."
+                _statusBannerMessage.value = when {
+                    idea.projectId.isBlank() && project != null -> "Movida al proyecto «${project.name}»."
+                    idea.projectId.isNotBlank() && project == null -> "Movida a tu bandeja de Ideas."
+                    else -> "Idea actualizada."
+                }
             }.onFailure { err ->
                 _statusBannerMessage.value = err.localizedMessage ?: "Error al guardar cambios."
             }

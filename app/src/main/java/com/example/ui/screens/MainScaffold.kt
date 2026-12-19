@@ -97,6 +97,7 @@ import com.example.data.repository.NetworkConnectivityObserver
 import com.example.notifications.ReminderScheduler
 import com.example.tasks.GoogleTasksSyncManager
 import com.example.ui.components.FluidBackdrop
+import com.example.ui.components.formatTimer
 import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
@@ -233,10 +234,11 @@ fun MainScaffold(
         }
     }
 
-    BackHandler(enabled = selectedTab != FluidTab.IDEAS) {
+    BackHandler(enabled = selectedTab != FluidTab.IDEAS && !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null)) {
         selectedTab = FluidTab.IDEAS
     }
 
+    val allProjects = (projectsState as? UiState.Success)?.data ?: emptyList()
     val allIdeas = (ideasState as? UiState.Success)?.data ?: emptyList()
     val pendingOfflineCount = remember(allIdeas) {
         allIdeas.count { it.aiPending && !it.completed }
@@ -268,7 +270,12 @@ fun MainScaffold(
                             val isSelected = selectedTab == tab
                             NavigationRailItem(
                                 selected = isSelected,
-                                onClick = { selectedTab = tab },
+                                onClick = {
+                                    if (tab == FluidTab.PROJECTS && selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null) {
+                                        viewModel.setProjectFilter(null)
+                                    }
+                                    selectedTab = tab
+                                },
                                 icon = {
                                     Icon(
                                         imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
@@ -304,7 +311,12 @@ fun MainScaffold(
                         if (!useRail) {
                             ExpressiveBottomBar(
                                 selectedTab = selectedTab,
-                                onSelectTab = { selectedTab = it }
+                                onSelectTab = { tab ->
+                                    if (tab == FluidTab.PROJECTS && selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null) {
+                                        viewModel.setProjectFilter(null)
+                                    }
+                                    selectedTab = tab
+                                }
                             )
                         }
                     }
@@ -332,27 +344,19 @@ fun MainScaffold(
                                     FluidTab.IDEAS -> IdeasScreen(
                                         ideasState = ideasState,
                                         projectsState = projectsState,
-                                        selectedProjectFilterId = selectedProjectFilterId,
-                                        filterMode = filterMode,
-                                        searchQuery = searchQuery,
-                                        sortMode = sortMode,
                                         initialSharedText = initialSharedText,
                                         onSharedTextConsumed = onSharedTextConsumed,
                                         isCapturing = isCapturing,
-                                        reclassifyingIdeaId = reclassifyingId,
                                         breakingDownIdeaId = breakingDownId,
                                         isOnline = isOnline,
                                         autoScheduleReminders = preferences.smartRemindersAutoSchedule,
                                         activeFocus = activeFocus,
-                                        onSelectProjectFilter = viewModel::setProjectFilter,
-                                        onSelectFilterMode = viewModel::setFilterMode,
-                                        onSearchQueryChange = viewModel::setSearchQuery,
-                                        onSelectSortMode = viewModel::setSortMode,
-                                        onCaptureIdea = { text, projId ->
+                                        onCaptureIdea = { text, projId, tags ->
                                             viewModel.captureIdea(
                                                 rawText = text,
                                                 manualProjectId = projId,
-                                                autoScheduleReminder = preferences.smartRemindersAutoSchedule
+                                                autoScheduleReminder = preferences.smartRemindersAutoSchedule,
+                                                manualTags = tags
                                             )
                                         },
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
@@ -366,12 +370,23 @@ fun MainScaffold(
                                         onScheduleReminder = viewModel::scheduleCustomReminder,
                                         onCancelReminder = viewModel::cancelIdeaReminder,
                                         onAddManualMinutes = viewModel::addManualFocusMinutes,
-                                        onDeleteIdea = viewModel::deleteIdea,
-                                        onNavigateToProjects = { selectedTab = FluidTab.PROJECTS }
+                                        onDeleteIdea = viewModel::deleteIdea
                                     )
 
                                     FluidTab.PROJECTS -> ProjectsScreen(
                                         stats = dashboardStats,
+                                        allProjects = allProjects,
+                                        allIdeas = allIdeas,
+                                        selectedProjectId = selectedProjectFilterId,
+                                        onSelectProjectId = viewModel::setProjectFilter,
+                                        filterMode = filterMode,
+                                        searchQuery = searchQuery,
+                                        sortMode = sortMode,
+                                        isCapturing = isCapturing,
+                                        reclassifyingIdeaId = reclassifyingId,
+                                        breakingDownIdeaId = breakingDownId,
+                                        autoScheduleReminders = preferences.smartRemindersAutoSchedule,
+                                        activeFocus = activeFocus,
                                         unassignedGeneralCount = unassignedGeneralCount,
                                         isReclassifyingUnassigned = isReclassifyingUnassigned,
                                         isSuggestingProject = isSuggestingProject,
@@ -382,10 +397,27 @@ fun MainScaffold(
                                         onCreateProject = viewModel::createProject,
                                         onUpdateProject = viewModel::updateProject,
                                         onDeleteProject = viewModel::deleteProject,
-                                        onOpenProjectIdeas = { projectId ->
-                                            viewModel.setProjectFilter(projectId)
-                                            selectedTab = FluidTab.IDEAS
-                                        }
+                                        onSelectFilterMode = viewModel::setFilterMode,
+                                        onSearchQueryChange = viewModel::setSearchQuery,
+                                        onSelectSortMode = viewModel::setSortMode,
+                                        onCaptureInProject = { text, projectId ->
+                                            viewModel.captureIdea(
+                                                rawText = text,
+                                                manualProjectId = projectId,
+                                                autoScheduleReminder = preferences.smartRemindersAutoSchedule
+                                            )
+                                        },
+                                        onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
+                                        onToggleFocusTimer = viewModel::toggleFocusTimer,
+                                        onReclassifyIdea = viewModel::reclassifyIdeaWithGemini,
+                                        onGenerateSubtasks = viewModel::generateSubtasksForIdea,
+                                        onUpdateSubtasks = viewModel::updateIdeaSubtasks,
+                                        onUpdateDueDate = viewModel::updateIdeaDueDate,
+                                        onUpdateIdeaManual = viewModel::updateIdeaManual,
+                                        onScheduleReminder = viewModel::scheduleCustomReminder,
+                                        onCancelReminder = viewModel::cancelIdeaReminder,
+                                        onAddManualMinutes = viewModel::addManualFocusMinutes,
+                                        onDeleteIdea = viewModel::deleteIdea
                                     )
 
                                     FluidTab.STATS -> StatsScreen(
@@ -394,7 +426,7 @@ fun MainScaffold(
                                         onGenerateDigest = viewModel::generateExecutiveDigest,
                                         onOpenProject = { projectId ->
                                             viewModel.setProjectFilter(projectId)
-                                            selectedTab = FluidTab.IDEAS
+                                            selectedTab = FluidTab.PROJECTS
                                         },
                                         onOpenSettings = { selectedTab = FluidTab.SETTINGS }
                                     )
