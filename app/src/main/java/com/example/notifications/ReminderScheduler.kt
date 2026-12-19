@@ -33,10 +33,31 @@ class ReminderScheduler(context: Context) {
         title: String,
         body: String,
         projectName: String,
-        triggerAtMillis: Long
+        triggerAtMillis: Long,
+        projectId: String = "",
+        userId: String = ""
     ) {
         if (ideaId.isBlank() || triggerAtMillis <= System.currentTimeMillis()) return
-        val pendingIntent = buildPendingIntent(ideaId, title, body, projectName)
+        ReminderStore.save(
+            appContext,
+            StoredReminder(
+                ideaId = ideaId,
+                title = title,
+                body = body,
+                projectName = projectName,
+                projectId = projectId,
+                userId = userId,
+                triggerAtMillis = triggerAtMillis
+            )
+        )
+        val pendingIntent = buildPendingIntent(
+            ideaId = ideaId,
+            title = title,
+            body = body,
+            projectName = projectName,
+            projectId = projectId,
+            userId = userId
+        )
         alarmManager.set(
             AlarmManager.RTC_WAKEUP,
             triggerAtMillis,
@@ -46,8 +67,32 @@ class ReminderScheduler(context: Context) {
 
     fun cancelReminder(ideaId: String) {
         if (ideaId.isBlank()) return
-        val pendingIntent = buildPendingIntent(ideaId, "", "", "")
+        ReminderStore.remove(appContext, ideaId)
+        val pendingIntent = buildPendingIntent(ideaId, "", "", "", "", "")
         alarmManager.cancel(pendingIntent)
+    }
+
+    fun rescheduleAllFromStore() {
+        val now = System.currentTimeMillis()
+        ReminderStore.getAll(appContext).forEach { stored ->
+            if (stored.triggerAtMillis > now) {
+                val pendingIntent = buildPendingIntent(
+                    ideaId = stored.ideaId,
+                    title = stored.title,
+                    body = stored.body,
+                    projectName = stored.projectName,
+                    projectId = stored.projectId,
+                    userId = stored.userId
+                )
+                alarmManager.set(
+                    AlarmManager.RTC_WAKEUP,
+                    stored.triggerAtMillis,
+                    pendingIntent
+                )
+            } else {
+                ReminderStore.remove(appContext, stored.ideaId)
+            }
+        }
     }
 
     fun triggerImmediatePreviewNotification(
@@ -56,6 +101,7 @@ class ReminderScheduler(context: Context) {
         projectName: String
     ) {
         val intent = Intent(appContext, ReminderReceiver::class.java).apply {
+            action = ReminderReceiver.ACTION_SHOW
             putExtra(ReminderReceiver.EXTRA_IDEA_ID, "preview_${System.currentTimeMillis()}")
             putExtra(ReminderReceiver.EXTRA_TITLE, title)
             putExtra(ReminderReceiver.EXTRA_BODY, body)
@@ -68,13 +114,18 @@ class ReminderScheduler(context: Context) {
         ideaId: String,
         title: String,
         body: String,
-        projectName: String
+        projectName: String,
+        projectId: String,
+        userId: String
     ): PendingIntent {
         val intent = Intent(appContext, ReminderReceiver::class.java).apply {
+            action = ReminderReceiver.ACTION_SHOW
             putExtra(ReminderReceiver.EXTRA_IDEA_ID, ideaId)
             putExtra(ReminderReceiver.EXTRA_TITLE, title)
             putExtra(ReminderReceiver.EXTRA_BODY, body)
             putExtra(ReminderReceiver.EXTRA_PROJECT, projectName)
+            putExtra(ReminderReceiver.EXTRA_PROJECT_ID, projectId)
+            putExtra(ReminderReceiver.EXTRA_USER_ID, userId)
         }
         return PendingIntent.getBroadcast(
             appContext,

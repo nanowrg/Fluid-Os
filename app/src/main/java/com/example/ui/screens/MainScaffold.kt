@@ -51,6 +51,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -97,6 +101,8 @@ import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.FluidViewModel
+import com.example.widget.FluidIdeasWidgetProvider
+import com.example.widget.WidgetSnapshotCache
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
@@ -117,6 +123,8 @@ fun MainScaffold(
     userEmail: String?,
     preferences: UserVisualPreferences,
     preferencesRepository: ThemePreferencesRepository,
+    initialSharedText: String? = null,
+    onSharedTextConsumed: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -153,7 +161,11 @@ fun MainScaffold(
                     connectivityObserver = NetworkConnectivityObserver(app),
                     reminderScheduler = ReminderScheduler(app),
                     currentUserId = sessionKey,
-                    tasksSyncManager = GoogleTasksSyncManager(app)
+                    tasksSyncManager = GoogleTasksSyncManager(app),
+                    onIdeasSnapshotUpdated = { snapshot ->
+                        WidgetSnapshotCache.saveSnapshot(app, snapshot)
+                        FluidIdeasWidgetProvider.refreshAll(app)
+                    }
                 )
             }
         }
@@ -163,8 +175,15 @@ fun MainScaffold(
     val ideasState by viewModel.ideasState.collectAsStateWithLifecycle()
     val selectedProjectFilterId by viewModel.selectedProjectFilterId.collectAsStateWithLifecycle()
     val filterMode by viewModel.filterMode.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val sortMode by viewModel.sortMode.collectAsStateWithLifecycle()
     val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
     val reclassifyingId by viewModel.reclassifyingIdeaId.collectAsStateWithLifecycle()
+    val breakingDownId by viewModel.breakingDownIdeaId.collectAsStateWithLifecycle()
+    val isReclassifyingUnassigned by viewModel.isReclassifyingUnassigned.collectAsStateWithLifecycle()
+    val isSuggestingProject by viewModel.isSuggestingProject.collectAsStateWithLifecycle()
+    val suggestedProject by viewModel.suggestedProject.collectAsStateWithLifecycle()
+    val undoEvent by viewModel.undoEvent.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
     val activeFocus by viewModel.activeFocus.collectAsStateWithLifecycle()
@@ -172,7 +191,28 @@ fun MainScaffold(
     val aiDigestState by viewModel.aiDigestState.collectAsStateWithLifecycle()
     val googleTasksState by viewModel.googleTasksState.collectAsStateWithLifecycle()
 
+    val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
+
+    LaunchedEffect(initialSharedText) {
+        if (!initialSharedText.isNullOrBlank()) {
+            selectedTab = FluidTab.IDEAS
+        }
+    }
+
+    LaunchedEffect(undoEvent) {
+        val event = undoEvent ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = event.message,
+            actionLabel = "Deshacer",
+            duration = SnackbarDuration.Short
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoLastAction(event)
+        } else {
+            viewModel.clearUndoEvent()
+        }
+    }
 
     BackHandler(enabled = selectedTab != FluidTab.IDEAS) {
         selectedTab = FluidTab.IDEAS
@@ -181,6 +221,9 @@ fun MainScaffold(
     val allIdeas = (ideasState as? UiState.Success)?.data ?: emptyList()
     val pendingOfflineCount = remember(allIdeas) {
         allIdeas.count { it.aiPending && !it.completed }
+    }
+    val unassignedGeneralCount = remember(allIdeas) {
+        allIdeas.count { it.projectId.isBlank() && !it.completed }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -235,6 +278,9 @@ fun MainScaffold(
                             onDismissBanner = viewModel::dismissBanner
                         )
                     },
+                    snackbarHost = {
+                        SnackbarHost(hostState = snackbarHostState)
+                    },
                     bottomBar = {
                         if (!useRail) {
                             ExpressiveBottomBar(
@@ -269,13 +315,20 @@ fun MainScaffold(
                                         projectsState = projectsState,
                                         selectedProjectFilterId = selectedProjectFilterId,
                                         filterMode = filterMode,
+                                        searchQuery = searchQuery,
+                                        sortMode = sortMode,
+                                        initialSharedText = initialSharedText,
+                                        onSharedTextConsumed = onSharedTextConsumed,
                                         isCapturing = isCapturing,
                                         reclassifyingIdeaId = reclassifyingId,
+                                        breakingDownIdeaId = breakingDownId,
                                         isOnline = isOnline,
                                         autoScheduleReminders = preferences.smartRemindersAutoSchedule,
                                         activeFocus = activeFocus,
                                         onSelectProjectFilter = viewModel::setProjectFilter,
                                         onSelectFilterMode = viewModel::setFilterMode,
+                                        onSearchQueryChange = viewModel::setSearchQuery,
+                                        onSelectSortMode = viewModel::setSortMode,
                                         onCaptureIdea = { text, projId ->
                                             viewModel.captureIdea(
                                                 rawText = text,
@@ -283,9 +336,12 @@ fun MainScaffold(
                                                 autoScheduleReminder = preferences.smartRemindersAutoSchedule
                                             )
                                         },
-                                        onToggleComplete = viewModel::toggleIdeaCompletion,
+                                        onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
                                         onToggleFocusTimer = viewModel::toggleFocusTimer,
                                         onReclassifyIdea = viewModel::reclassifyIdeaWithGemini,
+                                        onGenerateSubtasks = viewModel::generateSubtasksForIdea,
+                                        onUpdateSubtasks = viewModel::updateIdeaSubtasks,
+                                        onUpdateDueDate = viewModel::updateIdeaDueDate,
                                         onSyncPendingOffline = viewModel::syncPendingOfflineIdeas,
                                         onUpdateIdeaManual = viewModel::updateIdeaManual,
                                         onScheduleReminder = viewModel::scheduleCustomReminder,
@@ -297,6 +353,13 @@ fun MainScaffold(
 
                                     FluidTab.PROJECTS -> ProjectsScreen(
                                         stats = dashboardStats,
+                                        unassignedGeneralCount = unassignedGeneralCount,
+                                        isReclassifyingUnassigned = isReclassifyingUnassigned,
+                                        isSuggestingProject = isSuggestingProject,
+                                        suggestedProject = suggestedProject,
+                                        onConsumeSuggestedProject = viewModel::consumeSuggestedProject,
+                                        onReclassifyUnassigned = viewModel::reclassifyUnassignedIdeas,
+                                        onSuggestProject = viewModel::suggestProjectFromGeneral,
                                         onCreateProject = viewModel::createProject,
                                         onUpdateProject = viewModel::updateProject,
                                         onDeleteProject = viewModel::deleteProject,

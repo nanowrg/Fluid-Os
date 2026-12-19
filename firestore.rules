@@ -56,6 +56,8 @@ service cloud.firestore {
              data.reminderAtMillis is int && data.reminderAtMillis >= 0 &&
              data.reminderEnabled is bool &&
              (!('completedAt' in data) || (data.completedAt is timestamp && data.completedAt <= request.time)) &&
+             (!('subtasks' in data) || (data.subtasks is list && data.subtasks.size() <= 12 && (data.subtasks.size() == 0 || data.subtasks[0] is string))) &&
+             (!('dueAtMillis' in data) || (data.dueAtMillis is int && data.dueAtMillis >= 0)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -117,7 +119,7 @@ service cloud.firestore {
                          'userId', 'title', 'rawText', 'aiSummary', 'projectId', 'projectName',
                          'priorityLevel', 'priorityScore', 'estimatedMinutes', 'focusMinutesLogged',
                          'completed', 'aiPending', 'tags', 'reminderText', 'reminderAtMillis',
-                         'reminderEnabled', 'completedAt', 'createdAt', 'updatedAt'
+                         'reminderEnabled', 'completedAt', 'subtasks', 'dueAtMillis', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidIdea(incoming(), userId);
 
@@ -150,6 +152,14 @@ service cloud.firestore {
                          // Action: Log focus time
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'focusMinutesLogged', 'updatedAt'
+                         ]) ||
+                         // Action: Update subtasks checklist
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'subtasks', 'updatedAt'
+                         ]) ||
+                         // Action: Update due date deadline
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'dueAtMillis', 'updatedAt'
                          ])
                        );
 

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,21 +25,44 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
+    private val sharedTextState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Step 1: Configure App Check with launch intent before UI or ViewModels
         configureAppCheck(this, intent)
+        sharedTextState.value = extractSharedText(intent)
 
         enableEdgeToEdge()
         setContent {
-            FluidOsAppRoot()
+            val pendingSharedText by sharedTextState
+            FluidOsAppRoot(
+                initialSharedText = pendingSharedText,
+                onSharedTextConsumed = { sharedTextState.value = null }
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedText(intent)?.let { sharedTextState.value = it }
+    }
+
+    private fun extractSharedText(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        if (intent.type?.startsWith("text/") != true) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        return text.takeIf { it.isNotEmpty() }?.take(1200)
     }
 }
 
 @Composable
-fun FluidOsAppRoot() {
+fun FluidOsAppRoot(
+    initialSharedText: String? = null,
+    onSharedTextConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val auth = remember(context) {
         if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
@@ -71,6 +95,8 @@ fun FluidOsAppRoot() {
                 userEmail = user?.email,
                 preferences = preferences,
                 preferencesRepository = preferencesRepository,
+                initialSharedText = initialSharedText,
+                onSharedTextConsumed = onSharedTextConsumed,
                 onAuthSuccess = { currentUser = auth?.currentUser }
             )
         }

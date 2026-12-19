@@ -64,13 +64,39 @@ data class IdeaItem(
     val reminderText: String = "",
     val reminderAtMillis: Long = 0L,
     val reminderEnabled: Boolean = false,
+    val subtasks: List<String> = emptyList(),
+    val dueAtMillis: Long = 0L,
     val completedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val priority: PriorityLevel
         get() = PriorityLevel.fromRaw(priorityLevel)
+
+    val parsedSubtasks: List<SubtaskItem>
+        get() = subtasks.mapNotNull { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) null
+            else when {
+                trimmed.startsWith("[x] ", ignoreCase = true) -> SubtaskItem(trimmed.substring(4), true)
+                trimmed.startsWith("[ ] ") -> SubtaskItem(trimmed.substring(4), false)
+                else -> SubtaskItem(trimmed, false)
+            }
+        }
 }
+
+data class SubtaskItem(
+    val text: String,
+    val done: Boolean = false
+) {
+    fun encode(): String = "${if (done) "[x]" else "[ ]"} ${text.trim().take(120)}"
+}
+
+data class SuggestedProject(
+    val name: String,
+    val description: String,
+    val colorIndex: Int
+)
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -128,7 +154,15 @@ data class DashboardStats(
 )
 
 enum class IdeaFilterMode(val label: String) {
+    TODAY("Hoy"),
     PENDING("Pendientes"),
     ALL("Todas"),
     COMPLETED("Hechas")
+}
+
+enum class IdeaSortMode(val label: String) {
+    PRIORITY("Prioridad"),
+    DUE_DATE("Fecha límite"),
+    RECENT("Recientes"),
+    DURATION("Duración")
 }

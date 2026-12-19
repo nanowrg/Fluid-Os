@@ -23,12 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -36,9 +40,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -59,6 +65,7 @@ import com.example.R
 import com.example.data.model.DashboardStats
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
+import com.example.data.model.SuggestedProject
 import com.example.ui.components.FluidCard
 import com.example.ui.components.ProjectIconOptions
 import com.example.ui.components.projectIconForKey
@@ -68,6 +75,13 @@ import com.example.ui.theme.ProjectAccentColors
 @Composable
 fun ProjectsScreen(
     stats: DashboardStats,
+    unassignedGeneralCount: Int = 0,
+    isReclassifyingUnassigned: Boolean = false,
+    isSuggestingProject: Boolean = false,
+    suggestedProject: SuggestedProject? = null,
+    onConsumeSuggestedProject: () -> Unit = {},
+    onReclassifyUnassigned: () -> Unit = {},
+    onSuggestProject: () -> Unit = {},
     onCreateProject: (String, String, Int, String) -> Unit,
     onUpdateProject: (String, String, String, Int, String) -> Unit,
     onDeleteProject: (String) -> Unit,
@@ -76,6 +90,7 @@ fun ProjectsScreen(
     val tokens = LocalFluidTokens.current
     var showCreateSheet by remember { mutableStateOf(false) }
     var editingProject by remember { mutableStateOf<ProjectCategory?>(null) }
+    var projectToDelete by remember { mutableStateOf<ProjectAnalyticsItem?>(null) }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -118,6 +133,87 @@ fun ProjectsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (unassignedGeneralCount > 0) {
+                item(key = "unassigned_general_banner") {
+                    FluidCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (tokens.isAmoled) 0.35f else 0.7f),
+                        accentBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "$unassignedGeneralCount ${if (unassignedGeneralCount == 1) "idea" else "ideas"} pendientes en General",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = "Reubícalas en tus proyectos existentes o pide a Gemini que te sugiera un nuevo proyecto.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (stats.projectBreakdown.isNotEmpty()) {
+                                    Button(
+                                        onClick = onReclassifyUnassigned,
+                                        enabled = !isReclassifyingUnassigned,
+                                        shape = tokens.buttonShape,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("reclassify_unassigned_button")
+                                    ) {
+                                        if (isReclassifyingUnassigned) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                        } else {
+                                            Text("Reclasificar")
+                                        }
+                                    }
+                                }
+                                if (unassignedGeneralCount >= 2) {
+                                    OutlinedButton(
+                                        onClick = onSuggestProject,
+                                        enabled = !isSuggestingProject,
+                                        shape = tokens.buttonShape,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("suggest_project_button")
+                                    ) {
+                                        if (isSuggestingProject) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Text("Sugerir proyecto")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -164,7 +260,7 @@ fun ProjectsScreen(
                         item = item,
                         onOpen = { onOpenProjectIdeas(item.project.id) },
                         onEdit = { editingProject = item.project },
-                        onDelete = { onDeleteProject(item.project.id) }
+                        onDelete = { projectToDelete = item }
                     )
                 }
             }
@@ -174,6 +270,7 @@ fun ProjectsScreen(
     if (showCreateSheet) {
         ProjectEditorBottomSheet(
             initialProject = null,
+            initialSuggestion = null,
             onDismiss = { showCreateSheet = false },
             onSave = { name, desc, colorIdx, iconKey ->
                 onCreateProject(name, desc, colorIdx, iconKey)
@@ -182,13 +279,61 @@ fun ProjectsScreen(
         )
     }
 
+    suggestedProject?.let { suggestion ->
+        ProjectEditorBottomSheet(
+            initialProject = null,
+            initialSuggestion = suggestion,
+            onDismiss = onConsumeSuggestedProject,
+            onSave = { name, desc, colorIdx, iconKey ->
+                onCreateProject(name, desc, colorIdx, iconKey)
+                onConsumeSuggestedProject()
+            }
+        )
+    }
+
     editingProject?.let { proj ->
         ProjectEditorBottomSheet(
             initialProject = proj,
+            initialSuggestion = null,
             onDismiss = { editingProject = null },
             onSave = { name, desc, colorIdx, iconKey ->
                 onUpdateProject(proj.id, name, desc, colorIdx, iconKey)
                 editingProject = null
+            }
+        )
+    }
+
+    projectToDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { projectToDelete = null },
+            title = { Text("¿Eliminar «${item.project.name}»?") },
+            text = {
+                Text(
+                    if (item.totalIdeas > 0) {
+                        "Sus ${item.totalIdeas} ideas no se borrarán: se moverán automáticamente a «General» para que puedas reclasificarlas después."
+                    } else {
+                        "Este proyecto no tiene ideas asociadas y se eliminará de forma permanente."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteProject(item.project.id)
+                        projectToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { projectToDelete = null }) {
+                    Text("Cancelar")
+                }
             }
         )
     }
@@ -348,15 +493,22 @@ private fun ProjectItemCard(
 @Composable
 private fun ProjectEditorBottomSheet(
     initialProject: ProjectCategory?,
+    initialSuggestion: SuggestedProject? = null,
     onDismiss: () -> Unit,
     onSave: (String, String, Int, String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val tokens = LocalFluidTokens.current
 
-    var name by remember(initialProject) { mutableStateOf(initialProject?.name.orEmpty()) }
-    var description by remember(initialProject) { mutableStateOf(initialProject?.description.orEmpty()) }
-    var colorIndex by remember(initialProject) { mutableIntStateOf(initialProject?.colorIndex?.toInt() ?: 0) }
+    var name by remember(initialProject, initialSuggestion) {
+        mutableStateOf(initialProject?.name ?: initialSuggestion?.name.orEmpty())
+    }
+    var description by remember(initialProject, initialSuggestion) {
+        mutableStateOf(initialProject?.description ?: initialSuggestion?.description.orEmpty())
+    }
+    var colorIndex by remember(initialProject, initialSuggestion) {
+        mutableIntStateOf(initialProject?.colorIndex?.toInt() ?: initialSuggestion?.colorIndex ?: 0)
+    }
     var iconKey by remember(initialProject) { mutableStateOf(initialProject?.iconKey ?: "spark") }
 
     ModalBottomSheet(

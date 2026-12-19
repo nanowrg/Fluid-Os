@@ -6,6 +6,7 @@ import com.example.data.model.IdeaItem
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
+import com.example.data.model.SuggestedProject
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -130,6 +131,81 @@ class GeminiIdeaClassifier {
                     "Eres el estratega de enfoque personal de Fluid OS. Responde siempre en español claro, " +
                         "directo, minimalista y accionable en 3 viñetas breves."
                 )
+            }
+        )
+    }
+
+    private val subtasksSchema = Schema.obj(
+        properties = mapOf(
+            "steps" to Schema.array(
+                items = Schema.string(),
+                description = "Entre 3 y 6 pasos concretos, cortos y accionables en español (máx 100 caracteres cada uno)."
+            )
+        )
+    )
+
+    private fun subtasksConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = subtasksSchema
+        maxOutputTokens = 2048
+        thinkingConfig = com.google.firebase.ai.type.thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primarySubtasksModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = subtasksConfig(ThinkingLevel.LOW),
+            systemInstruction = content {
+                text("Eres el planificador táctico de Fluid OS. Descompones ideas en pasos breves y ejecutables en español.")
+            }
+        )
+    }
+
+    private val fallbackSubtasksModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = subtasksConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = content {
+                text("Eres el planificador táctico de Fluid OS. Descompones ideas en pasos breves y ejecutables en español.")
+            }
+        )
+    }
+
+    private val suggestProjectSchema = Schema.obj(
+        properties = mapOf(
+            "name" to Schema.string(description = "Nombre corto y claro del proyecto sugerido (máx 40 caracteres)."),
+            "description" to Schema.string(description = "Descripción clara de qué trata este proyecto para futuras clasificaciones IA (máx 260 caracteres)."),
+            "colorIndex" to Schema.integer(description = "Índice de color sugerido entre 0 y 7.")
+        )
+    )
+
+    private fun suggestProjectConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = suggestProjectSchema
+        maxOutputTokens = 2048
+        thinkingConfig = com.google.firebase.ai.type.thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryProjectSuggesterModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = suggestProjectConfig(ThinkingLevel.LOW),
+            systemInstruction = content {
+                text("Eres el arquitecto de proyectos de Fluid OS. Detectas temas comunes entre ideas sueltas en 'General' y propones un nuevo proyecto útil en español.")
+            }
+        )
+    }
+
+    private val fallbackProjectSuggesterModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = suggestProjectConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = content {
+                text("Eres el arquitecto de proyectos de Fluid OS. Detectas temas comunes entre ideas sueltas en 'General' y propones un nuevo proyecto útil en español.")
             }
         )
     }
@@ -302,6 +378,83 @@ class GeminiIdeaClassifier {
         if (result.isBlank()) {
             throw IllegalStateException("Gemini no generó contenido.")
         }
+    }
+
+    suspend fun breakdownIdeaIntoSubtasks(idea: IdeaItem): List<String> {
+        val prompt = """
+            Descompón esta idea en 3 a 6 pasos concretos, breves y accionables en orden lógico:
+            Título: "${idea.title}"
+            Contexto: "${idea.aiSummary.ifBlank { idea.rawText }}"
+            Proyecto: "${idea.projectName.ifBlank { "General" }}"
+            Tiempo estimado: ${idea.estimatedMinutes} min
+        """.trimIndent()
+
+        val jsonString = runWithFallback(
+            primary = primarySubtasksModel,
+            fallback = fallbackSubtasksModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buffer.append(delta)
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Gemini devolvió una lista vacía.")
+        }
+
+        val arr = JSONObject(jsonString).optJSONArray("steps") ?: return emptyList()
+        return buildList {
+            for (i in 0 until minOf(arr.length(), 8)) {
+                val step = arr.optString(i).trim()
+                if (step.isNotEmpty()) add(step.take(110))
+            }
+        }
+    }
+
+    suspend fun suggestProjectFromUnassigned(
+        unassignedIdeas: List<IdeaItem>,
+        existingProjects: List<ProjectCategory>
+    ): SuggestedProject {
+        val ideasList = unassignedIdeas.take(12).joinToString("\n") {
+            "- ${it.title}: ${it.aiSummary.ifBlank { it.rawText.take(120) }}"
+        }
+        val existingNames = existingProjects.joinToString(", ") { it.name }.ifBlank { "Ninguno" }
+        val prompt = """
+            Proyectos que el usuario ya tiene: $existingNames
+
+            Ideas sin proyecto (actualmente en "General"):
+            $ideasList
+
+            Propón UN proyecto nuevo (diferente a los existentes) que agrupe el tema principal de estas ideas.
+        """.trimIndent()
+
+        val jsonString = runWithFallback(
+            primary = primaryProjectSuggesterModel,
+            fallback = fallbackProjectSuggesterModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buffer.append(delta)
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Gemini no pudo sugerir un proyecto.")
+        }
+
+        val obj = JSONObject(jsonString)
+        val name = obj.optString("name", "").trim().take(50)
+        if (name.isEmpty()) {
+            throw IllegalStateException("Sugerencia de proyecto vacía.")
+        }
+        val description = obj.optString("description", "").trim().take(300)
+        val colorIndex = obj.optInt("colorIndex", existingProjects.size % 8).coerceIn(0, 7)
+        return SuggestedProject(name = name, description = description, colorIndex = colorIndex)
     }
 
     fun classifyOfflineFallback(

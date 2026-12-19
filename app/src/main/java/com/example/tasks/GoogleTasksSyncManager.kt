@@ -109,7 +109,11 @@ class GoogleTasksSyncManager(
                 }
 
             val notes = buildNotes(idea)
-            val dueMillis = if (idea.reminderEnabled && idea.reminderAtMillis > 0L) idea.reminderAtMillis else 0L
+            val dueMillis = when {
+                idea.dueAtMillis > 0L -> idea.dueAtMillis
+                idea.reminderEnabled && idea.reminderAtMillis > 0L -> idea.reminderAtMillis
+                else -> 0L
+            }
 
             if (remoteMatch != null) {
                 linkedRemoteTaskIds.add(remoteMatch.id)
@@ -214,6 +218,14 @@ class GoogleTasksSyncManager(
             if (idea.rawText.isNotBlank() && !idea.rawText.equals(idea.title, ignoreCase = true)) {
                 if (isNotEmpty()) append("\n\n")
                 append(idea.rawText.trim().take(500))
+            }
+            val subtasks = idea.parsedSubtasks
+            if (subtasks.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append("Pasos:")
+                subtasks.forEach { st ->
+                    append("\n${if (st.done) "✓" else "○"} ${st.text}")
+                }
             }
         }
         return if (base.isBlank()) {

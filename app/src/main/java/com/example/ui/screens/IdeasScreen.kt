@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.Build
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -33,22 +37,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -62,9 +76,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,8 +102,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.IdeaFilterMode
 import com.example.data.model.IdeaItem
+import com.example.data.model.IdeaSortMode
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectCategory
+import com.example.data.model.SubtaskItem
 import com.example.data.model.UiState
 import com.example.ui.components.FluidCard
 import com.example.ui.components.PriorityBadge
@@ -95,8 +115,10 @@ import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -106,17 +128,27 @@ fun IdeasScreen(
     projectsState: UiState<List<ProjectCategory>>,
     selectedProjectFilterId: String?,
     filterMode: IdeaFilterMode,
+    searchQuery: String = "",
+    sortMode: IdeaSortMode = IdeaSortMode.PRIORITY,
+    initialSharedText: String? = null,
+    onSharedTextConsumed: () -> Unit = {},
     isCapturing: Boolean,
     reclassifyingIdeaId: String?,
+    breakingDownIdeaId: String? = null,
     isOnline: Boolean,
     autoScheduleReminders: Boolean,
     activeFocus: ActiveFocusSession?,
     onSelectProjectFilter: (String?) -> Unit,
     onSelectFilterMode: (IdeaFilterMode) -> Unit,
+    onSearchQueryChange: (String) -> Unit = {},
+    onSelectSortMode: (IdeaSortMode) -> Unit = {},
     onCaptureIdea: (String, String?) -> Unit,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
     onReclassifyIdea: (IdeaItem) -> Unit,
+    onGenerateSubtasks: (IdeaItem) -> Unit = {},
+    onUpdateSubtasks: (IdeaItem, List<SubtaskItem>) -> Unit = { _, _ -> },
+    onUpdateDueDate: (IdeaItem, Long) -> Unit = { _, _ -> },
     onSyncPendingOffline: () -> Unit,
     onUpdateIdeaManual: (IdeaItem, String, String, String, ProjectCategory?, PriorityLevel, Int, Int) -> Unit,
     onScheduleReminder: (IdeaItem, Int, String) -> Unit,
@@ -129,6 +161,14 @@ fun IdeasScreen(
     var captureText by remember { mutableStateOf("") }
     var manualCaptureProjectId by remember { mutableStateOf<String?>(null) }
     var inspectedIdea by remember { mutableStateOf<IdeaItem?>(null) }
+    var voiceUnavailable by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialSharedText) {
+        if (!initialSharedText.isNullOrBlank()) {
+            captureText = initialSharedText
+            onSharedTextConsumed()
+        }
+    }
 
     val projects = (projectsState as? UiState.Success)?.data ?: emptyList()
     val allIdeas = (ideasState as? UiState.Success)?.data ?: emptyList()
@@ -136,16 +176,58 @@ fun IdeasScreen(
         derivedStateOf { allIdeas.count { it.aiPending && !it.completed } }
     }
 
-    val filteredIdeas by remember(allIdeas, selectedProjectFilterId, filterMode) {
+    val endOfTodayMillis = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    val filteredIdeas by remember(allIdeas, selectedProjectFilterId, filterMode, searchQuery, sortMode, endOfTodayMillis) {
         derivedStateOf {
-            allIdeas.filter { idea ->
+            val q = searchQuery.trim().lowercase()
+            val filtered = allIdeas.filter { idea ->
                 val projectMatch = selectedProjectFilterId == null || idea.projectId == selectedProjectFilterId
                 val statusMatch = when (filterMode) {
+                    IdeaFilterMode.TODAY -> !idea.completed && (
+                        (idea.dueAtMillis in 1L..endOfTodayMillis) ||
+                            (idea.reminderEnabled && idea.reminderAtMillis in 1L..endOfTodayMillis) ||
+                            idea.priority == PriorityLevel.URGENT
+                        )
                     IdeaFilterMode.PENDING -> !idea.completed
                     IdeaFilterMode.COMPLETED -> idea.completed
                     IdeaFilterMode.ALL -> true
                 }
-                projectMatch && statusMatch
+                val queryMatch = q.isEmpty() ||
+                    idea.title.lowercase().contains(q) ||
+                    idea.aiSummary.lowercase().contains(q) ||
+                    idea.rawText.lowercase().contains(q) ||
+                    idea.projectName.lowercase().contains(q) ||
+                    idea.tags.any { it.lowercase().contains(q) }
+                projectMatch && statusMatch && queryMatch
+            }
+            when (sortMode) {
+                IdeaSortMode.PRIORITY -> filtered.sortedWith(
+                    compareBy<IdeaItem> { it.completed }
+                        .thenByDescending { it.priorityScore }
+                        .thenByDescending { it.createdAt?.seconds ?: 0L }
+                )
+                IdeaSortMode.DUE_DATE -> filtered.sortedWith(
+                    compareBy<IdeaItem> { it.completed }
+                        .thenBy { if (it.dueAtMillis > 0L) it.dueAtMillis else Long.MAX_VALUE }
+                        .thenByDescending { it.priorityScore }
+                )
+                IdeaSortMode.RECENT -> filtered.sortedWith(
+                    compareBy<IdeaItem> { it.completed }
+                        .thenByDescending { it.createdAt?.seconds ?: 0L }
+                )
+                IdeaSortMode.DURATION -> filtered.sortedWith(
+                    compareBy<IdeaItem> { it.completed }
+                        .thenBy { it.estimatedMinutes }
+                        .thenByDescending { it.priorityScore }
+                )
             }
         }
     }
@@ -153,6 +235,34 @@ fun IdeasScreen(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                captureText = if (captureText.isBlank()) spoken else "$captureText $spoken"
+            }
+        }
+    }
+
+    val launchVoiceCapture = {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Dicta tu idea rápida")
+            }
+            voiceLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            voiceUnavailable = true
+        }
+    }
 
     val submitCapture = {
         if (captureText.isNotBlank() && !isCapturing) {
@@ -223,6 +333,18 @@ fun IdeasScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = launchVoiceCapture,
+                                modifier = Modifier.testTag("voice_capture_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = "Dictar idea por voz",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        },
                         maxLines = 4,
                         shape = tokens.buttonShape,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -231,6 +353,13 @@ fun IdeasScreen(
                             .fillMaxWidth()
                             .testTag("capture_input")
                     )
+                    if (voiceUnavailable) {
+                        Text(
+                            text = "El dictado por voz no está disponible en este dispositivo.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -335,11 +464,46 @@ fun IdeasScreen(
             }
         }
 
-        // Status & Project Filter Bar
+        // Status, Search, Sort & Project Filter Bar
         item(key = "filters") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = {
+                        Text(
+                            text = "Buscar ideas, etiquetas o proyectos…",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Buscar",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Limpiar búsqueda"
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = tokens.buttonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("capture_search_input")
+                )
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -359,6 +523,60 @@ fun IdeasScreen(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                             )
+                        )
+                    }
+                }
+
+                if (filterMode == IdeaFilterMode.TODAY && filteredIdeas.isNotEmpty()) {
+                    val totalTodayMins = filteredIdeas.sumOf { it.estimatedMinutes }
+                    Surface(
+                        shape = tokens.chipShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (tokens.isAmoled) 0.35f else 0.7f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Hoy: ${filteredIdeas.size} ${if (filteredIdeas.size == 1) "idea" else "ideas"} · ~$totalTodayMins min estimados",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Ordenar:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 2.dp)
+                    )
+                    IdeaSortMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = sortMode == mode,
+                            onClick = { onSelectSortMode(mode) },
+                            label = {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            shape = tokens.chipShape
                         )
                     }
                 }
@@ -502,11 +720,15 @@ fun IdeasScreen(
         IdeaDetailBottomSheet(
             idea = currentInspected,
             projects = projects,
+            isBreakingDown = breakingDownIdeaId == currentInspected.id,
             onDismiss = { inspectedIdea = null },
             onSaveManual = { title, raw, summary, project, priority, score, estMins ->
                 onUpdateIdeaManual(currentInspected, title, raw, summary, project, priority, score, estMins)
                 inspectedIdea = null
             },
+            onGenerateSubtasks = { onGenerateSubtasks(currentInspected) },
+            onUpdateSubtasks = { updated -> onUpdateSubtasks(currentInspected, updated) },
+            onUpdateDueDate = { millis -> onUpdateDueDate(currentInspected, millis) },
             onScheduleReminder = { delayMins, msg ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -643,11 +865,66 @@ private fun IdeaCard(
                 }
             }
 
-            if (idea.tags.isNotEmpty() || idea.reminderEnabled) {
+            val parsedSubtasks = remember(idea.subtasks) { idea.parsedSubtasks }
+            if (idea.tags.isNotEmpty() || idea.reminderEnabled || idea.dueAtMillis > 0L || parsedSubtasks.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (idea.dueAtMillis > 0L) {
+                        val dueFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale("es", "ES")) }
+                        val isOverdue = !idea.completed && idea.dueAtMillis < System.currentTimeMillis()
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    if (isOverdue) MaterialTheme.colorScheme.errorContainer
+                                    else MaterialTheme.colorScheme.tertiaryContainer,
+                                    tokens.chipShape
+                                )
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarToday,
+                                contentDescription = "Fecha límite",
+                                tint = if (isOverdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = (if (isOverdue) "Venció " else "Vence ") + dueFmt.format(Date(idea.dueAtMillis)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isOverdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+
+                    if (parsedSubtasks.isNotEmpty()) {
+                        val doneCount = parsedSubtasks.count { it.done }
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    tokens.chipShape
+                                )
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Checklist,
+                                contentDescription = "Subtareas",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "$doneCount/${parsedSubtasks.size} pasos",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
                     if (idea.reminderEnabled && idea.reminderAtMillis > 0L) {
                         val fmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale("es", "ES")) }
                         Row(
@@ -774,8 +1051,12 @@ private fun IdeaCard(
 private fun IdeaDetailBottomSheet(
     idea: IdeaItem,
     projects: List<ProjectCategory>,
+    isBreakingDown: Boolean = false,
     onDismiss: () -> Unit,
     onSaveManual: (String, String, String, ProjectCategory?, PriorityLevel, Int, Int) -> Unit,
+    onGenerateSubtasks: () -> Unit = {},
+    onUpdateSubtasks: (List<SubtaskItem>) -> Unit = {},
+    onUpdateDueDate: (Long) -> Unit = {},
     onScheduleReminder: (Int, String) -> Unit,
     onCancelReminder: () -> Unit,
     onAddMinutes: (Long) -> Unit,
@@ -792,6 +1073,10 @@ private fun IdeaDetailBottomSheet(
     var score by remember(idea.id, idea.priorityScore) { mutableIntStateOf(idea.priorityScore.toInt()) }
     var estMinutes by remember(idea.id, idea.estimatedMinutes) { mutableIntStateOf(idea.estimatedMinutes.toInt()) }
     var reminderMsg by remember(idea.id, idea.reminderText) { mutableStateOf(idea.reminderText) }
+    var newSubtaskText by remember(idea.id) { mutableStateOf("") }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var pendingPickedDateMillis by remember { mutableStateOf<Long?>(null) }
+    val subtasks = remember(idea.subtasks) { idea.parsedSubtasks }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -914,6 +1199,153 @@ private fun IdeaDetailBottomSheet(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Pasos / Subtareas (${subtasks.count { it.done }}/${subtasks.size})", style = MaterialTheme.typography.labelLarge)
+                        TextButton(
+                            onClick = onGenerateSubtasks,
+                            enabled = !isBreakingDown,
+                            modifier = Modifier.testTag("ai_breakdown_button")
+                        ) {
+                            if (isBreakingDown) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Text("Dividir con IA")
+                        }
+                    }
+                    subtasks.forEachIndexed { idx, step ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = step.done,
+                                onCheckedChange = { checked ->
+                                    val updated = subtasks.toMutableList()
+                                    updated[idx] = step.copy(done = checked)
+                                    onUpdateSubtasks(updated)
+                                }
+                            )
+                            Text(
+                                text = step.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textDecoration = if (step.done) TextDecoration.LineThrough else TextDecoration.None,
+                                color = if (step.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    val updated = subtasks.toMutableList()
+                                    updated.removeAt(idx)
+                                    onUpdateSubtasks(updated)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Quitar paso",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (subtasks.size < 12) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = newSubtaskText,
+                                onValueChange = { newSubtaskText = it },
+                                placeholder = { Text("Agregar paso manual…") },
+                                singleLine = true,
+                                shape = tokens.buttonShape,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    val trimmed = newSubtaskText.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        onUpdateSubtasks(subtasks + SubtaskItem(trimmed, false))
+                                        newSubtaskText = ""
+                                    }
+                                },
+                                modifier = Modifier.testTag("add_subtask_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = "Agregar paso",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                val dueFmt = remember { SimpleDateFormat("dd MMM yyyy · HH:mm", Locale("es", "ES")) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (idea.dueAtMillis > 0L) "Fecha límite: ${dueFmt.format(Date(idea.dueAtMillis))}" else "Fecha límite: sin definir",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val cal = Calendar.getInstance().apply {
+                                    set(Calendar.HOUR_OF_DAY, 19)
+                                    set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }
+                                onUpdateDueDate(cal.timeInMillis)
+                            },
+                            shape = tokens.buttonShape
+                        ) { Text("Hoy 19:00") }
+                        OutlinedButton(
+                            onClick = {
+                                val cal = Calendar.getInstance().apply {
+                                    add(Calendar.DAY_OF_YEAR, 1)
+                                    set(Calendar.HOUR_OF_DAY, 18)
+                                    set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }
+                                onUpdateDueDate(cal.timeInMillis)
+                            },
+                            shape = tokens.buttonShape
+                        ) { Text("Mañana") }
+                        OutlinedButton(
+                            onClick = { showDatePicker = true },
+                            shape = tokens.buttonShape,
+                            modifier = Modifier.testTag("pick_due_date_button")
+                        ) {
+                            Icon(Icons.Outlined.CalendarToday, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Elegir fecha")
+                        }
+                        if (idea.dueAtMillis > 0L) {
+                            TextButton(onClick = { onUpdateDueDate(0L) }) {
+                                Text("Quitar")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Registrar tiempo rápido", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(10L, 25L, 45L).forEach { mins ->
@@ -987,6 +1419,75 @@ private fun IdeaDetailBottomSheet(
                 }
             }
         }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = idea.dueAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val utcMillis = datePickerState.selectedDateMillis
+                        showDatePicker = false
+                        if (utcMillis != null) {
+                            // Convert UTC date selection into local midnight to prevent off-by-one day shifts.
+                            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = utcMillis
+                            }
+                            val localCal = Calendar.getInstance().apply {
+                                set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                                set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                                set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                                set(Calendar.HOUR_OF_DAY, 18)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            pendingPickedDateMillis = localCal.timeInMillis
+                        }
+                    }
+                ) { Text("Siguiente") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    pendingPickedDateMillis?.let { baseDateMillis ->
+        val timeState = rememberTimePickerState(initialHour = 18, initialMinute = 0, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { pendingPickedDateMillis = null },
+            title = { Text("Elegir hora límite") },
+            text = {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TimePicker(state = timeState)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cal = Calendar.getInstance().apply {
+                            timeInMillis = baseDateMillis
+                            set(Calendar.HOUR_OF_DAY, timeState.hour)
+                            set(Calendar.MINUTE, timeState.minute)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        onUpdateDueDate(cal.timeInMillis)
+                        pendingPickedDateMillis = null
+                    }
+                ) { Text("Guardar fecha") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPickedDateMillis = null }) { Text("Cancelar") }
+            }
+        )
     }
 }
 

@@ -11,6 +11,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.repository.FluidRepository
+import com.example.data.repository.LocalGuestRepository
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class ReminderReceiver : BroadcastReceiver() {
 
@@ -19,8 +27,61 @@ class ReminderReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "Fluid OS · Recordatorio"
         val body = intent.getStringExtra(EXTRA_BODY) ?: "Tienes una idea prioritaria esperando acción."
         val projectName = intent.getStringExtra(EXTRA_PROJECT).orEmpty()
+        val projectId = intent.getStringExtra(EXTRA_PROJECT_ID).orEmpty()
+        val userId = intent.getStringExtra(EXTRA_USER_ID).orEmpty()
+
+        when (intent.action) {
+            ACTION_SNOOZE -> {
+                NotificationManagerCompat.from(context).cancel(ideaId.hashCode())
+                if (ideaId.isNotBlank() && !ideaId.startsWith("preview_")) {
+                    val scheduler = ReminderScheduler(context)
+                    scheduler.scheduleReminder(
+                        ideaId = ideaId,
+                        title = title,
+                        body = body,
+                        projectName = projectName,
+                        triggerAtMillis = System.currentTimeMillis() + 60L * 60_000L,
+                        projectId = projectId,
+                        userId = userId
+                    )
+                }
+                return
+            }
+
+            ACTION_COMPLETE -> {
+                NotificationManagerCompat.from(context).cancel(ideaId.hashCode())
+                if (ideaId.isBlank() || ideaId.startsWith("preview_")) return
+                ReminderScheduler(context).cancelReminder(ideaId)
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        if (userId == "local_guest" || userId.isBlank()) {
+                            LocalGuestRepository(context).toggleIdeaCompletion(
+                                userId = "local_guest",
+                                ideaId = ideaId,
+                                completed = true,
+                                projectId = projectId
+                            )
+                        } else if (FirebaseApp.getApps(context).isNotEmpty()) {
+                            val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+                            if (currentUid == userId) {
+                                val dbId = context.getString(R.string.firestore_database_id)
+                                val repo = FluidRepository(FirebaseFirestore.getInstance(dbId))
+                                repo.toggleIdeaCompletion(userId, ideaId, true, projectId)
+                            }
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
+            }
+        }
 
         ensureChannel(context)
+        if (!ideaId.startsWith("preview_")) {
+            ReminderStore.remove(context, ideaId)
+        }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -34,7 +95,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
         val displayTitle = if (projectName.isNotBlank()) "[$projectName] $title" else title
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.img_fluid_os_icon)
             .setContentTitle(displayTitle)
             .setContentText(body)
@@ -42,10 +103,46 @@ class ReminderReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
-            .build()
+
+        if (!ideaId.startsWith("preview_") && ideaId.isNotBlank()) {
+            val completeIntent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ACTION_COMPLETE
+                putExtra(EXTRA_IDEA_ID, ideaId)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_BODY, body)
+                putExtra(EXTRA_PROJECT, projectName)
+                putExtra(EXTRA_PROJECT_ID, projectId)
+                putExtra(EXTRA_USER_ID, userId)
+            }
+            val completePending = PendingIntent.getBroadcast(
+                context,
+                (ideaId + "_done").hashCode(),
+                completeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val snoozeIntent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ACTION_SNOOZE
+                putExtra(EXTRA_IDEA_ID, ideaId)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_BODY, body)
+                putExtra(EXTRA_PROJECT, projectName)
+                putExtra(EXTRA_PROJECT_ID, projectId)
+                putExtra(EXTRA_USER_ID, userId)
+            }
+            val snoozePending = PendingIntent.getBroadcast(
+                context,
+                (ideaId + "_snooze").hashCode(),
+                snoozeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            builder.addAction(0, "Completar", completePending)
+            builder.addAction(0, "Posponer 1h", snoozePending)
+        }
 
         try {
-            NotificationManagerCompat.from(context).notify(ideaId.hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(ideaId.hashCode(), builder.build())
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS permission not granted on Android 13+
         }
@@ -53,10 +150,15 @@ class ReminderReceiver : BroadcastReceiver() {
 
     companion object {
         const val CHANNEL_ID = "fluid_os_reminders"
+        const val ACTION_SHOW = "com.example.fluidos.ACTION_REMINDER_SHOW"
+        const val ACTION_COMPLETE = "com.example.fluidos.ACTION_REMINDER_COMPLETE"
+        const val ACTION_SNOOZE = "com.example.fluidos.ACTION_REMINDER_SNOOZE"
         const val EXTRA_IDEA_ID = "extra_idea_id"
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_BODY = "extra_body"
         const val EXTRA_PROJECT = "extra_project"
+        const val EXTRA_PROJECT_ID = "extra_project_id"
+        const val EXTRA_USER_ID = "extra_user_id"
 
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

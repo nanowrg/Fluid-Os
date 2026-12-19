@@ -423,6 +423,59 @@ class FluidRepository(
         }
     }
 
+    override suspend fun updateIdeaSubtasks(
+        userId: String,
+        ideaId: String,
+        subtasks: List<String>
+    ): Result<Unit> {
+        var docPath = "users/$userId/ideas/$ideaId"
+        return try {
+            val uid = requireUserId(userId)
+            require(ideaId.isNotBlank()) { "ID de idea inválido." }
+            val clean = subtasks.map { it.trim().take(130) }.filter { it.isNotEmpty() }.take(12)
+            val docRef = db.collection("users").document(uid).collection("ideas").document(ideaId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "subtasks" to clean,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateIdeaDueDate(
+        userId: String,
+        ideaId: String,
+        dueAtMillis: Long
+    ): Result<Unit> {
+        var docPath = "users/$userId/ideas/$ideaId"
+        return try {
+            val uid = requireUserId(userId)
+            require(ideaId.isNotBlank()) { "ID de idea inválido." }
+            val docRef = db.collection("users").document(uid).collection("ideas").document(ideaId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "dueAtMillis" to dueAtMillis.coerceAtLeast(0L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun logFocusMinutes(
         userId: String,
         ideaId: String,

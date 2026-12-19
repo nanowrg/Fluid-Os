@@ -269,6 +269,33 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         Result.success(Unit)
     }
 
+    override suspend fun updateIdeaSubtasks(
+        userId: String,
+        ideaId: String,
+        subtasks: List<String>
+    ): Result<Unit> = mutex.withLock {
+        val now = Timestamp.now()
+        val clean = subtasks.map { it.trim().take(130) }.filter { it.isNotEmpty() }.take(12)
+        _ideas.value = _ideas.value.map { idea ->
+            if (idea.id == ideaId) idea.copy(subtasks = clean, updatedAt = now) else idea
+        }
+        saveToDisk()
+        Result.success(Unit)
+    }
+
+    override suspend fun updateIdeaDueDate(
+        userId: String,
+        ideaId: String,
+        dueAtMillis: Long
+    ): Result<Unit> = mutex.withLock {
+        val now = Timestamp.now()
+        _ideas.value = _ideas.value.map { idea ->
+            if (idea.id == ideaId) idea.copy(dueAtMillis = dueAtMillis.coerceAtLeast(0L), updatedAt = now) else idea
+        }
+        saveToDisk()
+        Result.success(Unit)
+    }
+
     override suspend fun logFocusMinutes(
         userId: String,
         ideaId: String,
@@ -364,6 +391,12 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
                 if (idea.focusMinutesLogged > 0L) {
                     cloudRepo.logFocusMinutes(cloudUserId, newIdeaId, mappedProjId, idea.focusMinutesLogged)
                 }
+                if (idea.subtasks.isNotEmpty()) {
+                    cloudRepo.updateIdeaSubtasks(cloudUserId, newIdeaId, idea.subtasks)
+                }
+                if (idea.dueAtMillis > 0L) {
+                    cloudRepo.updateIdeaDueDate(cloudUserId, newIdeaId, idea.dueAtMillis)
+                }
             }
         }
 
@@ -411,6 +444,8 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
                     val obj = ideaArray.getJSONObject(i)
                     val tagsJson = obj.optJSONArray("tags") ?: JSONArray()
                     val tags = (0 until tagsJson.length()).map { tagsJson.getString(it) }
+                    val subtasksJson = obj.optJSONArray("subtasks") ?: JSONArray()
+                    val subtasks = (0 until subtasksJson.length()).map { subtasksJson.getString(it) }
                     add(
                         IdeaItem(
                             id = obj.getString("id"),
@@ -430,6 +465,8 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
                             reminderText = obj.optString("reminderText", ""),
                             reminderAtMillis = obj.optLong("reminderAtMillis", 0L),
                             reminderEnabled = obj.optBoolean("reminderEnabled", false),
+                            subtasks = subtasks,
+                            dueAtMillis = obj.optLong("dueAtMillis", 0L),
                             completedAt = obj.optLong("completedAt", 0L).toTimestampOrNull(),
                             createdAt = obj.optLong("createdAt", 0L).toTimestampOrNull(),
                             updatedAt = obj.optLong("updatedAt", 0L).toTimestampOrNull()
@@ -484,6 +521,8 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
                     put("reminderText", idea.reminderText)
                     put("reminderAtMillis", idea.reminderAtMillis)
                     put("reminderEnabled", idea.reminderEnabled)
+                    put("subtasks", JSONArray(idea.subtasks))
+                    put("dueAtMillis", idea.dueAtMillis)
                     put("completedAt", idea.completedAt?.toDate()?.time ?: 0L)
                     put("createdAt", idea.createdAt?.toDate()?.time ?: 0L)
                     put("updatedAt", idea.updatedAt?.toDate()?.time ?: 0L)

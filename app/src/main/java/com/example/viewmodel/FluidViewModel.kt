@@ -8,9 +8,12 @@ import com.example.data.model.AiInsightState
 import com.example.data.model.DashboardStats
 import com.example.data.model.IdeaFilterMode
 import com.example.data.model.IdeaItem
+import com.example.data.model.IdeaSortMode
 import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
+import com.example.data.model.SubtaskItem
+import com.example.data.model.SuggestedProject
 import com.example.data.model.UiState
 import com.example.data.repository.FluidDataSource
 import com.example.data.repository.NetworkConnectivityObserver
@@ -49,13 +52,29 @@ data class GoogleTasksUiState(
     val errorMessage: String? = null
 )
 
+sealed interface UndoEvent {
+    val message: String
+
+    data class IdeaDeleted(
+        val idea: IdeaItem,
+        override val message: String = "Idea eliminada"
+    ) : UndoEvent
+
+    data class IdeaToggled(
+        val idea: IdeaItem,
+        val previousCompleted: Boolean,
+        override val message: String = if (!previousCompleted) "Idea completada" else "Idea reabierta"
+    ) : UndoEvent
+}
+
 class FluidViewModel(
     private val repository: FluidDataSource,
     private val classifier: GeminiIdeaClassifier,
     private val connectivityObserver: NetworkConnectivityObserver,
     private val reminderScheduler: ReminderScheduler,
     private val currentUserId: String,
-    private val tasksSyncManager: GoogleTasksSyncManager? = null
+    private val tasksSyncManager: GoogleTasksSyncManager? = null,
+    private val onIdeasSnapshotUpdated: (List<IdeaItem>) -> Unit = {}
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = connectivityObserver.observeIsOnline()
@@ -91,6 +110,7 @@ class FluidViewModel(
                     .thenByDescending { it.priorityScore }
                     .thenByDescending { it.createdAt?.seconds ?: 0L }
             )
+            onIdeasSnapshotUpdated(sorted)
             UiState.Success(sorted)
         }
         .catch { error ->
@@ -114,11 +134,32 @@ class FluidViewModel(
     private val _filterMode = MutableStateFlow(IdeaFilterMode.PENDING)
     val filterMode: StateFlow<IdeaFilterMode> = _filterMode.asStateFlow()
 
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _sortMode = MutableStateFlow(IdeaSortMode.PRIORITY)
+    val sortMode: StateFlow<IdeaSortMode> = _sortMode.asStateFlow()
+
     private val _isCapturing = MutableStateFlow(false)
     val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
 
     private val _reclassifyingIdeaId = MutableStateFlow<String?>(null)
     val reclassifyingIdeaId: StateFlow<String?> = _reclassifyingIdeaId.asStateFlow()
+
+    private val _breakingDownIdeaId = MutableStateFlow<String?>(null)
+    val breakingDownIdeaId: StateFlow<String?> = _breakingDownIdeaId.asStateFlow()
+
+    private val _isReclassifyingUnassigned = MutableStateFlow(false)
+    val isReclassifyingUnassigned: StateFlow<Boolean> = _isReclassifyingUnassigned.asStateFlow()
+
+    private val _isSuggestingProject = MutableStateFlow(false)
+    val isSuggestingProject: StateFlow<Boolean> = _isSuggestingProject.asStateFlow()
+
+    private val _suggestedProject = MutableStateFlow<SuggestedProject?>(null)
+    val suggestedProject: StateFlow<SuggestedProject?> = _suggestedProject.asStateFlow()
+
+    private val _undoEvent = MutableStateFlow<UndoEvent?>(null)
+    val undoEvent: StateFlow<UndoEvent?> = _undoEvent.asStateFlow()
 
     private val _statusBannerMessage = MutableStateFlow<String?>(null)
     val statusBannerMessage: StateFlow<String?> = _statusBannerMessage.asStateFlow()
@@ -131,6 +172,10 @@ class FluidViewModel(
 
     private val _googleTasksState = MutableStateFlow(GoogleTasksUiState())
     val googleTasksState: StateFlow<GoogleTasksUiState> = _googleTasksState.asStateFlow()
+
+    // Strictly in-memory OAuth token for silent session auto-sync; never persisted or logged.
+    @Volatile
+    private var inMemoryTasksToken: String? = null
 
     private var timerJob: Job? = null
 
@@ -155,8 +200,24 @@ class FluidViewModel(
         _filterMode.value = mode
     }
 
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setSortMode(mode: IdeaSortMode) {
+        _sortMode.value = mode
+    }
+
     fun dismissBanner() {
         _statusBannerMessage.value = null
+    }
+
+    fun clearUndoEvent() {
+        _undoEvent.value = null
+    }
+
+    fun consumeSuggestedProject() {
+        _suggestedProject.value = null
     }
 
     fun captureIdea(
@@ -226,7 +287,9 @@ class FluidViewModel(
                             title = classification.title,
                             body = classification.reminderText,
                             projectName = finalProjectName,
-                            triggerAtMillis = triggerAt
+                            triggerAtMillis = triggerAt,
+                            projectId = finalProjectId,
+                            userId = currentUserId
                         )
                     }
                     _statusBannerMessage.value = if (classification.isOfflineFallback) {
@@ -234,6 +297,7 @@ class FluidViewModel(
                     } else {
                         "Gemini clasificó en «$finalProjectName» · Prioridad ${classification.priorityScore}/100"
                     }
+                    triggerSilentTasksAutoSync()
                 }.onFailure { err ->
                     _statusBannerMessage.value = err.localizedMessage ?: "Error al guardar la idea."
                 }
@@ -326,8 +390,158 @@ class FluidViewModel(
         }
     }
 
-    fun toggleIdeaCompletion(idea: IdeaItem) {
-        val nextState = !idea.completed
+    fun reclassifyUnassignedIdeas() {
+        if (_isReclassifyingUnassigned.value) return
+        val projects = (projectsState.value as? UiState.Success)?.data ?: emptyList()
+        if (projects.isEmpty()) {
+            _statusBannerMessage.value = "Crea al menos un proyecto antes de reclasificar ideas de General."
+            return
+        }
+        val ideas = (ideasState.value as? UiState.Success)?.data ?: emptyList()
+        val unassigned = ideas.filter { it.projectId.isBlank() && !it.completed }
+        if (unassigned.isEmpty()) {
+            _statusBannerMessage.value = "No hay ideas pendientes en General."
+            return
+        }
+        if (!isOnline.value) {
+            _statusBannerMessage.value = "Necesitas conexión para reclasificar con Gemini."
+            return
+        }
+        viewModelScope.launch {
+            _isReclassifyingUnassigned.value = true
+            var moved = 0
+            try {
+                val nowLabel = SimpleDateFormat("EEEE dd MMM yyyy, HH:mm", Locale("es", "ES")).format(Date())
+                for (idea in unassigned) {
+                    try {
+                        val res = classifier.classifyIdea(idea.rawText.ifBlank { idea.title }, projects, nowLabel)
+                        if (res.matchedProjectId.isNotBlank()) {
+                            val write = repository.updateIdeaClassification(
+                                userId = currentUserId,
+                                ideaId = idea.id,
+                                title = res.title,
+                                aiSummary = res.aiSummary,
+                                projectId = res.matchedProjectId,
+                                projectName = res.matchedProjectName,
+                                priorityLevel = res.priorityLevel,
+                                priorityScore = res.priorityScore,
+                                estimatedMinutes = res.estimatedMinutes,
+                                aiPending = false,
+                                tags = res.tags,
+                                reminderText = res.reminderText
+                            )
+                            if (write.isSuccess) moved++
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to reclassify unassigned idea ${idea.id}", e)
+                    }
+                }
+                _statusBannerMessage.value = if (moved > 0) {
+                    "Gemini reubicó $moved ${if (moved == 1) "idea" else "ideas"} desde General."
+                } else {
+                    "Las ideas en General no encajaron claramente en tus proyectos actuales."
+                }
+            } finally {
+                _isReclassifyingUnassigned.value = false
+            }
+        }
+    }
+
+    fun suggestProjectFromGeneral() {
+        if (_isSuggestingProject.value) return
+        val ideas = (ideasState.value as? UiState.Success)?.data ?: emptyList()
+        val unassigned = ideas.filter { it.projectId.isBlank() && !it.completed }
+        if (unassigned.size < 2) {
+            _statusBannerMessage.value = "Acumula al menos 2 ideas en General para sugerir un proyecto."
+            return
+        }
+        if (!isOnline.value) {
+            _statusBannerMessage.value = "Necesitas conexión para que Gemini sugiera un proyecto."
+            return
+        }
+        val projects = (projectsState.value as? UiState.Success)?.data ?: emptyList()
+        viewModelScope.launch {
+            _isSuggestingProject.value = true
+            try {
+                val suggestion = classifier.suggestProjectFromUnassigned(unassigned, projects)
+                _suggestedProject.value = suggestion
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Project suggestion failed", e)
+                _statusBannerMessage.value = "No se pudo sugerir proyecto: ${e.localizedMessage ?: "error"}"
+            } finally {
+                _isSuggestingProject.value = false
+            }
+        }
+    }
+
+    fun generateSubtasksForIdea(idea: IdeaItem) {
+        if (_breakingDownIdeaId.value != null) return
+        if (!isOnline.value) {
+            _statusBannerMessage.value = "Conéctate a internet para dividir en pasos con Gemini."
+            return
+        }
+        viewModelScope.launch {
+            _breakingDownIdeaId.value = idea.id
+            try {
+                val steps = classifier.breakdownIdeaIntoSubtasks(idea)
+                if (steps.isEmpty()) {
+                    _statusBannerMessage.value = "Gemini no devolvió pasos concretos para esta idea."
+                    return@launch
+                }
+                val encoded = steps.take(12).map { SubtaskItem(it, false).encode() }
+                repository.updateIdeaSubtasks(currentUserId, idea.id, encoded)
+                    .onSuccess {
+                        _statusBannerMessage.value = "Gemini creó ${encoded.size} pasos accionables."
+                        triggerSilentTasksAutoSync()
+                    }
+                    .onFailure { err ->
+                        _statusBannerMessage.value = err.localizedMessage ?: "No se pudieron guardar los pasos."
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Subtasks breakdown failed", e)
+                _statusBannerMessage.value = "Error Gemini: ${e.localizedMessage ?: "desconocido"}"
+            } finally {
+                _breakingDownIdeaId.value = null
+            }
+        }
+    }
+
+    fun updateIdeaSubtasks(idea: IdeaItem, items: List<SubtaskItem>) {
+        val encoded = items
+            .filter { it.text.isNotBlank() }
+            .take(12)
+            .map { it.encode() }
+        viewModelScope.launch {
+            repository.updateIdeaSubtasks(currentUserId, idea.id, encoded)
+                .onSuccess { triggerSilentTasksAutoSync() }
+                .onFailure { err ->
+                    _statusBannerMessage.value = err.localizedMessage ?: "Error al actualizar subtareas."
+                }
+        }
+    }
+
+    fun updateIdeaDueDate(idea: IdeaItem, dueAtMillis: Long) {
+        viewModelScope.launch {
+            repository.updateIdeaDueDate(currentUserId, idea.id, dueAtMillis.coerceAtLeast(0L))
+                .onSuccess {
+                    _statusBannerMessage.value = if (dueAtMillis > 0L) "Fecha límite actualizada." else "Fecha límite quitada."
+                    triggerSilentTasksAutoSync()
+                }
+                .onFailure { err ->
+                    _statusBannerMessage.value = err.localizedMessage ?: "No se pudo guardar la fecha límite."
+                }
+        }
+    }
+
+    fun toggleIdeaCompletion(idea: IdeaItem, emitUndo: Boolean = true) {
+        val previousCompleted = idea.completed
+        val nextState = !previousCompleted
         viewModelScope.launch {
             if (nextState && _activeFocus.value?.ideaId == idea.id) {
                 stopAndSaveFocusSession()
@@ -340,7 +554,15 @@ class FluidViewModel(
                 ideaId = idea.id,
                 completed = nextState,
                 projectId = idea.projectId
-            ).onFailure { err ->
+            ).onSuccess {
+                if (emitUndo) {
+                    _undoEvent.value = UndoEvent.IdeaToggled(
+                        idea = idea,
+                        previousCompleted = previousCompleted
+                    )
+                }
+                triggerSilentTasksAutoSync()
+            }.onFailure { err ->
                 _statusBannerMessage.value = err.localizedMessage ?: "No se pudo actualizar el estado."
             }
         }
@@ -395,7 +617,9 @@ class FluidViewModel(
                     title = idea.title,
                     body = msg,
                     projectName = idea.projectName,
-                    triggerAtMillis = triggerAt
+                    triggerAtMillis = triggerAt,
+                    projectId = idea.projectId,
+                    userId = currentUserId
                 )
                 _statusBannerMessage.value = "Recordatorio programado en ${formatDelay(delayMinutes)}."
             }.onFailure { err ->
@@ -425,6 +649,67 @@ class FluidViewModel(
             }
             reminderScheduler.cancelReminder(idea.id)
             repository.deleteIdea(currentUserId, idea.id)
+                .onSuccess {
+                    _undoEvent.value = UndoEvent.IdeaDeleted(idea = idea)
+                    triggerSilentTasksAutoSync()
+                }
+        }
+    }
+
+    fun undoLastAction(event: UndoEvent) {
+        _undoEvent.value = null
+        viewModelScope.launch {
+            when (event) {
+                is UndoEvent.IdeaToggled -> {
+                    repository.toggleIdeaCompletion(
+                        userId = currentUserId,
+                        ideaId = event.idea.id,
+                        completed = event.previousCompleted,
+                        projectId = event.idea.projectId
+                    ).onSuccess { triggerSilentTasksAutoSync() }
+                }
+                is UndoEvent.IdeaDeleted -> {
+                    val orig = event.idea
+                    repository.createIdea(
+                        userId = currentUserId,
+                        title = orig.title,
+                        rawText = orig.rawText,
+                        aiSummary = orig.aiSummary,
+                        projectId = orig.projectId,
+                        projectName = orig.projectName,
+                        priorityLevel = orig.priority,
+                        priorityScore = orig.priorityScore.toInt(),
+                        estimatedMinutes = orig.estimatedMinutes.toInt(),
+                        aiPending = orig.aiPending,
+                        tags = orig.tags,
+                        reminderText = orig.reminderText,
+                        reminderAtMillis = orig.reminderAtMillis,
+                        reminderEnabled = orig.reminderEnabled
+                    ).onSuccess { restoredId ->
+                        if (orig.subtasks.isNotEmpty()) {
+                            repository.updateIdeaSubtasks(currentUserId, restoredId, orig.subtasks)
+                        }
+                        if (orig.dueAtMillis > 0L) {
+                            repository.updateIdeaDueDate(currentUserId, restoredId, orig.dueAtMillis)
+                        }
+                        if (orig.completed) {
+                            repository.toggleIdeaCompletion(currentUserId, restoredId, true, orig.projectId)
+                        }
+                        if (orig.reminderEnabled && orig.reminderAtMillis > System.currentTimeMillis()) {
+                            reminderScheduler.scheduleReminder(
+                                ideaId = restoredId,
+                                title = orig.title,
+                                body = orig.reminderText,
+                                projectName = orig.projectName,
+                                triggerAtMillis = orig.reminderAtMillis,
+                                projectId = orig.projectId,
+                                userId = currentUserId
+                            )
+                        }
+                        triggerSilentTasksAutoSync()
+                    }
+                }
+            }
         }
     }
 
@@ -437,7 +722,14 @@ class FluidViewModel(
                 colorIndex = colorIndex,
                 iconKey = iconKey
             ).onSuccess {
-                _statusBannerMessage.value = "Proyecto «$name» creado."
+                val unassignedCount = ((ideasState.value as? UiState.Success)?.data ?: emptyList())
+                    .count { it.projectId.isBlank() && !it.completed }
+                _statusBannerMessage.value = if (unassignedCount > 0) {
+                    "Proyecto «$name» creado. Tienes $unassignedCount ideas en General listas para reclasificar."
+                } else {
+                    "Proyecto «$name» creado."
+                }
+                triggerSilentTasksAutoSync()
             }.onFailure { err ->
                 _statusBannerMessage.value = err.localizedMessage ?: "No se pudo crear el proyecto."
             }
@@ -469,9 +761,31 @@ class FluidViewModel(
 
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
+            val allIdeas = (ideasState.value as? UiState.Success)?.data ?: emptyList()
+            val orphaned = allIdeas.filter { it.projectId == projectId }
+            for (idea in orphaned) {
+                repository.updateIdeaManual(
+                    userId = currentUserId,
+                    ideaId = idea.id,
+                    title = idea.title,
+                    rawText = idea.rawText,
+                    aiSummary = idea.aiSummary,
+                    projectId = "",
+                    projectName = "General",
+                    priorityLevel = idea.priority,
+                    priorityScore = idea.priorityScore.toInt(),
+                    estimatedMinutes = idea.estimatedMinutes.toInt(),
+                    tags = idea.tags
+                )
+            }
             repository.deleteProject(currentUserId, projectId).onSuccess {
                 if (_selectedProjectFilterId.value == projectId) {
                     _selectedProjectFilterId.value = null
+                }
+                _statusBannerMessage.value = if (orphaned.isNotEmpty()) {
+                    "Proyecto eliminado. ${orphaned.size} ideas se movieron a General."
+                } else {
+                    "Proyecto eliminado."
                 }
             }
         }
@@ -649,14 +963,19 @@ class FluidViewModel(
         else -> "${minutes / 60} h ${minutes % 60} m"
     }
 
-    fun syncWithGoogleTasks(accessToken: String, onFinished: (Boolean) -> Unit = {}) {
+    fun syncWithGoogleTasks(accessToken: String, silent: Boolean = false, onFinished: (Boolean) -> Unit = {}) {
+        inMemoryTasksToken = accessToken
         val manager = tasksSyncManager ?: run {
-            _googleTasksState.value = GoogleTasksUiState(errorMessage = "Sincronizador de Google Tasks no disponible.")
+            if (!silent) {
+                _googleTasksState.value = GoogleTasksUiState(errorMessage = "Sincronizador de Google Tasks no disponible.")
+            }
             onFinished(false)
             return
         }
         if (!isOnline.value) {
-            _googleTasksState.value = GoogleTasksUiState(errorMessage = "Conéctate a internet para sincronizar Google Tasks.")
+            if (!silent) {
+                _googleTasksState.value = GoogleTasksUiState(errorMessage = "Conéctate a internet para sincronizar Google Tasks.")
+            }
             onFinished(false)
             return
         }
@@ -666,7 +985,9 @@ class FluidViewModel(
         val ideas = (ideasState.value as? UiState.Success)?.data ?: emptyList()
 
         viewModelScope.launch {
-            _googleTasksState.value = GoogleTasksUiState(isSyncing = true)
+            if (!silent) {
+                _googleTasksState.value = GoogleTasksUiState(isSyncing = true)
+            }
             val result = manager.sync(
                 accessToken = accessToken,
                 repository = repository,
@@ -677,18 +998,31 @@ class FluidViewModel(
             result.onSuccess { summary ->
                 val msg = "Sincronizado: ${summary.pushedToGoogle} enviadas · ${summary.pulledFromGoogle} importadas"
                 _googleTasksState.value = GoogleTasksUiState(isSyncing = false, lastSyncMessage = msg)
-                _statusBannerMessage.value = "Google Tasks · $msg"
+                if (!silent) {
+                    _statusBannerMessage.value = "Google Tasks · $msg"
+                }
                 onFinished(true)
             }.onFailure { err ->
-                val msg = if (err is GoogleTasksUnauthorizedException) {
-                    "La autorización expiró. Pulsa sincronizar para renovarla."
-                } else {
-                    err.localizedMessage ?: "No se pudo sincronizar con Google Tasks."
+                if (err is GoogleTasksUnauthorizedException) {
+                    inMemoryTasksToken = null
                 }
-                _googleTasksState.value = GoogleTasksUiState(isSyncing = false, errorMessage = msg)
+                if (!silent) {
+                    val msg = if (err is GoogleTasksUnauthorizedException) {
+                        "La autorización expiró. Pulsa sincronizar para renovarla."
+                    } else {
+                        err.localizedMessage ?: "No se pudo sincronizar con Google Tasks."
+                    }
+                    _googleTasksState.value = GoogleTasksUiState(isSyncing = false, errorMessage = msg)
+                }
                 onFinished(false)
             }
         }
+    }
+
+    private fun triggerSilentTasksAutoSync() {
+        val token = inMemoryTasksToken ?: return
+        if (!isOnline.value || _googleTasksState.value.isSyncing) return
+        syncWithGoogleTasks(accessToken = token, silent = true)
     }
 
     fun reportGoogleTasksError(message: String) {
@@ -696,6 +1030,7 @@ class FluidViewModel(
     }
 
     fun disconnectGoogleTasks() {
+        inMemoryTasksToken = null
         viewModelScope.launch {
             tasksSyncManager?.clearLocalMapping()
             _googleTasksState.value = GoogleTasksUiState()

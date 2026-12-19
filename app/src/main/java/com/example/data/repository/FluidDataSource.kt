@@ -89,6 +89,18 @@ interface FluidDataSource {
         reminderEnabled: Boolean
     ): Result<Unit>
 
+    suspend fun updateIdeaSubtasks(
+        userId: String,
+        ideaId: String,
+        subtasks: List<String>
+    ): Result<Unit>
+
+    suspend fun updateIdeaDueDate(
+        userId: String,
+        ideaId: String,
+        dueAtMillis: Long
+    ): Result<Unit>
+
     suspend fun logFocusMinutes(
         userId: String,
         ideaId: String,

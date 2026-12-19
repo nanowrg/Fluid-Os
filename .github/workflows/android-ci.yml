@@ -2,7 +2,11 @@ name: Fluid OS Android CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -51,8 +55,11 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          umask 077
           if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          elif [ ! -f app/google-services.json ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON no está configurado; Firebase y Google Sign-In no funcionarán en tiempo de ejecución."
           fi
 
       - name: Setup Gradle
@@ -77,6 +84,39 @@ jobs:
             gradle :app:testDebugUnitTest --no-daemon --stacktrace
           fi
 
+      - name: Compute APK metadata (hash, size, version)
+        id: apk_meta
+        run: |
+          APK_FILE=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
+            echo "::error::No se generó ningún APK en app/build/outputs/apk/debug/"
+            exit 1
+          fi
+          APK_SIZE=$(stat -c%s "$APK_FILE")
+          APK_SHA256=$(sha256sum "$APK_FILE" | awk '{print $1}')
+          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
+          APP_ID=$(grep -E '^\s*applicationId\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+
+          {
+            echo "apk_path=$APK_FILE"
+            echo "apk_size=$APK_SIZE"
+            echo "apk_sha256=$APK_SHA256"
+            echo "version_name=${VERSION_NAME:-1.0}"
+            echo "version_code=${VERSION_CODE:-1}"
+            echo "app_id=${APP_ID:-com.aistudio.fluidos.kmpqzx}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Fluid OS APK Build"
+            echo "- **Archivo:** \`$(basename "$APK_FILE")\` ($(awk "BEGIN {printf \"%.2f\", $APK_SIZE/1048576}") MB)"
+            echo "- **Versión:** \`${VERSION_NAME:-1.0}\` (code \`${VERSION_CODE:-1}\`)"
+            echo "- **Commit Hash:** \`$SHORT_SHA\`"
+            echo "- **Run ID:** \`$GITHUB_RUN_ID\` (Build \`#$GITHUB_RUN_NUMBER\`)"
+            echo "- **SHA-256:** \`$APK_SHA256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -84,3 +124,32 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Set up Python for Telegram MTProto (only if needed)
+        if: github.event_name != 'pull_request'
+        env:
+          APK_SIZE: ${{ steps.apk_meta.outputs.apk_size }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          FORCE_TG_MTPROTO: ${{ vars.FORCE_TG_MTPROTO }}
+        run: |
+          MAX_BOT_BYTES=$((49 * 1024 * 1024))
+          if [ -n "$TG_API_ID" ] && [ -n "$TG_API_HASH" ] && { [ "$APK_SIZE" -gt "$MAX_BOT_BYTES" ] || [ "$FORCE_TG_MTPROTO" = "true" ]; }; then
+            python3 -m pip install --quiet --disable-pip-version-check telethon
+          fi
+
+      - name: Send APK to Telegram channel
+        if: github.event_name != 'pull_request'
+        env:
+          APP_NAME: "Fluid OS"
+          APP_ID: ${{ steps.apk_meta.outputs.app_id }}
+          APP_VERSION_NAME: ${{ steps.apk_meta.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.apk_meta.outputs.version_code }}
+          APK_PATH: ${{ steps.apk_meta.outputs.apk_path }}
+          APK_SHA256: ${{ steps.apk_meta.outputs.apk_sha256 }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          FORCE_TG_MTPROTO: ${{ vars.FORCE_TG_MTPROTO }}
+        run: python3 .github/scripts/send_telegram.py
