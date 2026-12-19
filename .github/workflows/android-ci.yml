@@ -1,4 +1,4 @@
-name: Fluid OS Android CI
+name: Fluid OS Android Release CI
 
 on:
   push:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build & Test Android APK
+    name: Build & Verify Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -38,7 +38,7 @@ jobs:
             yes | "$SDK_MANAGER" --licenses || true
           fi
 
-      - name: Prepare debug keystore
+      - name: Prepare debug keystore (for unit tests)
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -51,6 +51,36 @@ jobs:
             fi
           fi
 
+      - name: Prepare release signing keystore
+        id: release_signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          umask 077
+          KS_PATH="${RUNNER_TEMP}/upload-key.jks"
+          TEMP_PASS_FILE="${RUNNER_TEMP}/upload-key.pass"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KS_PATH"
+            rm -f "$TEMP_PASS_FILE"
+            echo "is_temp=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Usando keystore de firma permanente desde GitHub Secrets."
+            SHA1=$(keytool -list -v -keystore "$KS_PATH" -storepass "$STORE_PASSWORD" -alias upload 2>/dev/null | grep -m1 'SHA1:' | sed -E 's/.*SHA1:\s*//' || true)
+          else
+            TEMP_PASS="$(openssl rand -hex 24)"
+            echo "::add-mask::$TEMP_PASS"
+            printf '%s' "$TEMP_PASS" > "$TEMP_PASS_FILE"
+            keytool -genkey -v -keystore "$KS_PATH" \
+              -storepass "$TEMP_PASS" -alias upload -keypass "$TEMP_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Fluid OS,O=Fluid OS,C=US" >/dev/null 2>&1
+            echo "is_temp=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Se generó una llave de firma TEMPORAL porque faltan KEYSTORE_BASE64, STORE_PASSWORD y/o KEY_PASSWORD en GitHub Secrets. Agrega tu llave permanente (alias 'upload') para poder actualizar la app sin desinstalar y registrar su SHA-1 en Google Cloud/Firebase."
+            SHA1=$(keytool -list -v -keystore "$KS_PATH" -storepass "$TEMP_PASS" -alias upload 2>/dev/null | grep -m1 'SHA1:' | sed -E 's/.*SHA1:\s*//' || true)
+          fi
+          echo "sha1=${SHA1:-N/A}" >> "$GITHUB_OUTPUT"
+
       - name: Restore google-services.json if configured in Secrets
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -59,7 +89,7 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           elif [ ! -f app/google-services.json ]; then
-            echo "::warning::GOOGLE_SERVICES_JSON no está configurado; Firebase y Google Sign-In no funcionarán en tiempo de ejecución."
+            echo "::warning::GOOGLE_SERVICES_JSON no está configurado; Firebase, Gemini y Google Sign-In no funcionarán en tiempo de ejecución."
           fi
 
       - name: Setup Gradle
@@ -67,14 +97,31 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Build Debug APK
+      - name: Build final Release APK
+        env:
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          export KEYSTORE_PATH="${RUNNER_TEMP}/upload-key.jks"
+          TEMP_PASS_FILE="${RUNNER_TEMP}/upload-key.pass"
+          if [ -f "$TEMP_PASS_FILE" ]; then
+            TEMP_PASS="$(cat "$TEMP_PASS_FILE")"
+            export STORE_PASSWORD="$TEMP_PASS"
+            export KEY_PASSWORD="$TEMP_PASS"
+          else
+            export STORE_PASSWORD="$SECRET_STORE_PASSWORD"
+            export KEY_PASSWORD="$SECRET_KEY_PASSWORD"
+          fi
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleRelease --no-daemon --stacktrace
           fi
+
+      - name: Clean up temporary signing files
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/upload-key.jks" "${RUNNER_TEMP}/upload-key.pass"
 
       - name: Run unit tests
         run: |
@@ -84,12 +131,14 @@ jobs:
             gradle :app:testDebugUnitTest --no-daemon --stacktrace
           fi
 
-      - name: Compute APK metadata (hash, size, version)
-        id: apk_meta
+      - name: Verify APK metadata and build summary
+        env:
+          SIGN_SHA1: ${{ steps.release_signing.outputs.sha1 }}
+          IS_TEMP: ${{ steps.release_signing.outputs.is_temp }}
         run: |
-          APK_FILE=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          APK_FILE=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
           if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
-            echo "::error::No se generó ningún APK en app/build/outputs/apk/debug/"
+            echo "::error::No se generó ningún APK release en app/build/outputs/apk/release/"
             exit 1
           fi
           APK_SIZE=$(stat -c%s "$APK_FILE")
@@ -100,56 +149,20 @@ jobs:
           SHORT_SHA="${GITHUB_SHA:0:7}"
 
           {
-            echo "apk_path=$APK_FILE"
-            echo "apk_size=$APK_SIZE"
-            echo "apk_sha256=$APK_SHA256"
-            echo "version_name=${VERSION_NAME:-1.0}"
-            echo "version_code=${VERSION_CODE:-1}"
-            echo "app_id=${APP_ID:-com.aistudio.fluidos.kmpqzx}"
-          } >> "$GITHUB_OUTPUT"
-
-          {
-            echo "### Fluid OS APK Build"
+            echo "### Fluid OS — APK Release"
             echo "- **Archivo:** \`$(basename "$APK_FILE")\` ($(awk "BEGIN {printf \"%.2f\", $APK_SIZE/1048576}") MB)"
+            echo "- **Paquete:** \`${APP_ID:-com.aistudio.fluidos.kmpqzx}\`"
             echo "- **Versión:** \`${VERSION_NAME:-1.0}\` (code \`${VERSION_CODE:-1}\`)"
             echo "- **Commit Hash:** \`$SHORT_SHA\`"
             echo "- **Run ID:** \`$GITHUB_RUN_ID\` (Build \`#$GITHUB_RUN_NUMBER\`)"
-            echo "- **SHA-256:** \`$APK_SHA256\`"
+            echo "- **SHA-256 APK:** \`$APK_SHA256\`"
+            echo "- **SHA-1 firma:** \`$SIGN_SHA1\` (temporal: \`$IS_TEMP\`)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Debug APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fluid-os-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: fluid-os-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 14
-
-      - name: Set up Python for Telegram MTProto (only if needed)
-        if: github.event_name != 'pull_request'
-        env:
-          APK_SIZE: ${{ steps.apk_meta.outputs.apk_size }}
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          FORCE_TG_MTPROTO: ${{ vars.FORCE_TG_MTPROTO }}
-        run: |
-          MAX_BOT_BYTES=$((49 * 1024 * 1024))
-          if [ -n "$TG_API_ID" ] && [ -n "$TG_API_HASH" ] && { [ "$APK_SIZE" -gt "$MAX_BOT_BYTES" ] || [ "$FORCE_TG_MTPROTO" = "true" ]; }; then
-            python3 -m pip install --quiet --disable-pip-version-check telethon
-          fi
-
-      - name: Send APK to Telegram channel
-        if: github.event_name != 'pull_request'
-        env:
-          APP_NAME: "Fluid OS"
-          APP_ID: ${{ steps.apk_meta.outputs.app_id }}
-          APP_VERSION_NAME: ${{ steps.apk_meta.outputs.version_name }}
-          APP_VERSION_CODE: ${{ steps.apk_meta.outputs.version_code }}
-          APK_PATH: ${{ steps.apk_meta.outputs.apk_path }}
-          APK_SHA256: ${{ steps.apk_meta.outputs.apk_sha256 }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          FORCE_TG_MTPROTO: ${{ vars.FORCE_TG_MTPROTO }}
-        run: python3 .github/scripts/send_telegram.py
+          retention-days: 30
