@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -39,6 +41,7 @@ import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaItem
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
+import java.io.File
 
 /**
  * Calm, streamlined card for ideas inside a project workspace.
@@ -52,6 +55,7 @@ fun ProjectIdeaCard(
     focusElapsedSeconds: Long,
     isReclassifying: Boolean = false,
     attachments: List<IdeaAttachment> = emptyList(),
+    resolveAttachmentFile: (IdeaAttachment) -> File? = { null },
     onOpenAttachment: (IdeaAttachment) -> Unit = {},
     onToggleComplete: () -> Unit,
     onToggleFocus: () -> Unit,
@@ -60,6 +64,7 @@ fun ProjectIdeaCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
+    val haptic = LocalHapticFeedback.current
     val swatch = ProjectAccentColors[projectColorIndex.coerceIn(0, ProjectAccentColors.lastIndex)]
     val cardBg by animateColorAsState(
         targetValue = when {
@@ -163,7 +168,10 @@ fun ProjectIdeaCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = onToggleComplete,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleComplete()
+                    },
                     modifier = Modifier.testTag("complete_idea_${idea.id}")
                 ) {
                     Icon(
@@ -199,7 +207,10 @@ fun ProjectIdeaCard(
                 if (!idea.completed) {
                     if (isFocusActive) {
                         Surface(
-                            onClick = onToggleFocus,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleFocus()
+                            },
                             shape = tokens.chipShape,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier
@@ -226,7 +237,10 @@ fun ProjectIdeaCard(
                         }
                     } else {
                         IconButton(
-                            onClick = onToggleFocus,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleFocus()
+                            },
                             modifier = Modifier.testTag("focus_idea_${idea.id}")
                         ) {
                             Box(
@@ -253,6 +267,7 @@ fun ProjectIdeaCard(
             if (attachments.isNotEmpty()) {
                 CompactAttachmentChipRow(
                     attachments = attachments,
+                    resolveAttachmentFile = resolveAttachmentFile,
                     onOpenAttachment = onOpenAttachment,
                     modifier = Modifier.padding(start = 48.dp, end = 4.dp)
                 )

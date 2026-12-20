@@ -88,6 +88,13 @@ sealed interface GeminiTestState {
     data class Error(val message: String) : GeminiTestState
 }
 
+sealed interface AttachmentAnalysisUiState {
+    data object Idle : AttachmentAnalysisUiState
+    data class Loading(val attachmentId: String) : AttachmentAnalysisUiState
+    data class Ready(val attachmentId: String, val message: String) : AttachmentAnalysisUiState
+    data class Error(val attachmentId: String, val message: String) : AttachmentAnalysisUiState
+}
+
 class FluidViewModel(
     private val repository: FluidDataSource,
     private val classifier: GeminiIdeaClassifier,
@@ -211,6 +218,12 @@ class FluidViewModel(
 
     private val _openSettingsPrompt = MutableStateFlow<String?>(null)
     val openSettingsPrompt: StateFlow<String?> = _openSettingsPrompt.asStateFlow()
+
+    private val _isCleaningDraft = MutableStateFlow(false)
+    val isCleaningDraft: StateFlow<Boolean> = _isCleaningDraft.asStateFlow()
+
+    private val _attachmentAnalysisState = MutableStateFlow<AttachmentAnalysisUiState>(AttachmentAnalysisUiState.Idle)
+    val attachmentAnalysisState: StateFlow<AttachmentAnalysisUiState> = _attachmentAnalysisState.asStateFlow()
 
     private val _bioEnergyLevel = MutableStateFlow(
         bioneuralCacheStore?.loadEnergyLevel() ?: BioEnergyLevel.BALANCED
@@ -451,6 +464,169 @@ class FluidViewModel(
         viewModelScope.launch {
             store.removeAttachment(ideaId, attachmentId)
             _statusBannerMessage.value = "Adjunto eliminado."
+        }
+    }
+
+    fun clearAttachmentAnalysisState() {
+        _attachmentAnalysisState.value = AttachmentAnalysisUiState.Idle
+    }
+
+    fun cleanDraftWithGemini(rawText: String, onCleaned: (String, String) -> Unit) {
+        val trimmed = rawText.trim()
+        if (trimmed.length < 10 || _isCleaningDraft.value) return
+        if (!classifier.hasApiKey()) {
+            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para limpiar y ordenar texto."
+            return
+        }
+        if (!isOnline.value) {
+            _statusBannerMessage.value = "Necesitas conexión a internet para limpiar texto con Gemini."
+            return
+        }
+        viewModelScope.launch {
+            _isCleaningDraft.value = true
+            try {
+                val cleaned = classifier.cleanAndStructureIdea(trimmed)
+                onCleaned(cleaned.title, cleaned.summary)
+                _statusBannerMessage.value = "Texto ordenado con Gemini."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiApiKeyMissingException) {
+                _openSettingsPrompt.value = e.message
+            } catch (e: GeminiApiException) {
+                _statusBannerMessage.value = e.message
+            } catch (e: Exception) {
+                Log.w(TAG, "Clean draft failed: ${e.message}")
+                _statusBannerMessage.value = "No se pudo limpiar el texto con Gemini."
+            } finally {
+                _isCleaningDraft.value = false
+            }
+        }
+    }
+
+    fun analyzeAttachmentWithGemini(
+        idea: IdeaItem,
+        attachment: IdeaAttachment,
+        saveSummaryToIdea: Boolean,
+        appendTasksToIdea: Boolean
+    ) {
+        if (_attachmentAnalysisState.value is AttachmentAnalysisUiState.Loading) return
+        if (!classifier.hasApiKey()) {
+            _attachmentAnalysisState.value = AttachmentAnalysisUiState.Error(
+                attachment.id,
+                "Configura tu API Key de Gemini en Ajustes para analizar adjuntos."
+            )
+            return
+        }
+        if (!isOnline.value) {
+            _attachmentAnalysisState.value = AttachmentAnalysisUiState.Error(
+                attachment.id,
+                "Conéctate a internet para analizar este adjunto con Gemini."
+            )
+            return
+        }
+        val file = resolveAttachmentFile(attachment)
+        if (file == null || !file.exists()) {
+            _attachmentAnalysisState.value = AttachmentAnalysisUiState.Error(
+                attachment.id,
+                "El archivo adjunto no está disponible en este dispositivo."
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _attachmentAnalysisState.value = AttachmentAnalysisUiState.Loading(attachment.id)
+            try {
+                val result = classifier.analyzeAttachment(attachment, file)
+                val projects = (projectsState.value as? UiState.Success)?.data ?: emptyList()
+                val currentProject = projects.firstOrNull { it.id == idea.projectId }
+
+                if (saveSummaryToIdea && result.summary.isNotBlank()) {
+                    val updatedSummary = if (idea.aiSummary.isBlank()) {
+                        result.summary
+                    } else {
+                        "${idea.aiSummary}\n\n[${attachment.displayName}] ${result.summary}".take(600)
+                    }
+                    repository.updateIdeaManual(
+                        userId = currentUserId,
+                        ideaId = idea.id,
+                        title = idea.title,
+                        rawText = idea.rawText,
+                        aiSummary = updatedSummary,
+                        projectId = idea.projectId,
+                        projectName = currentProject?.name ?: idea.projectName.ifBlank { "General" },
+                        priorityLevel = idea.priority,
+                        priorityScore = idea.priorityScore.toInt(),
+                        estimatedMinutes = idea.estimatedMinutes.toInt(),
+                        tags = idea.tags
+                    )
+                }
+
+                var addedTasksCount = 0
+                if (appendTasksToIdea && result.tasks.isNotEmpty()) {
+                    val existing = idea.parsedSubtasks
+                    val newItems = result.tasks.map { SubtaskItem(it, false) }
+                    val merged = (existing + newItems).distinctBy { it.text.lowercase() }.take(12)
+                    addedTasksCount = (merged.size - existing.size).coerceAtLeast(0)
+                    repository.updateIdeaSubtasks(
+                        userId = currentUserId,
+                        ideaId = idea.id,
+                        subtasks = merged.map { it.encode() }
+                    )
+                }
+
+                val feedback = buildString {
+                    if (saveSummaryToIdea && result.summary.isNotBlank()) {
+                        append(result.summary)
+                        append(" (guardado en notas)")
+                    }
+                    if (appendTasksToIdea) {
+                        if (isNotEmpty()) append("\n")
+                        append(
+                            if (addedTasksCount > 0) "Se agregaron $addedTasksCount tareas a esta idea."
+                            else "No había tareas nuevas para agregar."
+                        )
+                    }
+                }.ifBlank { result.summary.ifBlank { "Análisis completado." } }
+
+                _attachmentAnalysisState.value = AttachmentAnalysisUiState.Ready(attachment.id, feedback)
+                triggerSilentTasksAutoSync()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiApiKeyMissingException) {
+                _attachmentAnalysisState.value = AttachmentAnalysisUiState.Error(
+                    attachment.id,
+                    e.message ?: "Configura tu API Key de Gemini en Ajustes."
+                )
+            } catch (e: GeminiApiException) {
+                _attachmentAnalysisState.value = AttachmentAnalysisUiState.Error(attachment.id, e.message)
+            } catch (e: Exception) {
+                Log.w(TAG, "Attachment analysis failed: ${e.message}")
+                _attachmentAnalysisState.value = AttachmentAnalysisUiState.Error(
+                    attachment.id,
+                    "No se pudo analizar el archivo con Gemini."
+                )
+            }
+        }
+    }
+
+    fun moveIdeaToProjectQuick(idea: IdeaItem, project: ProjectCategory) {
+        viewModelScope.launch {
+            repository.updateIdeaManual(
+                userId = currentUserId,
+                ideaId = idea.id,
+                title = idea.title,
+                rawText = idea.rawText,
+                aiSummary = idea.aiSummary,
+                projectId = project.id,
+                projectName = project.name,
+                priorityLevel = idea.priority,
+                priorityScore = idea.priorityScore.toInt(),
+                estimatedMinutes = idea.estimatedMinutes.toInt(),
+                tags = idea.tags
+            ).onSuccess {
+                _statusBannerMessage.value = "Movida a «${project.name}»."
+                triggerSilentTasksAutoSync()
+            }
         }
     }
 

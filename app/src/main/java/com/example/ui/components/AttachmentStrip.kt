@@ -116,7 +116,8 @@ fun PendingAttachmentsRow(
 fun CompactAttachmentChipRow(
     attachments: List<IdeaAttachment>,
     onOpenAttachment: (IdeaAttachment) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    resolveAttachmentFile: (IdeaAttachment) -> java.io.File? = { null }
 ) {
     if (attachments.isEmpty()) return
     val tokens = LocalFluidTokens.current
@@ -137,23 +138,31 @@ fun CompactAttachmentChipRow(
                     .testTag("attachment_chip_${att.id}")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = attachmentIcon(att.kind, att.extension),
-                        contentDescription = att.kind.labelEs,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(13.dp)
-                    )
+                    if (att.kind == AttachmentKind.IMAGE || att.kind == AttachmentKind.PDF) {
+                        AttachmentThumbnailBox(
+                            attachment = att,
+                            file = resolveAttachmentFile(att),
+                            size = 20.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = attachmentIcon(att.kind, att.extension),
+                            contentDescription = att.kind.labelEs,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                     Text(
                         text = att.displayName,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 128.dp)
+                        modifier = Modifier.widthIn(max = 124.dp)
                     )
                 }
             }
@@ -175,7 +184,8 @@ fun IdeaAttachmentsSection(
     onAddAttachmentsClick: () -> Unit,
     onOpenAttachment: (IdeaAttachment) -> Unit,
     onRemoveAttachment: (IdeaAttachment) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    resolveAttachmentFile: (IdeaAttachment) -> java.io.File? = { null }
 ) {
     val tokens = LocalFluidTokens.current
 
@@ -218,7 +228,8 @@ fun IdeaAttachmentsSection(
             )
         } else {
             attachments.forEach { att ->
-                Row(
+                val resolvedFile = resolveAttachmentFile(att)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(tokens.buttonShape)
@@ -229,47 +240,60 @@ fun IdeaAttachmentsSection(
                             shape = tokens.buttonShape
                         )
                         .clickable { onOpenAttachment(att) }
-                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                         .testTag("detail_attachment_item_${att.id}"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = attachmentIcon(att.kind, att.extension),
-                            contentDescription = att.kind.labelEs,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = att.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AttachmentThumbnailBox(
+                                attachment = att,
+                                file = resolvedFile,
+                                size = 40.dp
                             )
-                            Text(
-                                text = "${att.kind.labelEs}${if (att.extension.isNotBlank()) " · .${att.extension}" else ""} · ${att.formattedSize}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = att.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${att.kind.labelEs}${if (att.extension.isNotBlank()) " · .${att.extension}" else ""} · ${att.formattedSize}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { onRemoveAttachment(att) },
+                            modifier = Modifier.testTag("remove_attachment_${att.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Quitar adjunto ${att.displayName}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    IconButton(
-                        onClick = { onRemoveAttachment(att) },
-                        modifier = Modifier.testTag("remove_attachment_${att.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Quitar adjunto ${att.displayName}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                    if (att.kind == AttachmentKind.AUDIO && resolvedFile != null && resolvedFile.exists()) {
+                        InlineAudioMiniPlayer(
+                            file = resolvedFile,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 6.dp, bottom = 2.dp)
                         )
                     }
                 }

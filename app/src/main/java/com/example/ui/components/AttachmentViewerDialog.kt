@@ -38,6 +38,7 @@ import android.content.ClipData
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -47,15 +48,18 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -108,12 +112,25 @@ private const val MAX_TEXT_PREVIEW_BYTES = 512 * 1024
 fun AttachmentViewerDialog(
     attachment: IdeaAttachment,
     file: File?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    canAnalyzeWithAi: Boolean = false,
+    isAnalyzingAi: Boolean = false,
+    aiResultText: String? = null,
+    aiErrorText: String? = null,
+    onSummarizeWithAi: (() -> Unit)? = null,
+    onExtractTasksWithAi: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copiedNotice by remember { mutableStateOf(false) }
     var loadedTextForCopy by remember(attachment.id) { mutableStateOf<String?>(null) }
+    val supportsAi = canAnalyzeWithAi && (
+        attachment.kind == AttachmentKind.TEXT ||
+            attachment.kind == AttachmentKind.IMAGE ||
+            attachment.kind == AttachmentKind.PDF ||
+            attachment.kind == AttachmentKind.OTHER
+        )
 
     LaunchedEffect(copiedNotice) {
         if (copiedNotice) {
@@ -242,6 +259,98 @@ fun AttachmentViewerDialog(
                                 attachment = attachment,
                                 onTextLoaded = { loadedTextForCopy = it }
                             )
+                        }
+                    }
+                }
+
+                // Optional Gemini intelligence bar for Text / Markdown / Pine / Image / PDF
+                if (supportsAi && file != null && file.exists() && (onSummarizeWithAi != null || onExtractTasksWithAi != null)) {
+                    Surface(
+                        color = if (isDarkCanvas) Color(0xFF14161D) else MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!aiResultText.isNullOrBlank()) {
+                                Text(
+                                    text = aiResultText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isDarkCanvas) Color(0xFFE5E7EB) else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!aiErrorText.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = aiErrorText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (aiErrorText.contains("Ajustes", ignoreCase = true) && onOpenSettings != null) {
+                                        TextButton(onClick = {
+                                            onDismiss()
+                                            onOpenSettings()
+                                        }) {
+                                            Text("Ajustes")
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (onSummarizeWithAi != null) {
+                                    Button(
+                                        onClick = onSummarizeWithAi,
+                                        enabled = !isAnalyzingAi,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("viewer_ai_summarize_button")
+                                    ) {
+                                        if (isAnalyzingAi) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.AutoAwesome,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Resumir IA", maxLines = 1)
+                                        }
+                                    }
+                                }
+                                if (onExtractTasksWithAi != null) {
+                                    OutlinedButton(
+                                        onClick = onExtractTasksWithAi,
+                                        enabled = !isAnalyzingAi,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("viewer_ai_extract_tasks_button")
+                                    ) {
+                                        Text("Extraer tareas", maxLines = 1)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -85,6 +85,7 @@ import com.example.ui.components.projectIconForKey
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
+import com.example.viewmodel.AttachmentAnalysisUiState
 
 @Composable
 fun ProjectsScreen(
@@ -131,7 +132,13 @@ fun ProjectsScreen(
     inspectAttachmentName: (Uri) -> String = { it.lastPathSegment.orEmpty().ifBlank { "archivo" } },
     onAttachFilesToIdea: (String, List<Uri>) -> Unit = { _, _ -> },
     onRemoveAttachment: (String, String) -> Unit = { _, _ -> },
-    resolveAttachmentFile: (IdeaAttachment) -> File? = { null }
+    resolveAttachmentFile: (IdeaAttachment) -> File? = { null },
+    isCleaningDraft: Boolean = false,
+    onCleanDraft: ((String, (String, String) -> Unit) -> Unit)? = null,
+    attachmentAnalysisState: AttachmentAnalysisUiState = AttachmentAnalysisUiState.Idle,
+    onAnalyzeAttachment: (IdeaItem, IdeaAttachment, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onClearAttachmentAnalysis: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val tokens = LocalFluidTokens.current
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -168,6 +175,12 @@ fun ProjectsScreen(
                 onAttachFilesToIdea = onAttachFilesToIdea,
                 onRemoveAttachment = onRemoveAttachment,
                 resolveAttachmentFile = resolveAttachmentFile,
+                isCleaningDraft = isCleaningDraft,
+                onCleanDraft = onCleanDraft,
+                attachmentAnalysisState = attachmentAnalysisState,
+                onAnalyzeAttachment = onAnalyzeAttachment,
+                onClearAttachmentAnalysis = onClearAttachmentAnalysis,
+                onOpenSettings = onOpenSettings,
                 onBack = { onSelectProjectId(null) },
                 onEditProject = { editingProject = workspaceItem.project },
                 onDeleteProject = { projectToDelete = workspaceItem },

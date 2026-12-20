@@ -78,6 +78,51 @@ class GeminiRestClient {
         }
     }
 
+    suspend fun generateContentWithParts(
+        apiKey: String,
+        modelName: String,
+        systemInstruction: String,
+        userParts: JSONArray,
+        responseSchema: JSONObject? = null,
+        maxOutputTokens: Int = 2048
+    ): String = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) throw GeminiApiKeyMissingException()
+        val safeModel = validateModelName(modelName)
+
+        val endpoint = "$BASE_URL/$safeModel:generateContent"
+        val body = buildRequestBodyWithParts(
+            systemInstruction = systemInstruction,
+            userParts = userParts,
+            responseSchema = responseSchema,
+            maxOutputTokens = maxOutputTokens
+        )
+
+        val conn = openPostConnection(endpoint, cleanKey, MULTIMODAL_READ_TIMEOUT_MS)
+        try {
+            conn.outputStream.use { out ->
+                out.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = readStreamSafely(conn.errorStream, MAX_ERROR_BYTES)
+                throw mapHttpError(code, errBody, cleanKey)
+            }
+            val responseText = readStreamSafely(conn.inputStream, MAX_RESPONSE_BYTES)
+            extractTextFromCandidateJson(responseText)
+        } catch (e: GeminiApiException) {
+            throw e
+        } catch (e: SocketTimeoutException) {
+            throw GeminiApiException(0, "Tiempo de espera agotado al analizar con Gemini.", isTransient = true)
+        } catch (e: UnknownHostException) {
+            throw GeminiApiException(0, "Sin conexión a internet para contactar a Gemini.", isTransient = true)
+        } catch (e: IOException) {
+            throw GeminiApiException(0, "Error de conexión con Gemini. Verifica tu red.", isTransient = true)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     fun streamGenerateContent(
         apiKey: String,
         modelName: String,
@@ -189,6 +234,18 @@ class GeminiRestClient {
         prompt: String,
         responseSchema: JSONObject?,
         maxOutputTokens: Int
+    ): JSONObject = buildRequestBodyWithParts(
+        systemInstruction = systemInstruction,
+        userParts = JSONArray().put(JSONObject().put("text", prompt)),
+        responseSchema = responseSchema,
+        maxOutputTokens = maxOutputTokens
+    )
+
+    private fun buildRequestBodyWithParts(
+        systemInstruction: String,
+        userParts: JSONArray,
+        responseSchema: JSONObject?,
+        maxOutputTokens: Int
     ): JSONObject {
         val generationConfig = JSONObject().put("maxOutputTokens", maxOutputTokens)
         if (responseSchema != null) {
@@ -212,7 +269,7 @@ class GeminiRestClient {
                 JSONArray().put(
                     JSONObject()
                         .put("role", "user")
-                        .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                        .put("parts", userParts)
                 )
             )
             put("generationConfig", generationConfig)
@@ -283,6 +340,7 @@ class GeminiRestClient {
         private const val BASE_URL = "https://$ALLOWED_HOST/v1beta/models"
         private const val CONNECT_TIMEOUT_MS = 12_000
         private const val READ_TIMEOUT_MS = 30_000
+        private const val MULTIMODAL_READ_TIMEOUT_MS = 45_000
         private const val STREAM_READ_TIMEOUT_MS = 40_000
         private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
         private const val MAX_ERROR_BYTES = 64 * 1024

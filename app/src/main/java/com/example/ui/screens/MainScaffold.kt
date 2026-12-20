@@ -89,12 +89,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import android.Manifest
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.LaunchRequest
 import com.example.R
 import com.example.ai.BioneuralCacheStore
 import com.example.ai.GeminiApiKeyStore
 import com.example.ai.GeminiIdeaClassifier
 import com.example.auth.signOut
 import com.example.data.attachments.IdeaAttachmentStore
+import com.example.data.model.IdeaAttachment
+import com.example.data.model.IdeaItem
 import com.example.data.model.UiState
 import com.example.data.preferences.ThemePreferencesRepository
 import com.example.data.preferences.UserVisualPreferences
@@ -103,12 +111,15 @@ import com.example.data.repository.LocalGuestRepository
 import com.example.data.repository.NetworkConnectivityObserver
 import com.example.notifications.ReminderScheduler
 import com.example.tasks.GoogleTasksSyncManager
+import com.example.ui.components.AttachmentViewerDialog
 import com.example.ui.components.FluidBackdrop
+import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.ActiveFocusSession
+import com.example.viewmodel.AttachmentAnalysisUiState
 import com.example.viewmodel.FluidViewModel
 import com.example.widget.FluidIdeasWidgetProvider
 import com.example.widget.WidgetSnapshotCache
@@ -132,8 +143,8 @@ fun MainScaffold(
     userEmail: String?,
     preferences: UserVisualPreferences,
     preferencesRepository: ThemePreferencesRepository,
-    initialSharedText: String? = null,
-    onSharedTextConsumed: () -> Unit = {},
+    launchRequest: LaunchRequest? = null,
+    onLaunchRequestConsumed: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -210,14 +221,66 @@ fun MainScaffold(
     val bioEnergyLevel by viewModel.bioEnergyLevel.collectAsStateWithLifecycle()
     val neuralUiState by viewModel.neuralUiState.collectAsStateWithLifecycle()
     val currentNeuralPulse by viewModel.currentNeuralPulse.collectAsStateWithLifecycle()
+    val isCleaningDraft by viewModel.isCleaningDraft.collectAsStateWithLifecycle()
+    val attachmentAnalysisState by viewModel.attachmentAnalysisState.collectAsStateWithLifecycle()
     val attachmentsByIdea by viewModel.attachmentsByIdea.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
+    var pendingSharedText by remember { mutableStateOf<String?>(null) }
+    var pendingSharedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var captureFocusTrigger by remember { mutableStateOf(0L) }
+    var voiceCaptureTrigger by remember { mutableStateOf(0L) }
+    var pendingDeepLinkIdeaId by remember { mutableStateOf<String?>(null) }
+    var deepLinkedIdea by remember { mutableStateOf<IdeaItem?>(null) }
+    var deepLinkViewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
 
-    LaunchedEffect(initialSharedText) {
-        if (!initialSharedText.isNullOrBlank()) {
-            selectedTab = FluidTab.IDEAS
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(launchRequest?.id) {
+        val req = launchRequest ?: return@LaunchedEffect
+        when {
+            !req.openIdeaId.isNullOrBlank() -> {
+                if (!req.openProjectId.isNullOrBlank()) {
+                    viewModel.setProjectFilter(req.openProjectId)
+                    selectedTab = FluidTab.PROJECTS
+                }
+                pendingDeepLinkIdeaId = req.openIdeaId
+            }
+            req.openVoiceCapture -> {
+                selectedTab = FluidTab.IDEAS
+                voiceCaptureTrigger = req.id
+            }
+            !req.sharedText.isNullOrBlank() || req.sharedUris.isNotEmpty() -> {
+                selectedTab = FluidTab.IDEAS
+                pendingSharedText = req.sharedText
+                pendingSharedUris = req.sharedUris
+            }
+            req.openCaptureFocus -> {
+                selectedTab = FluidTab.IDEAS
+                captureFocusTrigger = req.id
+            }
+        }
+        onLaunchRequestConsumed()
+    }
+
+    LaunchedEffect(pendingDeepLinkIdeaId, ideasState) {
+        val targetId = pendingDeepLinkIdeaId ?: return@LaunchedEffect
+        val loaded = (ideasState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val match = loaded.firstOrNull { it.id == targetId }
+        if (match != null) {
+            if (match.projectId.isNotBlank()) {
+                viewModel.setProjectFilter(match.projectId)
+                selectedTab = FluidTab.PROJECTS
+            } else {
+                selectedTab = FluidTab.IDEAS
+            }
+            deepLinkedIdea = match
+            pendingDeepLinkIdeaId = null
+        } else {
+            pendingDeepLinkIdeaId = null
         }
     }
 
@@ -362,9 +425,16 @@ fun MainScaffold(
                                     FluidTab.IDEAS -> IdeasScreen(
                                         ideasState = ideasState,
                                         projectsState = projectsState,
-                                        initialSharedText = initialSharedText,
-                                        onSharedTextConsumed = onSharedTextConsumed,
+                                        initialSharedText = pendingSharedText,
+                                        initialSharedUris = pendingSharedUris,
+                                        openCaptureFocusTrigger = captureFocusTrigger,
+                                        openVoiceCaptureTrigger = voiceCaptureTrigger,
+                                        onSharedTextConsumed = {
+                                            pendingSharedText = null
+                                            pendingSharedUris = emptyList()
+                                        },
                                         isCapturing = isCapturing,
+                                        isCleaningDraft = isCleaningDraft,
                                         breakingDownIdeaId = breakingDownId,
                                         isOnline = isOnline,
                                         autoScheduleReminders = preferences.smartRemindersAutoSchedule,
@@ -378,12 +448,14 @@ fun MainScaffold(
                                                 pendingAttachmentUris = uris
                                             )
                                         },
+                                        onCleanDraft = viewModel::cleanDraftWithGemini,
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
                                         onToggleFocusTimer = viewModel::toggleFocusTimer,
                                         onReclassifyIdea = viewModel::reclassifyIdeaWithGemini,
                                         onGenerateSubtasks = viewModel::generateSubtasksForIdea,
                                         onUpdateSubtasks = viewModel::updateIdeaSubtasks,
                                         onUpdateDueDate = viewModel::updateIdeaDueDate,
+                                        onMoveToProjectQuick = viewModel::moveIdeaToProjectQuick,
                                         onSyncPendingOffline = viewModel::syncPendingOfflineIdeas,
                                         onUpdateIdeaManual = viewModel::updateIdeaManual,
                                         onScheduleReminder = viewModel::scheduleCustomReminder,
@@ -395,7 +467,11 @@ fun MainScaffold(
                                         inspectAttachmentName = viewModel::inspectAttachmentDisplayName,
                                         onAttachFilesToIdea = viewModel::attachFilesToIdea,
                                         onRemoveAttachment = viewModel::removeAttachmentFromIdea,
-                                        resolveAttachmentFile = viewModel::resolveAttachmentFile
+                                        resolveAttachmentFile = viewModel::resolveAttachmentFile,
+                                        attachmentAnalysisState = attachmentAnalysisState,
+                                        onAnalyzeAttachment = viewModel::analyzeAttachmentWithGemini,
+                                        onClearAttachmentAnalysis = viewModel::clearAttachmentAnalysisState,
+                                        onOpenSettings = { selectedTab = FluidTab.SETTINGS }
                                     )
 
                                     FluidTab.PROJECTS -> ProjectsScreen(
@@ -449,7 +525,13 @@ fun MainScaffold(
                                         inspectAttachmentName = viewModel::inspectAttachmentDisplayName,
                                         onAttachFilesToIdea = viewModel::attachFilesToIdea,
                                         onRemoveAttachment = viewModel::removeAttachmentFromIdea,
-                                        resolveAttachmentFile = viewModel::resolveAttachmentFile
+                                        resolveAttachmentFile = viewModel::resolveAttachmentFile,
+                                        isCleaningDraft = isCleaningDraft,
+                                        onCleanDraft = viewModel::cleanDraftWithGemini,
+                                        attachmentAnalysisState = attachmentAnalysisState,
+                                        onAnalyzeAttachment = viewModel::analyzeAttachmentWithGemini,
+                                        onClearAttachmentAnalysis = viewModel::clearAttachmentAnalysisState,
+                                        onOpenSettings = { selectedTab = FluidTab.SETTINGS }
                                     )
 
                                     FluidTab.STATS -> StatsScreen(
@@ -463,6 +545,9 @@ fun MainScaffold(
                                         onSyncNeuralPulse = viewModel::syncBioneuralPulse,
                                         onStartFocusIdea = { idea ->
                                             viewModel.toggleFocusTimer(idea)
+                                        },
+                                        onOpenIdea = { idea ->
+                                            deepLinkedIdea = idea
                                         },
                                         onGenerateDigest = viewModel::generateExecutiveDigest,
                                         onOpenProject = { projectId ->
@@ -524,6 +609,87 @@ fun MainScaffold(
                     }
                 }
             }
+        }
+
+        // Global Idea Detail Sheet for deep-links (widget item, reminder notification, bioneural links)
+        val activeDeepLink = deepLinkedIdea?.let { sel ->
+            allIdeas.firstOrNull { it.id == sel.id } ?: sel
+        }
+        if (activeDeepLink != null) {
+            val related = remember(activeDeepLink.id, allIdeas) {
+                viewModel.getRelatedIdeas(activeDeepLink)
+            }
+            IdeaDetailBottomSheet(
+                idea = activeDeepLink,
+                projects = allProjects,
+                isBreakingDown = breakingDownId == activeDeepLink.id,
+                relatedIdeas = related,
+                onOpenRelatedIdea = { deepLinkedIdea = it },
+                attachments = attachmentsByIdea[activeDeepLink.id].orEmpty(),
+                resolveAttachmentFile = viewModel::resolveAttachmentFile,
+                isCleaningDraft = isCleaningDraft,
+                onCleanDraft = viewModel::cleanDraftWithGemini,
+                onAttachFiles = { uris -> viewModel.attachFilesToIdea(activeDeepLink.id, uris) },
+                onOpenAttachment = { att ->
+                    deepLinkViewingAttachment = att
+                    viewModel.clearAttachmentAnalysisState()
+                },
+                onRemoveAttachment = { att -> viewModel.removeAttachmentFromIdea(activeDeepLink.id, att.id) },
+                onDismiss = { deepLinkedIdea = null },
+                onSaveManual = { title, raw, summary, proj, prio, score, estMins, tags ->
+                    viewModel.updateIdeaManual(activeDeepLink, title, raw, summary, proj, prio, score, estMins, tags)
+                    deepLinkedIdea = null
+                },
+                onGenerateSubtasks = { viewModel.generateSubtasksForIdea(activeDeepLink) },
+                onUpdateSubtasks = { updated -> viewModel.updateIdeaSubtasks(activeDeepLink, updated) },
+                onUpdateDueDate = { millis -> viewModel.updateIdeaDueDate(activeDeepLink, millis) },
+                onScheduleReminder = { delayMins, msg ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    viewModel.scheduleCustomReminder(activeDeepLink, delayMins, msg)
+                },
+                onCancelReminder = { viewModel.cancelIdeaReminder(activeDeepLink) },
+                onAddMinutes = { mins -> viewModel.addManualFocusMinutes(activeDeepLink, mins) },
+                onReclassify = { viewModel.reclassifyIdeaWithGemini(activeDeepLink) },
+                onDelete = {
+                    viewModel.deleteIdea(activeDeepLink)
+                    deepLinkedIdea = null
+                }
+            )
+        }
+
+        deepLinkViewingAttachment?.let { att ->
+            val owner = activeDeepLink
+            val isLoadingAi = attachmentAnalysisState is AttachmentAnalysisUiState.Loading &&
+                (attachmentAnalysisState as AttachmentAnalysisUiState.Loading).attachmentId == att.id
+            val aiResult = (attachmentAnalysisState as? AttachmentAnalysisUiState.Ready)
+                ?.takeIf { it.attachmentId == att.id }?.message
+            val aiError = (attachmentAnalysisState as? AttachmentAnalysisUiState.Error)
+                ?.takeIf { it.attachmentId == att.id }?.message
+
+            AttachmentViewerDialog(
+                attachment = att,
+                file = viewModel.resolveAttachmentFile(att),
+                canAnalyzeWithAi = owner != null,
+                isAnalyzingAi = isLoadingAi,
+                aiResultText = aiResult,
+                aiErrorText = aiError,
+                onSummarizeWithAi = owner?.let { target ->
+                    { viewModel.analyzeAttachmentWithGemini(target, att, true, false) }
+                },
+                onExtractTasksWithAi = owner?.let { target ->
+                    { viewModel.analyzeAttachmentWithGemini(target, att, false, true) }
+                },
+                onOpenSettings = {
+                    deepLinkedIdea = null
+                    selectedTab = FluidTab.SETTINGS
+                },
+                onDismiss = {
+                    deepLinkViewingAttachment = null
+                    viewModel.clearAttachmentAnalysisState()
+                }
+            )
         }
     }
 }

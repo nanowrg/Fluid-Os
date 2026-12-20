@@ -58,10 +58,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.BioEnergyLevel
 import com.example.data.model.IdeaItem
 import com.example.data.model.NeuralPulse
@@ -97,11 +103,13 @@ fun BioneuralPulseCard(
     onSelectEnergy: (BioEnergyLevel) -> Unit,
     onSyncNeuralPulse: () -> Unit,
     onStartFocusIdea: (IdeaItem) -> Unit,
+    onOpenIdea: (IdeaItem) -> Unit = {},
     onOpenProject: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
+    val haptic = LocalHapticFeedback.current
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val isSyncing = neuralUiState is NeuralUiState.Loading
@@ -117,6 +125,13 @@ fun BioneuralPulseCard(
 
     val uncategorizedCount = remember(allIdeas) {
         allIdeas.count { it.projectId.isBlank() && !it.completed }
+    }
+    val categorizedActiveCount = remember(allIdeas) {
+        allIdeas.count { it.projectId.isNotBlank() && !it.completed }
+    }
+    val flowBalancePct = remember(uncategorizedCount, categorizedActiveCount) {
+        val total = uncategorizedCount + categorizedActiveCount
+        if (total == 0) 100 else (categorizedActiveCount * 100) / total
     }
 
     val nodeDraws = remember(projectBreakdown, uncategorizedCount, primary, tertiary) {
@@ -217,7 +232,10 @@ fun BioneuralPulseCard(
                 }
 
                 Button(
-                    onClick = onSyncNeuralPulse,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSyncNeuralPulse()
+                    },
                     enabled = !isSyncing,
                     shape = tokens.buttonShape,
                     modifier = Modifier
@@ -262,7 +280,10 @@ fun BioneuralPulseCard(
                         }
                         FilterChip(
                             selected = selected,
-                            onClick = { onSelectEnergy(level) },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectEnergy(level)
+                            },
                             leadingIcon = {
                                 Icon(
                                     imageVector = icon,
@@ -280,6 +301,28 @@ fun BioneuralPulseCard(
                         )
                     }
                 }
+            }
+
+            // Subtle ecosystem balance / neutrality indicator
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.4f else 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Equilibrio del ecosistema",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Bandeja: $uncategorizedCount · Proyectos: $categorizedActiveCount · $flowBalancePct% en flujo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (uncategorizedCount == 0) tokens.successColor else MaterialTheme.colorScheme.onSurface
+                )
             }
 
             // Living Neural Constellation Canvas
@@ -329,32 +372,52 @@ fun BioneuralPulseCard(
 
                 if (recommendedIdea != null) {
                     Spacer(Modifier.height(2.dp))
-                    Surface(
-                        onClick = { onStartFocusIdea(recommendedIdea) },
-                        shape = tokens.chipShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("bioneural_start_focus_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onStartFocusIdea(recommendedIdea)
+                            },
+                            shape = tokens.chipShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("bioneural_start_focus_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PlayArrow,
-                                contentDescription = "Iniciar foco recomendado",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Foco ${pulse.suggestedFocusMinutes}m · ${recommendedIdea.title}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PlayArrow,
+                                    contentDescription = "Iniciar foco recomendado",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Foco ${pulse.suggestedFocusMinutes}m · ${recommendedIdea.title}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { onOpenIdea(recommendedIdea) },
+                            shape = tokens.chipShape,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("bioneural_open_idea_button")
+                        ) {
+                            Text("Ver")
                         }
                     }
                 }
@@ -422,11 +485,35 @@ fun BioneuralPulseCard(
                         }
                     }
                     selectedLink?.let { link ->
-                        Text(
-                            text = "${link.sourceTitle} ↔ ${link.targetTitle}: ${link.reason}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "${link.sourceTitle} ↔ ${link.targetTitle}: ${link.reason}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val srcIdea = ideasById[link.sourceId]
+                            val tgtIdea = ideasById[link.targetId]
+                            if (srcIdea != null || tgtIdea != null) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    srcIdea?.let { s ->
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { onOpenIdea(s) },
+                                            label = { Text("Abrir: ${s.title.take(18)}", maxLines = 1) },
+                                            shape = tokens.chipShape
+                                        )
+                                    }
+                                    tgtIdea?.let { t ->
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { onOpenIdea(t) },
+                                            label = { Text("Abrir: ${t.title.take(18)}", maxLines = 1) },
+                                            shape = tokens.chipShape
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -445,7 +532,9 @@ private fun NeuralConstellationCanvas(
     val tokens = LocalFluidTokens.current
     val primary = MaterialTheme.colorScheme.primary
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val labelColor = MaterialTheme.colorScheme.onSurface
     val warningColor = tokens.warningColor
+    val textMeasurer = rememberTextMeasurer()
 
     val transition = rememberInfiniteTransition(label = "neuralPulse")
     val pulsePhase by transition.animateFloat(
@@ -593,6 +682,25 @@ private fun NeuralConstellationCanvas(
                         style = Stroke(width = 1.6.dp.toPx())
                     )
                 }
+                val shortLabel = node.label.take(11)
+                val measured = textMeasurer.measure(
+                    text = shortLabel,
+                    style = TextStyle(
+                        color = labelColor.copy(alpha = 0.88f),
+                        fontSize = 9.sp
+                    )
+                )
+                val textX = (p.x - measured.size.width / 2f)
+                    .coerceIn(4.dp.toPx(), (size.width - measured.size.width - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
+                val textY = if (p.y > center.y) {
+                    (p.y + baseR + 3.dp.toPx()).coerceAtMost(size.height - measured.size.height - 2.dp.toPx())
+                } else {
+                    (p.y - baseR - measured.size.height - 3.dp.toPx()).coerceAtLeast(2.dp.toPx())
+                }
+                drawText(
+                    textLayoutResult = measured,
+                    topLeft = Offset(textX, textY)
+                )
             }
         }
 

@@ -33,19 +33,21 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +73,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -88,11 +94,13 @@ import com.example.ui.components.AttachmentViewerDialog
 import com.example.ui.components.CompactAttachmentChipRow
 import com.example.ui.components.FluidCard
 import com.example.ui.components.IdeaDetailBottomSheet
+import com.example.ui.components.InboxTriageBottomSheet
 import com.example.ui.components.PendingAttachmentsRow
 import com.example.ui.components.formatShortDateEs
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.LocalFluidTokens
 import com.example.viewmodel.ActiveFocusSession
+import com.example.viewmodel.AttachmentAnalysisUiState
 import java.io.File
 import java.util.Calendar
 
@@ -104,19 +112,25 @@ fun IdeasScreen(
     ideasState: UiState<List<IdeaItem>>,
     projectsState: UiState<List<ProjectCategory>>,
     initialSharedText: String? = null,
+    initialSharedUris: List<Uri> = emptyList(),
+    openCaptureFocusTrigger: Long = 0L,
+    openVoiceCaptureTrigger: Long = 0L,
     onSharedTextConsumed: () -> Unit = {},
     isCapturing: Boolean,
+    isCleaningDraft: Boolean = false,
     breakingDownIdeaId: String? = null,
     isOnline: Boolean,
     autoScheduleReminders: Boolean,
     activeFocus: ActiveFocusSession?,
     onCaptureIdea: (String, String?, List<String>, List<Uri>) -> Unit,
+    onCleanDraft: ((String, (String, String) -> Unit) -> Unit)? = null,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
     onReclassifyIdea: (IdeaItem) -> Unit,
     onGenerateSubtasks: (IdeaItem) -> Unit = {},
     onUpdateSubtasks: (IdeaItem, List<SubtaskItem>) -> Unit = { _, _ -> },
     onUpdateDueDate: (IdeaItem, Long) -> Unit = { _, _ -> },
+    onMoveToProjectQuick: (IdeaItem, ProjectCategory) -> Unit = { _, _ -> },
     onSyncPendingOffline: () -> Unit,
     onUpdateIdeaManual: (IdeaItem, String, String, String, ProjectCategory?, PriorityLevel, Int, Int, List<String>) -> Unit,
     onScheduleReminder: (IdeaItem, Int, String) -> Unit,
@@ -128,9 +142,15 @@ fun IdeasScreen(
     inspectAttachmentName: (Uri) -> String = { it.lastPathSegment.orEmpty().ifBlank { "archivo" } },
     onAttachFilesToIdea: (String, List<Uri>) -> Unit = { _, _ -> },
     onRemoveAttachment: (String, String) -> Unit = { _, _ -> },
-    resolveAttachmentFile: (IdeaAttachment) -> File? = { null }
+    resolveAttachmentFile: (IdeaAttachment) -> File? = { null },
+    attachmentAnalysisState: AttachmentAnalysisUiState = AttachmentAnalysisUiState.Idle,
+    onAnalyzeAttachment: (IdeaItem, IdeaAttachment, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onClearAttachmentAnalysis: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val tokens = LocalFluidTokens.current
+    val haptic = LocalHapticFeedback.current
+    val captureFocusRequester = remember { FocusRequester() }
     var captureText by remember { mutableStateOf("") }
     var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showTaggingPanel by remember { mutableStateOf(false) }
@@ -139,14 +159,31 @@ fun IdeasScreen(
     var captureTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var newTagInput by remember { mutableStateOf("") }
     var showCompleted by remember { mutableStateOf(false) }
+    var showTriageSheet by remember { mutableStateOf(false) }
     var inspectedIdea by remember { mutableStateOf<IdeaItem?>(null) }
     var viewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
+    var viewingAttachmentOwner by remember { mutableStateOf<IdeaItem?>(null) }
     var voiceUnavailable by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialSharedText) {
+    LaunchedEffect(initialSharedText, initialSharedUris) {
+        var consumed = false
         if (!initialSharedText.isNullOrBlank()) {
             captureText = initialSharedText
+            consumed = true
+        }
+        if (initialSharedUris.isNotEmpty()) {
+            pendingUris = (pendingUris + initialSharedUris).distinct().take(15)
+            consumed = true
+        }
+        if (consumed) {
             onSharedTextConsumed()
+            runCatching { captureFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(openCaptureFocusTrigger) {
+        if (openCaptureFocusTrigger > 0L) {
+            runCatching { captureFocusRequester.requestFocus() }
         }
     }
 
@@ -214,6 +251,12 @@ fun IdeasScreen(
         }
     }
 
+    LaunchedEffect(openVoiceCaptureTrigger) {
+        if (openVoiceCaptureTrigger > 0L) {
+            launchVoiceCapture()
+        }
+    }
+
     val addCaptureTag = {
         val cleaned = newTagInput.trim().removePrefix("#").lowercase()
         if (cleaned.isNotEmpty() && cleaned !in captureTags && captureTags.size < 6) {
@@ -224,6 +267,7 @@ fun IdeasScreen(
 
     val submitCapture = {
         if ((captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             if (autoScheduleReminders && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -307,6 +351,7 @@ fun IdeasScreen(
                         keyboardActions = KeyboardActions(onSend = { submitCapture() }),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(captureFocusRequester)
                             .testTag("capture_input")
                     )
 
@@ -332,35 +377,71 @@ fun IdeasScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val hasCustomLabeling = selectedCaptureProjectId != CAPTURE_MODE_UNCATEGORIZED || captureTags.isNotEmpty()
-                        OutlinedButton(
-                            onClick = { showTaggingPanel = !showTaggingPanel },
-                            shape = tokens.chipShape,
-                            border = if (showTaggingPanel || hasCustomLabeling) {
-                                BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
-                            } else {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("toggle_capture_tagging_button")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Label,
-                                contentDescription = "Etiquetar o asignar proyecto",
-                                tint = if (showTaggingPanel || hasCustomLabeling) {
-                                    MaterialTheme.colorScheme.primary
+                            OutlinedButton(
+                                onClick = { showTaggingPanel = !showTaggingPanel },
+                                shape = tokens.chipShape,
+                                border = if (showTaggingPanel || hasCustomLabeling) {
+                                    BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 },
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = tagButtonLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("toggle_capture_tagging_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.Label,
+                                    contentDescription = "Etiquetar o asignar proyecto",
+                                    tint = if (showTaggingPanel || hasCustomLabeling) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = tagButtonLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (onCleanDraft != null && captureText.trim().length >= 15) {
+                                IconButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCleanDraft(captureText) { cleanTitle, cleanSummary ->
+                                            captureText = if (cleanSummary.isNotBlank()) {
+                                                "$cleanTitle\n$cleanSummary"
+                                            } else {
+                                                cleanTitle
+                                            }
+                                        }
+                                    },
+                                    enabled = !isCleaningDraft,
+                                    modifier = Modifier.testTag("clean_capture_draft_button")
+                                ) {
+                                    if (isCleaningDraft) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AutoAwesome,
+                                            contentDescription = "Limpiar y ordenar texto con Gemini",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Button(
@@ -517,9 +598,25 @@ fun IdeasScreen(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (pendingCount > 0 && !showCompleted) {
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showTriageSheet = true
+                            },
+                            modifier = Modifier.testTag("open_inbox_triage_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = "Procesar bandeja rápidamente",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     if (pendingOfflineCount > 0 && isOnline) {
                         IconButton(
                             onClick = onSyncPendingOffline,
@@ -630,9 +727,20 @@ fun IdeasScreen(
                             isFocusActive = isFocusActive,
                             focusElapsedSeconds = if (isFocusActive) activeFocus.elapsedSeconds else 0L,
                             attachments = attachmentsByIdea[idea.id].orEmpty(),
-                            onOpenAttachment = { viewingAttachment = it },
-                            onToggleComplete = { onToggleComplete(idea) },
-                            onToggleFocus = { onToggleFocusTimer(idea) },
+                            resolveAttachmentFile = resolveAttachmentFile,
+                            onOpenAttachment = { att ->
+                                viewingAttachmentOwner = idea
+                                viewingAttachment = att
+                                onClearAttachmentAnalysis()
+                            },
+                            onToggleComplete = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleComplete(idea)
+                            },
+                            onToggleFocus = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleFocusTimer(idea)
+                            },
                             onDelete = { onDeleteIdea(idea) },
                             onClick = { inspectedIdea = idea },
                             modifier = Modifier.animateItem()
@@ -647,6 +755,21 @@ fun IdeasScreen(
         allIdeas.firstOrNull { it.id == selected.id } ?: selected
     }
 
+    if (showTriageSheet) {
+        val pendingInbox = remember(uncategorizedIdeas) {
+            uncategorizedIdeas.filter { !it.completed }
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+        InboxTriageBottomSheet(
+            ideas = pendingInbox,
+            projects = projects,
+            onCompleteIdea = onToggleComplete,
+            onSetDueDate = onUpdateDueDate,
+            onMoveToProject = onMoveToProjectQuick,
+            onDismiss = { showTriageSheet = false }
+        )
+    }
+
     if (currentInspected != null) {
         val relatedIdeas = remember(currentInspected.id, allIdeas) {
             getRelatedIdeas(currentInspected)
@@ -658,8 +781,15 @@ fun IdeasScreen(
             relatedIdeas = relatedIdeas,
             onOpenRelatedIdea = { related -> inspectedIdea = related },
             attachments = attachmentsByIdea[currentInspected.id].orEmpty(),
+            resolveAttachmentFile = resolveAttachmentFile,
+            isCleaningDraft = isCleaningDraft,
+            onCleanDraft = onCleanDraft,
             onAttachFiles = { uris -> onAttachFilesToIdea(currentInspected.id, uris) },
-            onOpenAttachment = { viewingAttachment = it },
+            onOpenAttachment = { att ->
+                viewingAttachmentOwner = currentInspected
+                viewingAttachment = att
+                onClearAttachmentAnalysis()
+            },
             onRemoveAttachment = { att -> onRemoveAttachment(currentInspected.id, att.id) },
             onDismiss = { inspectedIdea = null },
             onSaveManual = { title, raw, summary, project, priority, score, estMins, tags ->
@@ -686,10 +816,33 @@ fun IdeasScreen(
     }
 
     viewingAttachment?.let { att ->
+        val owner = viewingAttachmentOwner?.let { orig -> allIdeas.firstOrNull { it.id == orig.id } ?: orig }
+        val isLoadingAi = attachmentAnalysisState is AttachmentAnalysisUiState.Loading &&
+            attachmentAnalysisState.attachmentId == att.id
+        val aiResult = (attachmentAnalysisState as? AttachmentAnalysisUiState.Ready)
+            ?.takeIf { it.attachmentId == att.id }?.message
+        val aiError = (attachmentAnalysisState as? AttachmentAnalysisUiState.Error)
+            ?.takeIf { it.attachmentId == att.id }?.message
+
         AttachmentViewerDialog(
             attachment = att,
             file = resolveAttachmentFile(att),
-            onDismiss = { viewingAttachment = null }
+            canAnalyzeWithAi = owner != null,
+            isAnalyzingAi = isLoadingAi,
+            aiResultText = aiResult,
+            aiErrorText = aiError,
+            onSummarizeWithAi = owner?.let { target ->
+                { onAnalyzeAttachment(target, att, true, false) }
+            },
+            onExtractTasksWithAi = owner?.let { target ->
+                { onAnalyzeAttachment(target, att, false, true) }
+            },
+            onOpenSettings = onOpenSettings,
+            onDismiss = {
+                viewingAttachment = null
+                viewingAttachmentOwner = null
+                onClearAttachmentAnalysis()
+            }
         )
     }
 }
@@ -700,6 +853,7 @@ private fun MinimalIdeaCard(
     isFocusActive: Boolean,
     focusElapsedSeconds: Long,
     attachments: List<IdeaAttachment> = emptyList(),
+    resolveAttachmentFile: (IdeaAttachment) -> File? = { null },
     onOpenAttachment: (IdeaAttachment) -> Unit = {},
     onToggleComplete: () -> Unit,
     onToggleFocus: () -> Unit,
@@ -853,6 +1007,7 @@ private fun MinimalIdeaCard(
             if (attachments.isNotEmpty()) {
                 CompactAttachmentChipRow(
                     attachments = attachments,
+                    resolveAttachmentFile = resolveAttachmentFile,
                     onOpenAttachment = onOpenAttachment,
                     modifier = Modifier.padding(start = 48.dp, end = 8.dp, bottom = 4.dp)
                 )

@@ -110,51 +110,73 @@ fun FluidBackdrop(
                 .background(Color.Black)
         )
     } else {
-        val breatheAlpha = if (isFocusActive) {
-            val transition = rememberInfiniteTransition(label = "bioFocusBreath")
-            val v by transition.animateFloat(
-                initialValue = 0.62f,
-                targetValue = 1.0f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "breathFactor"
-            )
-            v
-        } else {
-            1f
+        val transition = rememberInfiniteTransition(label = "bioAuraTransition")
+        val breathDuration = when {
+            isFocusActive -> 3200
+            bioEnergyLevel == BioEnergyLevel.HIGH -> 4200
+            bioEnergyLevel == BioEnergyLevel.BALANCED -> 6200
+            else -> 7800
         }
+        val breatheAlpha by transition.animateFloat(
+            initialValue = if (isFocusActive) 0.58f else 0.78f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = breathDuration, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "auraBreathFactor"
+        )
+        val drift by transition.animateFloat(
+            initialValue = -0.04f,
+            targetValue = 0.04f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = breathDuration * 2, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "auraDrift"
+        )
         val energyScale = when (bioEnergyLevel) {
-            BioEnergyLevel.HIGH -> 1.18f
-            BioEnergyLevel.BALANCED -> 1.0f
-            BioEnergyLevel.LOW -> 0.78f
+            BioEnergyLevel.HIGH -> 1.24f
+            BioEnergyLevel.BALANCED -> 0.96f // calm, neutral equilibrium
+            BioEnergyLevel.LOW -> 0.72f
         }
+        val baseSecondary = MaterialTheme.colorScheme.secondary
 
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(bgColor)
                 .drawWithCache {
-                    val primaryAlpha = (if (tokens.isDark) 0.16f else 0.11f) * energyScale
-                    val tertiaryAlpha = (if (tokens.isDark) 0.12f else 0.08f) * energyScale
+                    val primaryAlpha = (if (tokens.isDark) 0.16f else 0.105f) * energyScale
+                    val tertiaryAlpha = (if (tokens.isDark) 0.125f else 0.08f) * energyScale
+                    val balanceAlpha = (if (tokens.isDark) 0.09f else 0.055f) * (if (bioEnergyLevel == BioEnergyLevel.BALANCED) 1.25f else 0.85f)
+
                     val primaryBrush = Brush.radialGradient(
                         colors = listOf(
-                            animPrimary.copy(alpha = primaryAlpha.coerceIn(0.05f, 0.28f)),
+                            animPrimary.copy(alpha = primaryAlpha.coerceIn(0.04f, 0.28f)),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.86f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.56f
+                        center = Offset(size.width * (0.84f + drift), size.height * (0.10f - drift * 0.6f)),
+                        radius = size.maxDimension * 0.58f
                     )
                     val tertiaryBrush = Brush.radialGradient(
                         colors = listOf(
-                            animTertiary.copy(alpha = tertiaryAlpha.coerceIn(0.04f, 0.22f)),
+                            animTertiary.copy(alpha = tertiaryAlpha.coerceIn(0.03f, 0.22f)),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.10f, size.height * 0.84f),
-                        radius = size.maxDimension * 0.52f
+                        center = Offset(size.width * (0.12f - drift), size.height * (0.82f + drift * 0.5f)),
+                        radius = size.maxDimension * 0.54f
+                    )
+                    val equilibriumBrush = Brush.radialGradient(
+                        colors = listOf(
+                            baseSecondary.copy(alpha = balanceAlpha.coerceIn(0.025f, 0.16f)),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.50f, size.height * (0.46f + drift * 0.8f)),
+                        radius = size.maxDimension * 0.62f
                     )
                     onDrawBehind {
+                        drawRect(brush = equilibriumBrush, alpha = 0.85f + 0.15f * breatheAlpha)
                         drawRect(brush = primaryBrush, alpha = breatheAlpha)
                         drawRect(brush = tertiaryBrush, alpha = breatheAlpha)
                     }

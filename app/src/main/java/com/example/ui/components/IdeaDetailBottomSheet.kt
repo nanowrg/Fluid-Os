@@ -84,6 +84,9 @@ fun IdeaDetailBottomSheet(
     relatedIdeas: List<Pair<IdeaItem, String>> = emptyList(),
     onOpenRelatedIdea: (IdeaItem) -> Unit = {},
     attachments: List<IdeaAttachment> = emptyList(),
+    resolveAttachmentFile: (IdeaAttachment) -> java.io.File? = { null },
+    isCleaningDraft: Boolean = false,
+    onCleanDraft: ((String, (String, String) -> Unit) -> Unit)? = null,
     onAttachFiles: (List<Uri>) -> Unit = {},
     onOpenAttachment: (IdeaAttachment) -> Unit = {},
     onRemoveAttachment: (IdeaAttachment) -> Unit = {},
@@ -199,19 +202,47 @@ fun IdeaDetailBottomSheet(
             }
 
             item {
-                OutlinedTextField(
-                    value = aiSummary,
-                    onValueChange = { aiSummary = it },
-                    label = { Text("Siguiente paso / Notas") },
-                    maxLines = 3,
-                    shape = tokens.buttonShape,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = aiSummary,
+                        onValueChange = { aiSummary = it },
+                        label = { Text("Siguiente paso / Notas") },
+                        maxLines = 4,
+                        shape = tokens.buttonShape,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (onCleanDraft != null && (rawText.trim().length >= 10 || title.trim().length >= 10)) {
+                        TextButton(
+                            onClick = {
+                                val source = rawText.ifBlank { title }
+                                onCleanDraft(source) { cleanTitle, cleanSummary ->
+                                    title = cleanTitle
+                                    if (cleanSummary.isNotBlank()) aiSummary = cleanSummary
+                                }
+                            },
+                            enabled = !isCleaningDraft,
+                            modifier = Modifier.testTag("detail_clean_draft_button")
+                        ) {
+                            if (isCleaningDraft) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("Ordenar texto con Gemini")
+                        }
+                    }
+                }
             }
 
             item(key = "idea_attachments_section") {
                 IdeaAttachmentsSection(
                     attachments = attachments,
+                    resolveAttachmentFile = resolveAttachmentFile,
                     onAddAttachmentsClick = { attachPickerLauncher.launch(arrayOf("*/*")) },
                     onOpenAttachment = onOpenAttachment,
                     onRemoveAttachment = onRemoveAttachment

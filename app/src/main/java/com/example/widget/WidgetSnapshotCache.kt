@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.io.File
 
 data class WidgetIdeaSnapshot(
+    val id: String = "",
     val title: String,
     val projectName: String,
     val priorityScore: Int
@@ -29,8 +30,9 @@ object WidgetSnapshotCache {
             .sortedByDescending { it.priorityScore }
         val top = active.take(3).map {
             WidgetIdeaSnapshot(
+                id = it.id,
                 title = it.title.take(64),
-                projectName = it.projectName.ifBlank { "General" }.take(24),
+                projectName = it.projectName.ifBlank { "Bandeja" }.take(24),
                 priorityScore = it.priorityScore.toInt()
             )
         }
@@ -39,6 +41,7 @@ object WidgetSnapshotCache {
             top.forEach { item ->
                 arr.put(
                     JSONObject()
+                        .put("id", item.id)
                         .put("title", item.title)
                         .put("projectName", item.projectName)
                         .put("priorityScore", item.priorityScore)
@@ -63,8 +66,9 @@ object WidgetSnapshotCache {
                     val obj = arr.optJSONObject(i) ?: continue
                     add(
                         WidgetIdeaSnapshot(
+                            id = obj.optString("id", ""),
                             title = obj.optString("title", ""),
-                            projectName = obj.optString("projectName", "General"),
+                            projectName = obj.optString("projectName", "Bandeja"),
                             priorityScore = obj.optInt("priorityScore", 50)
                         )
                     )

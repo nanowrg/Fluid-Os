@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="nueva_idea"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_new_idea_short"
+        android:shortcutLongLabel="@string/shortcut_new_idea_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.fluidos.kmpqzx"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_open_capture" android:value="true" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="dictar_idea"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_voice_idea_short"
+        android:shortcutLongLabel="@string/shortcut_voice_idea_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.fluidos.kmpqzx"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_open_voice" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

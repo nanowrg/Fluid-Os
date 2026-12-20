@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.ThemePreferencesRepository
 import com.example.data.preferences.UserVisualPreferences
@@ -23,8 +25,25 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
+data class LaunchRequest(
+    val id: Long = System.nanoTime(),
+    val sharedText: String? = null,
+    val sharedUris: List<Uri> = emptyList(),
+    val openCaptureFocus: Boolean = false,
+    val openVoiceCapture: Boolean = false,
+    val openIdeaId: String? = null,
+    val openProjectId: String? = null
+) {
+    val hasAction: Boolean
+        get() = !sharedText.isNullOrBlank() ||
+            sharedUris.isNotEmpty() ||
+            openCaptureFocus ||
+            openVoiceCapture ||
+            !openIdeaId.isNullOrBlank()
+}
+
 class MainActivity : ComponentActivity() {
-    private val sharedTextState = mutableStateOf<String?>(null)
+    private val launchRequestState = mutableStateOf<LaunchRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,14 +54,14 @@ class MainActivity : ComponentActivity() {
                 FirebaseApp.initializeApp(this)
             }
         }
-        sharedTextState.value = extractSharedText(intent)
+        launchRequestState.value = extractLaunchRequest(intent)
 
         enableEdgeToEdge()
         setContent {
-            val pendingSharedText by sharedTextState
+            val pendingRequest by launchRequestState
             FluidOsAppRoot(
-                initialSharedText = pendingSharedText,
-                onSharedTextConsumed = { sharedTextState.value = null }
+                launchRequest = pendingRequest,
+                onLaunchRequestConsumed = { launchRequestState.value = null }
             )
         }
     }
@@ -50,21 +69,73 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractSharedText(intent)?.let { sharedTextState.value = it }
+        extractLaunchRequest(intent)?.let { launchRequestState.value = it }
     }
 
-    private fun extractSharedText(intent: Intent?): String? {
-        if (intent?.action != Intent.ACTION_SEND) return null
-        if (intent.type?.startsWith("text/") != true) return null
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-        return text.takeIf { it.isNotEmpty() }?.take(1200)
+    private fun extractLaunchRequest(intent: Intent?): LaunchRequest? {
+        if (intent == null) return null
+
+        val action = intent.action
+        val sharedText = if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }?.take(1200)
+        } else {
+            null
+        }
+
+        val sharedUris = when (action) {
+            Intent.ACTION_SEND -> {
+                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+                    .filter(::isSafeIncomingUri)
+                    .take(15)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    .orEmpty()
+                    .filter(::isSafeIncomingUri)
+                    .distinct()
+                    .take(15)
+            }
+            else -> emptyList()
+        }
+
+        val openCapture = intent.getBooleanOrStringExtra(EXTRA_OPEN_CAPTURE)
+        val openVoice = intent.getBooleanOrStringExtra(EXTRA_OPEN_VOICE)
+        val openIdeaId = intent.getStringExtra(EXTRA_OPEN_IDEA_ID)?.trim()?.takeIf { it.isNotEmpty() }
+        val openProjectId = intent.getStringExtra(EXTRA_OPEN_PROJECT_ID)?.trim()?.takeIf { it.isNotEmpty() }
+
+        val req = LaunchRequest(
+            sharedText = sharedText,
+            sharedUris = sharedUris,
+            openCaptureFocus = openCapture,
+            openVoiceCapture = openVoice,
+            openIdeaId = openIdeaId,
+            openProjectId = openProjectId
+        )
+        return req.takeIf { it.hasAction }
+    }
+
+    private fun isSafeIncomingUri(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase() ?: return false
+        return scheme == "content" || scheme == "file"
+    }
+
+    private fun Intent.getBooleanOrStringExtra(key: String): Boolean {
+        if (getBooleanExtra(key, false)) return true
+        return getStringExtra(key).equals("true", ignoreCase = true)
+    }
+
+    companion object {
+        const val EXTRA_OPEN_CAPTURE = "extra_open_capture"
+        const val EXTRA_OPEN_VOICE = "extra_open_voice"
+        const val EXTRA_OPEN_IDEA_ID = "extra_open_idea_id"
+        const val EXTRA_OPEN_PROJECT_ID = "extra_open_project_id"
     }
 }
 
 @Composable
 fun FluidOsAppRoot(
-    initialSharedText: String? = null,
-    onSharedTextConsumed: () -> Unit = {}
+    launchRequest: LaunchRequest? = null,
+    onLaunchRequestConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -99,8 +170,8 @@ fun FluidOsAppRoot(
                 userEmail = user?.email,
                 preferences = preferences,
                 preferencesRepository = preferencesRepository,
-                initialSharedText = initialSharedText,
-                onSharedTextConsumed = onSharedTextConsumed,
+                launchRequest = launchRequest,
+                onLaunchRequestConsumed = onLaunchRequestConsumed,
                 onAuthSuccess = { currentUser = auth?.currentUser }
             )
         }

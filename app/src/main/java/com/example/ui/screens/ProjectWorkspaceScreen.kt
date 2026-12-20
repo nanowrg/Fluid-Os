@@ -76,6 +76,7 @@ import com.example.ui.components.ProjectIdeaCard
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
+import com.example.viewmodel.AttachmentAnalysisUiState
 import java.io.File
 import java.util.Calendar
 
@@ -97,6 +98,12 @@ fun ProjectWorkspaceScreen(
     onAttachFilesToIdea: (String, List<Uri>) -> Unit = { _, _ -> },
     onRemoveAttachment: (String, String) -> Unit = { _, _ -> },
     resolveAttachmentFile: (IdeaAttachment) -> File? = { null },
+    isCleaningDraft: Boolean = false,
+    onCleanDraft: ((String, (String, String) -> Unit) -> Unit)? = null,
+    attachmentAnalysisState: AttachmentAnalysisUiState = AttachmentAnalysisUiState.Idle,
+    onAnalyzeAttachment: (IdeaItem, IdeaAttachment, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onClearAttachmentAnalysis: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onBack: () -> Unit,
     onEditProject: () -> Unit,
     onDeleteProject: () -> Unit,
@@ -128,6 +135,7 @@ fun ProjectWorkspaceScreen(
     var showSearchControls by remember(project.id) { mutableStateOf(false) }
     var inspectedIdea by remember { mutableStateOf<IdeaItem?>(null) }
     var viewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
+    var viewingAttachmentOwner by remember { mutableStateOf<IdeaItem?>(null) }
     var voiceUnavailable by remember { mutableStateOf(false) }
 
     val todayKey = remember(allIdeas.size) {
@@ -562,7 +570,12 @@ fun ProjectWorkspaceScreen(
                     focusElapsedSeconds = if (isFocusActive) activeFocus.elapsedSeconds else 0L,
                     isReclassifying = reclassifyingIdeaId == idea.id,
                     attachments = attachmentsByIdea[idea.id].orEmpty(),
-                    onOpenAttachment = { viewingAttachment = it },
+                    resolveAttachmentFile = resolveAttachmentFile,
+                    onOpenAttachment = { att ->
+                        viewingAttachmentOwner = idea
+                        viewingAttachment = att
+                        onClearAttachmentAnalysis()
+                    },
                     onToggleComplete = { onToggleComplete(idea) },
                     onToggleFocus = { onToggleFocusTimer(idea) },
                     onReclassify = { onReclassifyIdea(idea) },
@@ -588,8 +601,15 @@ fun ProjectWorkspaceScreen(
             relatedIdeas = relatedIdeas,
             onOpenRelatedIdea = { related -> inspectedIdea = related },
             attachments = attachmentsByIdea[currentInspected.id].orEmpty(),
+            resolveAttachmentFile = resolveAttachmentFile,
+            isCleaningDraft = isCleaningDraft,
+            onCleanDraft = onCleanDraft,
             onAttachFiles = { uris -> onAttachFilesToIdea(currentInspected.id, uris) },
-            onOpenAttachment = { viewingAttachment = it },
+            onOpenAttachment = { att ->
+                viewingAttachmentOwner = currentInspected
+                viewingAttachment = att
+                onClearAttachmentAnalysis()
+            },
             onRemoveAttachment = { att -> onRemoveAttachment(currentInspected.id, att.id) },
             onDismiss = { inspectedIdea = null },
             onSaveManual = { title, raw, summary, chosenProject, priority, score, estMins, tags ->
@@ -616,10 +636,33 @@ fun ProjectWorkspaceScreen(
     }
 
     viewingAttachment?.let { att ->
+        val owner = viewingAttachmentOwner?.let { orig -> allIdeas.firstOrNull { it.id == orig.id } ?: orig }
+        val isLoadingAi = attachmentAnalysisState is AttachmentAnalysisUiState.Loading &&
+            attachmentAnalysisState.attachmentId == att.id
+        val aiResult = (attachmentAnalysisState as? AttachmentAnalysisUiState.Ready)
+            ?.takeIf { it.attachmentId == att.id }?.message
+        val aiError = (attachmentAnalysisState as? AttachmentAnalysisUiState.Error)
+            ?.takeIf { it.attachmentId == att.id }?.message
+
         AttachmentViewerDialog(
             attachment = att,
             file = resolveAttachmentFile(att),
-            onDismiss = { viewingAttachment = null }
+            canAnalyzeWithAi = owner != null,
+            isAnalyzingAi = isLoadingAi,
+            aiResultText = aiResult,
+            aiErrorText = aiError,
+            onSummarizeWithAi = owner?.let { target ->
+                { onAnalyzeAttachment(target, att, true, false) }
+            },
+            onExtractTasksWithAi = owner?.let { target ->
+                { onAnalyzeAttachment(target, att, false, true) }
+            },
+            onOpenSettings = onOpenSettings,
+            onDismiss = {
+                viewingAttachment = null
+                viewingAttachmentOwner = null
+                onClearAttachmentAnalysis()
+            }
         )
     }
 }

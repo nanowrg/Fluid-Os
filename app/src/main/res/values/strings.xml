@@ -22,4 +22,10 @@
     <string name="reminder_channel_desc">Recordatorios contextuales inteligentes basados en tus proyectos e ideas</string>
     <string name="widget_description">Muestra tus 3 ideas más prioritarias y acceso rápido para capturar</string>
     <string name="widget_capture_cta">+ Capturar nueva idea</string>
+    <string name="widget_voice_cta">Dictar</string>
+    <string name="shortcut_new_idea_short">Nueva idea</string>
+    <string name="shortcut_new_idea_long">Capturar nueva idea</string>
+    <string name="shortcut_voice_idea_short">Dictar idea</string>
+    <string name="shortcut_voice_idea_long">Dictar una idea por voz</string>
+    <string name="tile_capture_label">Capturar idea</string>
 </resources>

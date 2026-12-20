@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ fun StatsScreen(
     onSelectEnergy: (BioEnergyLevel) -> Unit = {},
     onSyncNeuralPulse: () -> Unit = {},
     onStartFocusIdea: (IdeaItem) -> Unit = {},
+    onOpenIdea: (IdeaItem) -> Unit = {},
     onGenerateDigest: () -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenSettings: () -> Unit = {}
@@ -71,6 +75,16 @@ fun StatsScreen(
         animationSpec = tween(700),
         label = "completionGauge"
     )
+    val weekCutoff = remember(allIdeas.size) {
+        System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+    }
+    val completedThisWeek = remember(allIdeas, weekCutoff) {
+        allIdeas.filter { it.completed && (it.completedAt?.toDate()?.time ?: 0L) >= weekCutoff }
+            .sortedByDescending { it.completedAt?.toDate()?.time ?: 0L }
+    }
+    val inboxClear = remember(allIdeas) {
+        allIdeas.none { it.projectId.isBlank() && !it.completed }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -96,6 +110,7 @@ fun StatsScreen(
                     onSelectEnergy = onSelectEnergy,
                     onSyncNeuralPulse = onSyncNeuralPulse,
                     onStartFocusIdea = onStartFocusIdea,
+                    onOpenIdea = onOpenIdea,
                     onOpenProject = onOpenProject,
                     onOpenSettings = onOpenSettings
                 )
@@ -167,6 +182,76 @@ fun StatsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                    }
+                }
+            }
+        }
+
+        // Weekly Achievements Capsule
+        item(key = "weekly_wins") {
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Verified,
+                                contentDescription = null,
+                                tint = tokens.successColor,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = "Logros semanales",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = if (inboxClear) "Bandeja en cero" else "${completedThisWeek.size} hechas (7d)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (inboxClear) tokens.successColor else MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (completedThisWeek.isEmpty()) {
+                        Text(
+                            text = "Aún sin logros esta semana. Completa una idea para ver tu progreso aquí.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        completedThisWeek.take(3).forEach { done ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    tint = tokens.successColor,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = done.title.ifBlank { done.rawText },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }

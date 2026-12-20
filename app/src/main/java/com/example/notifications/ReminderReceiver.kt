@@ -87,6 +87,12 @@ class ReminderReceiver : BroadcastReceiver() {
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (ideaId.isNotBlank() && !ideaId.startsWith("preview_")) {
+                putExtra(MainActivity.EXTRA_OPEN_IDEA_ID, ideaId)
+                if (projectId.isNotBlank()) {
+                    putExtra(MainActivity.EXTRA_OPEN_PROJECT_ID, projectId)
+                }
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
