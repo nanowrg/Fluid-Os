@@ -53,12 +53,33 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+enum class FocusMode(val labelEs: String, val subtitleEs: String) {
+    POMODORO("Pomodoro simple", "Cuenta atrás enfocada y registro automático"),
+    STOPWATCH("Cronómetro", "Cuenta progresiva libre hasta que decidas parar")
+}
+
 data class ActiveFocusSession(
     val ideaId: String,
     val ideaTitle: String,
     val projectId: String,
-    val elapsedSeconds: Long
-)
+    val elapsedSeconds: Long,
+    val mode: FocusMode = FocusMode.POMODORO,
+    val targetSeconds: Long = 25L * 60L
+) {
+    val displaySeconds: Long
+        get() = if (mode == FocusMode.POMODORO && targetSeconds > 0L) {
+            (targetSeconds - elapsedSeconds).coerceAtLeast(0L)
+        } else {
+            elapsedSeconds
+        }
+
+    val progressFraction: Float
+        get() = if (mode == FocusMode.POMODORO && targetSeconds > 0L) {
+            (elapsedSeconds.toFloat() / targetSeconds.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+}
 
 data class GoogleTasksUiState(
     val isSyncing: Boolean = false,
@@ -229,6 +250,13 @@ class FluidViewModel(
         bioneuralCacheStore?.loadEnergyLevel() ?: BioEnergyLevel.BALANCED
     )
     val bioEnergyLevel: StateFlow<BioEnergyLevel> = _bioEnergyLevel.asStateFlow()
+
+    private val _hasShownEnergyCheckIn = MutableStateFlow(false)
+    val hasShownEnergyCheckIn: StateFlow<Boolean> = _hasShownEnergyCheckIn.asStateFlow()
+
+    fun markEnergyCheckInShown() {
+        _hasShownEnergyCheckIn.value = true
+    }
 
     private val _cachedAiPulse = MutableStateFlow<NeuralPulse?>(
         bioneuralCacheStore?.loadCachedPulse()
@@ -1288,23 +1316,67 @@ class FluidViewModel(
         if (current != null && current.ideaId == idea.id) {
             stopAndSaveFocusSession()
         } else {
-            if (current != null) {
-                stopAndSaveFocusSession()
-            }
-            _activeFocus.value = ActiveFocusSession(
-                ideaId = idea.id,
-                ideaTitle = idea.title,
-                projectId = idea.projectId,
-                elapsedSeconds = 0L
-            )
-            timerJob?.cancel()
-            timerJob = viewModelScope.launch {
-                while (true) {
-                    delay(1000L)
-                    _activeFocus.value = _activeFocus.value?.let {
-                        it.copy(elapsedSeconds = it.elapsedSeconds + 1L)
-                    }
+            startFocusSession(idea = idea, mode = FocusMode.POMODORO, durationMinutes = 25)
+        }
+    }
+
+    fun startFocusSession(
+        idea: IdeaItem,
+        mode: FocusMode = FocusMode.POMODORO,
+        durationMinutes: Int = 25
+    ) {
+        val current = _activeFocus.value
+        if (current != null) {
+            stopAndSaveFocusSession()
+        }
+        val safeMinutes = durationMinutes.coerceIn(1, 180)
+        val targetSeconds = if (mode == FocusMode.POMODORO) safeMinutes * 60L else 0L
+        _activeFocus.value = ActiveFocusSession(
+            ideaId = idea.id,
+            ideaTitle = idea.title.ifBlank { idea.rawText.take(60) },
+            projectId = idea.projectId,
+            elapsedSeconds = 0L,
+            mode = mode,
+            targetSeconds = targetSeconds
+        )
+        _statusBannerMessage.value = if (mode == FocusMode.POMODORO) {
+            "Pomodoro de $safeMinutes min iniciado."
+        } else {
+            "Cronómetro de enfoque iniciado."
+        }
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                val updated = _activeFocus.value?.let {
+                    it.copy(elapsedSeconds = it.elapsedSeconds + 1L)
+                } ?: break
+                _activeFocus.value = updated
+                if (updated.mode == FocusMode.POMODORO &&
+                    updated.targetSeconds > 0L &&
+                    updated.elapsedSeconds >= updated.targetSeconds
+                ) {
+                    completePomodoroSession(updated)
+                    break
                 }
+            }
+        }
+    }
+
+    private fun completePomodoroSession(session: ActiveFocusSession) {
+        timerJob?.cancel()
+        timerJob = null
+        _activeFocus.value = null
+
+        val minutesToLog = (session.targetSeconds / 60L).coerceAtLeast(1L)
+        viewModelScope.launch {
+            repository.logFocusMinutes(
+                userId = currentUserId,
+                ideaId = session.ideaId,
+                projectId = session.projectId,
+                minutesToAdd = minutesToLog
+            ).onSuccess {
+                _statusBannerMessage.value = "¡Pomodoro completado! +$minutesToLog min registrados."
             }
         }
     }
@@ -1323,7 +1395,8 @@ class FluidViewModel(
                 projectId = session.projectId,
                 minutesToAdd = minutesToLog
             ).onSuccess {
-                _statusBannerMessage.value = "+$minutesToLog min de enfoque registrados."
+                val label = if (session.mode == FocusMode.POMODORO) "Pomodoro detenido" else "Sesión guardada"
+                _statusBannerMessage.value = "$label · +$minutesToLog min registrados."
             }
         }
     }

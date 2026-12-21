@@ -725,7 +725,7 @@ fun IdeasScreen(
                         MinimalIdeaCard(
                             idea = idea,
                             isFocusActive = isFocusActive,
-                            focusElapsedSeconds = if (isFocusActive) activeFocus.elapsedSeconds else 0L,
+                            focusElapsedSeconds = if (isFocusActive) activeFocus.displaySeconds else 0L,
                             attachments = attachmentsByIdea[idea.id].orEmpty(),
                             resolveAttachmentFile = resolveAttachmentFile,
                             onOpenAttachment = { att ->
@@ -811,7 +811,11 @@ fun IdeasScreen(
             onDelete = {
                 onDeleteIdea(currentInspected)
                 inspectedIdea = null
-            }
+            },
+            onToggleComplete = { onToggleComplete(currentInspected) },
+            onStartOrStopFocus = { onToggleFocusTimer(currentInspected) },
+            isFocusActive = activeFocus?.ideaId == currentInspected.id,
+            focusDisplaySeconds = if (activeFocus?.ideaId == currentInspected.id) activeFocus.displaySeconds else 0L
         )
     }
 

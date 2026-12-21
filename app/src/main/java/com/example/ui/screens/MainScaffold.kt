@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,10 +8,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -112,7 +110,9 @@ import com.example.data.repository.NetworkConnectivityObserver
 import com.example.notifications.ReminderScheduler
 import com.example.tasks.GoogleTasksSyncManager
 import com.example.ui.components.AttachmentViewerDialog
+import com.example.ui.components.EnergyCheckInSheet
 import com.example.ui.components.FluidBackdrop
+import com.example.ui.components.FocusModePickerSheet
 import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.FluidThemeStyle
@@ -121,6 +121,7 @@ import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
 import com.example.viewmodel.FluidViewModel
+import com.example.viewmodel.FocusMode
 import com.example.widget.FluidIdeasWidgetProvider
 import com.example.widget.WidgetSnapshotCache
 import com.google.firebase.firestore.FirebaseFirestore
@@ -219,6 +220,7 @@ fun MainScaffold(
     val geminiTestState by viewModel.geminiTestState.collectAsStateWithLifecycle()
     val openSettingsPrompt by viewModel.openSettingsPrompt.collectAsStateWithLifecycle()
     val bioEnergyLevel by viewModel.bioEnergyLevel.collectAsStateWithLifecycle()
+    val hasShownEnergyCheckIn by viewModel.hasShownEnergyCheckIn.collectAsStateWithLifecycle()
     val neuralUiState by viewModel.neuralUiState.collectAsStateWithLifecycle()
     val currentNeuralPulse by viewModel.currentNeuralPulse.collectAsStateWithLifecycle()
     val isCleaningDraft by viewModel.isCleaningDraft.collectAsStateWithLifecycle()
@@ -227,6 +229,10 @@ fun MainScaffold(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
+    val pagerState = rememberPagerState(
+        initialPage = selectedTab.ordinal,
+        pageCount = { FluidTab.entries.size }
+    )
     var pendingSharedText by remember { mutableStateOf<String?>(null) }
     var pendingSharedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var captureFocusTrigger by remember { mutableStateOf(0L) }
@@ -234,6 +240,39 @@ fun MainScaffold(
     var pendingDeepLinkIdeaId by remember { mutableStateOf<String?>(null) }
     var deepLinkedIdea by remember { mutableStateOf<IdeaItem?>(null) }
     var deepLinkViewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
+    var pendingFocusIdea by remember { mutableStateOf<IdeaItem?>(null) }
+    var showEnergyCheckInSheet by remember { mutableStateOf(false) }
+
+    val requestFocusForIdea: (IdeaItem) -> Unit = { idea ->
+        if (activeFocus?.ideaId == idea.id) {
+            viewModel.stopAndSaveFocusSession()
+        } else {
+            pendingFocusIdea = idea
+        }
+    }
+
+    LaunchedEffect(pagerState.settledPage) {
+        val swipedTab = FluidTab.entries[pagerState.settledPage]
+        if (selectedTab != swipedTab) {
+            selectedTab = swipedTab
+        }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (pagerState.currentPage != selectedTab.ordinal) {
+            pagerState.animateScrollToPage(selectedTab.ordinal)
+        }
+    }
+
+    LaunchedEffect(ideasState, hasShownEnergyCheckIn, launchRequest) {
+        if (!hasShownEnergyCheckIn && ideasState is UiState.Success) {
+            if (launchRequest?.hasAction == true) {
+                viewModel.markEnergyCheckInShown()
+            } else {
+                showEnergyCheckInSheet = true
+            }
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -413,15 +452,15 @@ fun MainScaffold(
                                 .fillMaxSize()
                                 .widthIn(max = 760.dp)
                         ) {
-                            AnimatedContent(
-                                targetState = selectedTab,
-                                transitionSpec = {
-                                    fadeIn(tween(tokens.animationDurationMs)) togetherWith
-                                        fadeOut(tween(tokens.animationDurationMs))
-                                },
-                                label = "tabTransition"
-                            ) { tab ->
-                                when (tab) {
+                            HorizontalPager(
+                                state = pagerState,
+                                userScrollEnabled = !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null),
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("main_tab_pager")
+                            ) { page ->
+                                when (FluidTab.entries[page]) {
                                     FluidTab.IDEAS -> IdeasScreen(
                                         ideasState = ideasState,
                                         projectsState = projectsState,
@@ -450,7 +489,7 @@ fun MainScaffold(
                                         },
                                         onCleanDraft = viewModel::cleanDraftWithGemini,
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
-                                        onToggleFocusTimer = viewModel::toggleFocusTimer,
+                                        onToggleFocusTimer = requestFocusForIdea,
                                         onReclassifyIdea = viewModel::reclassifyIdeaWithGemini,
                                         onGenerateSubtasks = viewModel::generateSubtasksForIdea,
                                         onUpdateSubtasks = viewModel::updateIdeaSubtasks,
@@ -510,7 +549,7 @@ fun MainScaffold(
                                             )
                                         },
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
-                                        onToggleFocusTimer = viewModel::toggleFocusTimer,
+                                        onToggleFocusTimer = requestFocusForIdea,
                                         onReclassifyIdea = viewModel::reclassifyIdeaWithGemini,
                                         onGenerateSubtasks = viewModel::generateSubtasksForIdea,
                                         onUpdateSubtasks = viewModel::updateIdeaSubtasks,
@@ -543,9 +582,7 @@ fun MainScaffold(
                                         allIdeas = allIdeas,
                                         onSelectEnergy = viewModel::setBioEnergyLevel,
                                         onSyncNeuralPulse = viewModel::syncBioneuralPulse,
-                                        onStartFocusIdea = { idea ->
-                                            viewModel.toggleFocusTimer(idea)
-                                        },
+                                        onStartFocusIdea = requestFocusForIdea,
                                         onOpenIdea = { idea ->
                                             deepLinkedIdea = idea
                                         },
@@ -655,7 +692,11 @@ fun MainScaffold(
                 onDelete = {
                     viewModel.deleteIdea(activeDeepLink)
                     deepLinkedIdea = null
-                }
+                },
+                onToggleComplete = { viewModel.toggleIdeaCompletion(activeDeepLink) },
+                onStartOrStopFocus = { requestFocusForIdea(activeDeepLink) },
+                isFocusActive = activeFocus?.ideaId == activeDeepLink.id,
+                focusDisplaySeconds = if (activeFocus?.ideaId == activeDeepLink.id) activeFocus?.displaySeconds ?: 0L else 0L
             )
         }
 
@@ -688,6 +729,43 @@ fun MainScaffold(
                 onDismiss = {
                     deepLinkViewingAttachment = null
                     viewModel.clearAttachmentAnalysisState()
+                }
+            )
+        }
+
+        pendingFocusIdea?.let { targetIdea ->
+            FocusModePickerSheet(
+                idea = targetIdea,
+                onStart = { mode, minutes ->
+                    viewModel.startFocusSession(
+                        idea = targetIdea,
+                        mode = mode,
+                        durationMinutes = minutes
+                    )
+                    pendingFocusIdea = null
+                },
+                onDismiss = { pendingFocusIdea = null }
+            )
+        }
+
+        if (showEnergyCheckInSheet) {
+            EnergyCheckInSheet(
+                currentLevel = bioEnergyLevel,
+                allIdeas = allIdeas,
+                onSelectEnergy = viewModel::setBioEnergyLevel,
+                onStartFocus = { idea ->
+                    showEnergyCheckInSheet = false
+                    viewModel.markEnergyCheckInShown()
+                    requestFocusForIdea(idea)
+                },
+                onOpenIdea = { idea ->
+                    showEnergyCheckInSheet = false
+                    viewModel.markEnergyCheckInShown()
+                    deepLinkedIdea = idea
+                },
+                onDismiss = {
+                    showEnergyCheckInSheet = false
+                    viewModel.markEnergyCheckInShown()
                 }
             )
         }
@@ -803,7 +881,7 @@ private fun ExpressiveTopBar(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = formatTimer(focus.elapsedSeconds),
+                                text = (if (focus.mode == FocusMode.POMODORO) "⏱ " else "") + formatTimer(focus.displaySeconds),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )

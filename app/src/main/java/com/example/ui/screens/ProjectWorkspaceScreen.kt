@@ -567,7 +567,7 @@ fun ProjectWorkspaceScreen(
                     idea = idea,
                     projectColorIndex = project.colorIndex.toInt(),
                     isFocusActive = isFocusActive,
-                    focusElapsedSeconds = if (isFocusActive) activeFocus.elapsedSeconds else 0L,
+                    focusElapsedSeconds = if (isFocusActive) activeFocus.displaySeconds else 0L,
                     isReclassifying = reclassifyingIdeaId == idea.id,
                     attachments = attachmentsByIdea[idea.id].orEmpty(),
                     resolveAttachmentFile = resolveAttachmentFile,
@@ -631,7 +631,11 @@ fun ProjectWorkspaceScreen(
             onDelete = {
                 onDeleteIdea(currentInspected)
                 inspectedIdea = null
-            }
+            },
+            onToggleComplete = { onToggleComplete(currentInspected) },
+            onStartOrStopFocus = { onToggleFocusTimer(currentInspected) },
+            isFocusActive = activeFocus?.ideaId == currentInspected.id,
+            focusDisplaySeconds = if (activeFocus?.ideaId == currentInspected.id) activeFocus.displaySeconds else 0L
         )
     }
 
