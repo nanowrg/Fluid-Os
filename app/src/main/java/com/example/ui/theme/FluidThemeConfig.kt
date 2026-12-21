@@ -9,59 +9,19 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/**
+ * Retained for DataStore backward compatibility; Fluid OS uses the unified
+ * iOS-style frosted glass design with Claro, Oscuro, and Adaptativo (Android system).
+ */
 enum class FluidThemeStyle(
     val id: String,
-    val title: String,
-    val tagline: String,
-    val swatchLight: Color,
-    val swatchDark: Color
+    val title: String
 ) {
-    OCEAN(
-        id = "ocean",
-        title = "Azul",
-        tagline = "Cobalto claro y sereno",
-        swatchLight = Color(0xFF2855CC),
-        swatchDark = Color(0xFFA8C2FF)
-    ),
-    VIOLET(
-        id = "violet",
-        title = "Violeta",
-        tagline = "Iris expresivo y creativo",
-        swatchLight = Color(0xFF6A4BC4),
-        swatchDark = Color(0xFFCBB9FF)
-    ),
-    EMERALD(
-        id = "emerald",
-        title = "Verde",
-        tagline = "Botánico y equilibrado",
-        swatchLight = Color(0xFF1F7A54),
-        swatchDark = Color(0xFF8CD9B2)
-    ),
-    CORAL(
-        id = "coral",
-        title = "Coral",
-        tagline = "Cálido, vibrante y cercano",
-        swatchLight = Color(0xFFC84B3E),
-        swatchDark = Color(0xFFFFB4A9)
-    ),
-    AMBER(
-        id = "amber",
-        title = "Ámbar",
-        tagline = "Dorado luminoso y enfocado",
-        swatchLight = Color(0xFFB86E00),
-        swatchDark = Color(0xFFFFCC78)
-    ),
-    TEAL(
-        id = "teal",
-        title = "Turquesa",
-        tagline = "Fresco, limpio y calmado",
-        swatchLight = Color(0xFF0B7478),
-        swatchDark = Color(0xFF80D5D8)
-    );
+    SAGE(id = "sage", title = "iOS Glass");
 
     companion object {
-        fun fromId(raw: String?): FluidThemeStyle =
-            entries.firstOrNull { it.id == raw } ?: OCEAN
+        @Suppress("UNUSED_PARAMETER")
+        fun fromId(raw: String?): FluidThemeStyle = SAGE
     }
 }
 
@@ -69,9 +29,9 @@ enum class ThemeAppearanceMode(
     val id: String,
     val label: String
 ) {
-    AUTO("auto", "Automático"),
     LIGHT("light", "Claro"),
-    DARK("dark", "Oscuro");
+    DARK("dark", "Oscuro"),
+    AUTO("auto", "Adaptativo");
 
     companion object {
         fun fromId(raw: String?): ThemeAppearanceMode =
@@ -88,6 +48,15 @@ data class FluidDesignTokens(
     val buttonCornerRadius: Dp,
     val borderWidth: Dp,
     val borderColor: Color,
+    val petrolAccent: Color,
+    val ringAccentWarm: Color,
+    val glassFill: Color,
+    val glassFillStrong: Color,
+    val glassFillSubtle: Color,
+    val glassBorderTop: Color,
+    val glassBorderBottom: Color,
+    val heroTextColor: Color,
+    val heroSubTextColor: Color,
     val priorityUrgentColor: Color,
     val priorityHighColor: Color,
     val priorityMediumColor: Color,
@@ -96,35 +65,38 @@ data class FluidDesignTokens(
     val warningColor: Color,
     val animationDurationMs: Int,
     val springDamping: Float,
-    val springStiffness: Float
-) {
-    val cardShape: Shape
-        get() = RoundedCornerShape(cardCornerRadius)
-
-    val chipShape: Shape
-        get() = RoundedCornerShape(50)
-
-    val buttonShape: Shape
-        get() = RoundedCornerShape(buttonCornerRadius)
-}
+    val springStiffness: Float,
+    val cardShape: Shape = RoundedCornerShape(cardCornerRadius),
+    val chipShape: Shape = RoundedCornerShape(50),
+    val buttonShape: Shape = RoundedCornerShape(buttonCornerRadius)
+)
 
 val LocalFluidTokens = staticCompositionLocalOf {
     FluidDesignTokens(
-        style = FluidThemeStyle.OCEAN,
+        style = FluidThemeStyle.SAGE,
         isDark = false,
         cardCornerRadius = 26.dp,
         chipCornerRadius = 50.dp,
-        buttonCornerRadius = 20.dp,
-        borderWidth = 0.8.dp,
-        borderColor = Color(0xFFDCE2EE),
-        priorityUrgentColor = Color(0xFFE11D48),
-        priorityHighColor = Color(0xFFD97706),
-        priorityMediumColor = Color(0xFF2855CC),
-        priorityLowColor = Color(0xFF64748B),
-        successColor = Color(0xFF059669),
+        buttonCornerRadius = 50.dp,
+        borderWidth = 0.9.dp,
+        borderColor = Color(0xFF04292E).copy(alpha = 0.08f),
+        petrolAccent = PetrolDeep,
+        ringAccentWarm = WarmRingOrange,
+        glassFill = Color.White.copy(alpha = 0.84f),
+        glassFillStrong = Color.White.copy(alpha = 0.94f),
+        glassFillSubtle = Color(0xFF04292E).copy(alpha = 0.05f),
+        glassBorderTop = Color.White,
+        glassBorderBottom = Color(0xFF04292E).copy(alpha = 0.09f),
+        heroTextColor = Color(0xFF0B1F22),
+        heroSubTextColor = Color(0xFF4A6063),
+        priorityUrgentColor = Color(0xFFD13242),
+        priorityHighColor = Color(0xFFE67822),
+        priorityMediumColor = PetrolDeep,
+        priorityLowColor = Color(0xFF536A6E),
+        successColor = Color(0xFF158A68),
         warningColor = Color(0xFFD97706),
-        animationDurationMs = 280,
+        animationDurationMs = 200,
         springDamping = Spring.DampingRatioLowBouncy,
-        springStiffness = Spring.StiffnessMediumLow
+        springStiffness = Spring.StiffnessMedium
     )
 }

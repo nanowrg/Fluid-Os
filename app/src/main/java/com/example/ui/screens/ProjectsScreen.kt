@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,11 +87,14 @@ import com.example.data.model.SuggestedProject
 import com.example.ui.components.FluidCard
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.ProjectIconOptions
+import com.example.ui.components.SageCircularProgressRing
 import com.example.ui.components.projectIconForKey
 import com.example.ui.theme.LocalFluidTokens
+import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun ProjectsScreen(
@@ -212,15 +216,16 @@ fun ProjectsScreen(
             val shellPadding = LocalFluidContentPadding.current
             Scaffold(
                 containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 floatingActionButton = {
                     FloatingActionButton(
                         onClick = { showCreateSheet = true },
-                        shape = tokens.buttonShape,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        elevation = FloatingActionButtonDefaults.elevation(),
+                        shape = CircleShape,
+                        containerColor = if (tokens.isDark) Color(0xFFECF4F2) else PetrolDeep,
+                        contentColor = if (tokens.isDark) PetrolDeep else Color.White,
+                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
                         modifier = Modifier
-                            .padding(bottom = shellPadding.calculateBottomPadding())
+                            .padding(bottom = shellPadding.calculateBottomPadding() + 6.dp)
                             .testTag("new_project_button")
                     ) {
                         Icon(
@@ -237,22 +242,26 @@ fun ProjectsScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = shellPadding.calculateTopPadding() + 8.dp,
+                        top = shellPadding.calculateTopPadding() + 4.dp,
                         bottom = shellPadding.calculateBottomPadding() + 88.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item(key = "header") {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = "Proyectos",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.heroTextColor
                             )
                             Text(
-                                text = "Toca un proyecto para abrir su espacio de trabajo con todas sus tareas.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Toca un proyecto para abrir su espacio de trabajo y foco.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.heroSubTextColor
                             )
                         }
                     }
@@ -376,7 +385,11 @@ fun ProjectsScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(items = stats.projectBreakdown, key = { _, item -> item.project.id }) { _, item ->
+                        itemsIndexed(
+                            items = stats.projectBreakdown,
+                            key = { _, item -> item.project.id },
+                            contentType = { _, _ -> "project_card" }
+                        ) { _, item ->
                             ProjectItemCard(
                                 item = item,
                                 onOpen = {
@@ -567,21 +580,45 @@ private fun ProjectItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val completionRatio = if (item.totalIdeas > 0) {
+                    item.completedIdeas.toFloat() / item.totalIdeas.toFloat()
+                } else 0f
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Schedule,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "${item.totalMinutes} min dedicados",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (tokens.isDark) Color.White.copy(alpha = 0.12f) else PetrolDeep)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${item.totalMinutes} min",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
+                    SageCircularProgressRing(
+                        progress = completionRatio,
+                        size = 32.dp,
+                        strokeWidth = 3.5.dp,
+                        accentColor = swatch
+                    ) {
+                        Text(
+                            text = "${(completionRatio * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
 
                 if (item.isAbandoned) {

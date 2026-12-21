@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -20,7 +21,7 @@ import androidx.core.view.WindowCompat
 
 @Composable
 fun FluidOsTheme(
-    themeStyle: FluidThemeStyle = FluidThemeStyle.OCEAN,
+    themeStyle: FluidThemeStyle = FluidThemeStyle.SAGE,
     appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     content: @Composable () -> Unit
 ) {
@@ -31,9 +32,11 @@ fun FluidOsTheme(
         ThemeAppearanceMode.DARK -> true
     }
 
-    val targetScheme: ColorScheme = colorSchemeForPalette(themeStyle, isDark)
+    val targetScheme: ColorScheme = remember(themeStyle, isDark) {
+        colorSchemeForPalette(themeStyle, isDark)
+    }
 
-    val animSpec = tween<Color>(durationMillis = 320)
+    val animSpec = remember { tween<Color>(durationMillis = 220) }
     val primary by animateColorAsState(targetScheme.primary, animSpec, label = "primary")
     val onPrimary by animateColorAsState(targetScheme.onPrimary, animSpec, label = "onPrimary")
     val primaryContainer by animateColorAsState(targetScheme.primaryContainer, animSpec, label = "primaryContainer")
@@ -96,30 +99,43 @@ fun FluidOsTheme(
         onErrorContainer = onErrorContainer
     )
 
-    val tokens = FluidDesignTokens(
-        style = themeStyle,
-        isDark = isDark,
-        cardCornerRadius = 26.dp,
-        chipCornerRadius = 50.dp,
-        buttonCornerRadius = 20.dp,
-        borderWidth = 0.8.dp,
-        borderColor = outlineVariant.copy(alpha = 0.65f),
-        priorityUrgentColor = if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48),
-        priorityHighColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
-        priorityMediumColor = primary,
-        priorityLowColor = onSurfaceVariant,
-        successColor = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
-        warningColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
-        animationDurationMs = 280,
-        springDamping = Spring.DampingRatioLowBouncy,
-        springStiffness = Spring.StiffnessMediumLow
-    )
+    val tokens = remember(themeStyle, isDark, primary, onSurfaceVariant) {
+        FluidDesignTokens(
+            style = themeStyle,
+            isDark = isDark,
+            cardCornerRadius = 26.dp,
+            chipCornerRadius = 50.dp,
+            buttonCornerRadius = 50.dp,
+            borderWidth = 0.9.dp,
+            borderColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF04292E).copy(alpha = 0.08f),
+            petrolAccent = PetrolDeep,
+            ringAccentWarm = if (isDark) WarmRingAmber else WarmRingOrange,
+            glassFill = if (isDark) Color(0xFF141D20).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.84f),
+            glassFillStrong = if (isDark) Color(0xFF1C272B).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.95f),
+            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF04292E).copy(alpha = 0.05f),
+            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.98f),
+            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.05f) else Color(0xFF04292E).copy(alpha = 0.09f),
+            heroTextColor = if (isDark) Color(0xFFF3F7F7) else Color(0xFF0B1F22),
+            heroSubTextColor = if (isDark) Color(0xFF9FB2B5) else Color(0xFF4A6063),
+            priorityUrgentColor = if (isDark) Color(0xFFFF6B7A) else Color(0xFFD13242),
+            priorityHighColor = if (isDark) WarmRingAmber else Color(0xFFE67822),
+            priorityMediumColor = if (isDark) Color(0xFF8CD0CC) else PetrolDeep,
+            priorityLowColor = onSurfaceVariant,
+            successColor = if (isDark) Color(0xFF4BD4A5) else Color(0xFF158A68),
+            warningColor = if (isDark) WarmRingAmber else Color(0xFFD97706),
+            animationDurationMs = 200,
+            springDamping = Spring.DampingRatioLowBouncy,
+            springStiffness = Spring.StiffnessMedium
+        )
+    }
 
-    val expressiveShapes = Shapes(
-        small = RoundedCornerShape(16.dp),
-        medium = RoundedCornerShape(24.dp),
-        large = RoundedCornerShape(30.dp)
-    )
+    val expressiveShapes = remember {
+        Shapes(
+            small = RoundedCornerShape(18.dp),
+            medium = RoundedCornerShape(24.dp),
+            large = RoundedCornerShape(30.dp)
+        )
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

@@ -80,11 +80,17 @@ import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.PendingAttachmentsRow
 import com.example.ui.components.ProjectIdeaCard
+import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.LocalFluidTokens
+import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import java.io.File
 import java.util.Calendar
 
@@ -299,12 +305,12 @@ fun ProjectWorkspaceScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = shellPadding.calculateTopPadding() + 6.dp,
-            bottom = shellPadding.calculateBottomPadding() + 20.dp
+            top = shellPadding.calculateTopPadding() + 2.dp,
+            bottom = shellPadding.calculateBottomPadding() + 16.dp
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Minimal single-row project header
+        // Minimal glass project header
         item(key = "workspace_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -312,19 +318,18 @@ fun ProjectWorkspaceScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    IconButton(
+                    SageGlassCircleButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Volver a proyectos",
+                        visualSize = 38.dp,
+                        iconSize = 18.dp,
                         onClick = onBack,
-                        modifier = Modifier.testTag("workspace_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Volver a proyectos"
-                        )
-                    }
+                        testTag = "workspace_back_button"
+                    )
                     Box(
                         modifier = Modifier
                             .size(10.dp)
@@ -333,7 +338,8 @@ fun ProjectWorkspaceScreen(
                     Text(
                         text = project.name,
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.heroTextColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -341,33 +347,32 @@ fun ProjectWorkspaceScreen(
                     Text(
                         text = "(${projectIdeas.size})",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = tokens.heroSubTextColor
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Surface(
                         onClick = { onToggleProjectFocus(project) },
                         shape = tokens.chipShape,
-                        color = if (isProjectFocusActive) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
+                        color = if (isProjectFocusActive) MaterialTheme.colorScheme.error else PetrolDeep,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("workspace_project_focus_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = if (isProjectFocusActive) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
                                 contentDescription = if (isProjectFocusActive) "Detener focus del proyecto" else "Iniciar focus del proyecto",
-                                tint = if (isProjectFocusActive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = if (isProjectFocusActive) {
@@ -376,37 +381,34 @@ fun ProjectWorkspaceScreen(
                                     "Focus"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (isProjectFocusActive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                                color = Color.White
                             )
                         }
                     }
-                    IconButton(
+                    SageGlassCircleButton(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = "Buscar o filtrar",
+                        visualSize = 36.dp,
+                        iconSize = 18.dp,
+                        tint = if (showSearchControls) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         onClick = { showSearchControls = !showSearchControls },
-                        modifier = Modifier.testTag("workspace_toggle_search_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Buscar o filtrar",
-                            tint = if (showSearchControls) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(onClick = onEditProject) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Editar proyecto",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = onDeleteProject) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Eliminar proyecto",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                        testTag = "workspace_toggle_search_button"
+                    )
+                    SageGlassCircleButton(
+                        icon = Icons.Outlined.Edit,
+                        contentDescription = "Editar proyecto",
+                        visualSize = 36.dp,
+                        iconSize = 17.dp,
+                        onClick = onEditProject
+                    )
+                    SageGlassCircleButton(
+                        icon = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Eliminar proyecto",
+                        visualSize = 36.dp,
+                        iconSize = 17.dp,
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onDeleteProject
+                    )
                 }
             }
         }
@@ -415,13 +417,13 @@ fun ProjectWorkspaceScreen(
             item(key = "workspace_active_project_focus") {
                 FluidCard(
                     modifier = Modifier.fillMaxWidth(),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                    accentBorderColor = MaterialTheme.colorScheme.primary
+                    containerColor = if (tokens.isDark) Color(0xFF17363A) else PetrolDeep,
+                    accentBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.25f)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -429,18 +431,18 @@ fun ProjectWorkspaceScreen(
                             Text(
                                 text = "Focus en ${project.name} · ${activeFocus.mode.labelEs}",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${formatTimer(activeFocus.displaySeconds)} · ${activeFocus.completedDuringSession} completadas en esta sesión",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                color = Color.White.copy(alpha = 0.80f)
                             )
                         }
                         TextButton(onClick = { onToggleProjectFocus(project) }) {
-                            Text("Terminar", color = MaterialTheme.colorScheme.error)
+                            Text("Terminar", color = Color(0xFFFFB45C))
                         }
                     }
                 }
@@ -547,7 +549,13 @@ fun ProjectWorkspaceScreen(
                                     )
                                 },
                                 singleLine = true,
-                                shape = tokens.buttonShape,
+                                shape = RoundedCornerShape(28.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF04292E).copy(alpha = 0.035f),
+                                    unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF04292E).copy(alpha = 0.045f),
+                                    focusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.34f) else PetrolDeep.copy(alpha = 0.45f),
+                                    unfocusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF04292E).copy(alpha = 0.12f)
+                                ),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = { submitCapture() }),
                                 trailingIcon = {
@@ -659,7 +667,11 @@ fun ProjectWorkspaceScreen(
                 }
             }
         } else {
-            itemsIndexed(items = visibleIdeas, key = { _, item -> item.id }) { _, idea ->
+            itemsIndexed(
+                items = visibleIdeas,
+                key = { _, item -> item.id },
+                contentType = { _, _ -> "project_idea_card" }
+            ) { _, idea ->
                 val isFocusActive = activeFocus?.ideaId == idea.id
                 ProjectIdeaCard(
                     idea = idea,

@@ -3,14 +3,17 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -40,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +51,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BioEnergyLevel
@@ -80,41 +86,32 @@ fun FluidBackdrop(
     isFocusActive: Boolean = false
 ) {
     val tokens = LocalFluidTokens.current
-    val bgColor = MaterialTheme.colorScheme.background
-    val basePrimary = MaterialTheme.colorScheme.primary
-    val baseTertiary = MaterialTheme.colorScheme.tertiary
+    val bgBase = if (tokens.isDark) Color(0xFF070B0D) else Color(0xFFEEF3F2)
+    val bgTopRight = if (tokens.isDark) Color(0xFF142428) else Color(0xFFFFFFFF)
+    val bgBottomLeft = if (tokens.isDark) Color(0xFF0D1B1F) else Color(0xFFE0EAE8)
+    val bgDeepCorner = if (tokens.isDark) Color(0xFF030506) else Color(0xFFD3E1DF)
 
-    val targetPrimary = when {
-        isFocusActive -> basePrimary
-        bioEnergyLevel == BioEnergyLevel.HIGH -> basePrimary
-        bioEnergyLevel == BioEnergyLevel.LOW -> baseTertiary
-        else -> basePrimary
+    val bioTintTarget = when {
+        isFocusActive -> if (tokens.isDark) Color(0xFF1A474A) else Color(0xFFBCD6D3)
+        bioEnergyLevel == BioEnergyLevel.HIGH -> if (tokens.isDark) Color(0xFF163D40) else Color(0xFFC6DCD9)
+        bioEnergyLevel == BioEnergyLevel.LOW -> if (tokens.isDark) Color(0xFF102327) else Color(0xFFD6E2E1)
+        else -> if (tokens.isDark) Color(0xFF132D31) else Color(0xFFCDE0DE)
     }
-    val targetTertiary = when (bioEnergyLevel) {
-        BioEnergyLevel.HIGH -> baseTertiary
-        BioEnergyLevel.BALANCED -> baseTertiary
-        BioEnergyLevel.LOW -> basePrimary.copy(alpha = 0.7f)
-    }
-    val animPrimary by animateColorAsState(
-        targetValue = targetPrimary,
-        animationSpec = tween(durationMillis = 650),
-        label = "bioBackdropPrimary"
-    )
-    val animTertiary by animateColorAsState(
-        targetValue = targetTertiary,
-        animationSpec = tween(durationMillis = 650),
-        label = "bioBackdropTertiary"
+    val animBioTint by animateColorAsState(
+        targetValue = bioTintTarget,
+        animationSpec = tween(durationMillis = 700),
+        label = "sageBioTint"
     )
 
     val transition = rememberInfiniteTransition(label = "bioAuraTransition")
     val breathDuration = when {
-        isFocusActive -> 3200
-        bioEnergyLevel == BioEnergyLevel.HIGH -> 4200
-        bioEnergyLevel == BioEnergyLevel.BALANCED -> 6200
-        else -> 7800
+        isFocusActive -> 3600
+        bioEnergyLevel == BioEnergyLevel.HIGH -> 4800
+        bioEnergyLevel == BioEnergyLevel.BALANCED -> 6800
+        else -> 8600
     }
     val breatheAlpha by transition.animateFloat(
-        initialValue = if (isFocusActive) 0.58f else 0.78f,
+        initialValue = if (isFocusActive) 0.72f else 0.86f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = breathDuration, easing = FastOutSlowInEasing),
@@ -123,58 +120,72 @@ fun FluidBackdrop(
         label = "auraBreathFactor"
     )
     val drift by transition.animateFloat(
-        initialValue = -0.04f,
-        targetValue = 0.04f,
+        initialValue = -0.025f,
+        targetValue = 0.025f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = breathDuration * 2, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "auraDrift"
     )
-    val energyScale = when (bioEnergyLevel) {
-        BioEnergyLevel.HIGH -> 1.24f
-        BioEnergyLevel.BALANCED -> 0.96f
-        BioEnergyLevel.LOW -> 0.72f
-    }
-    val baseSecondary = MaterialTheme.colorScheme.secondary
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgColor)
+            .background(bgBase)
             .drawWithCache {
-                val primaryAlpha = (if (tokens.isDark) 0.16f else 0.11f) * energyScale
-                val tertiaryAlpha = (if (tokens.isDark) 0.125f else 0.085f) * energyScale
-                val balanceAlpha = (if (tokens.isDark) 0.09f else 0.055f) * (if (bioEnergyLevel == BioEnergyLevel.BALANCED) 1.25f else 0.85f)
-
-                val primaryBrush = Brush.radialGradient(
-                    colors = listOf(
-                        animPrimary.copy(alpha = primaryAlpha.coerceIn(0.04f, 0.28f)),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * (0.84f + drift), size.height * (0.10f - drift * 0.6f)),
-                    radius = size.maxDimension * 0.58f
+                val baseDiag = Brush.linearGradient(
+                    colors = listOf(bgDeepCorner, bgBase, bgTopRight),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
                 )
-                val tertiaryBrush = Brush.radialGradient(
+                val mistTopRight = Brush.radialGradient(
                     colors = listOf(
-                        animTertiary.copy(alpha = tertiaryAlpha.coerceIn(0.03f, 0.22f)),
+                        bgTopRight.copy(alpha = if (tokens.isDark) 0.42f else 0.90f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * (0.12f - drift), size.height * (0.82f + drift * 0.5f)),
-                    radius = size.maxDimension * 0.54f
+                    center = Offset(size.width * 0.88f, size.height * 0.14f),
+                    radius = size.maxDimension * 0.72f
                 )
-                val equilibriumBrush = Brush.radialGradient(
+                val mistBottomLeft = Brush.radialGradient(
                     colors = listOf(
-                        baseSecondary.copy(alpha = balanceAlpha.coerceIn(0.025f, 0.16f)),
+                        bgBottomLeft.copy(alpha = if (tokens.isDark) 0.34f else 0.72f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.50f, size.height * (0.46f + drift * 0.8f)),
+                    center = Offset(size.width * 0.16f, size.height * 0.78f),
+                    radius = size.maxDimension * 0.68f
+                )
+                val petrolAnchor = Brush.radialGradient(
+                    colors = listOf(
+                        animBioTint.copy(alpha = if (tokens.isDark) 0.46f else 0.50f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.14f, size.height * 0.22f),
                     radius = size.maxDimension * 0.62f
                 )
+                val bottomRightAnchor = Brush.radialGradient(
+                    colors = listOf(
+                        bgDeepCorner.copy(alpha = if (tokens.isDark) 0.65f else 0.44f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.86f),
+                    radius = size.maxDimension * 0.56f
+                )
                 onDrawBehind {
-                    drawRect(brush = equilibriumBrush, alpha = 0.85f + 0.15f * breatheAlpha)
-                    drawRect(brush = primaryBrush, alpha = breatheAlpha)
-                    drawRect(brush = tertiaryBrush, alpha = breatheAlpha)
+                    val dx = size.width * drift
+                    val dy = size.height * drift * 0.5f
+                    val alphaNow = breatheAlpha
+                    drawRect(brush = baseDiag)
+                    withTransform({ translate(left = dx, top = -dy) }) {
+                        drawRect(brush = mistTopRight, alpha = 0.90f + 0.10f * alphaNow)
+                    }
+                    withTransform({ translate(left = -dx, top = dy * 0.6f) }) {
+                        drawRect(brush = mistBottomLeft, alpha = 0.90f + 0.10f * alphaNow)
+                    }
+                    withTransform({ translate(left = dx * 0.5f, top = dy * 0.5f) }) {
+                        drawRect(brush = petrolAnchor, alpha = alphaNow)
+                    }
+                    drawRect(brush = bottomRightAnchor)
                 }
             }
     )
@@ -190,27 +201,81 @@ fun FluidCard(
 ) {
     val tokens = LocalFluidTokens.current
     val shape = tokens.cardShape
-    val resolvedBorderColor = accentBorderColor ?: tokens.borderColor
-    val animBg by animateColorAsState(
-        targetValue = containerColor,
-        animationSpec = tween(tokens.animationDurationMs),
-        label = "cardBg"
-    )
+    val useCustomTint = containerColor != MaterialTheme.colorScheme.surface
 
-    Surface(
-        modifier = modifier
-            .clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = shape,
-        color = animBg,
-        tonalElevation = 2.dp,
-        shadowElevation = if (tokens.isDark) 0.dp else 1.5.dp,
-        border = BorderStroke(
-            width = if (accentBorderColor != null) 1.5.dp else tokens.borderWidth,
-            color = resolvedBorderColor
+    val glassBrush = remember(tokens.isDark, useCustomTint, containerColor) {
+        if (useCustomTint) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    containerColor.copy(alpha = if (tokens.isDark) 0.86f else 0.82f),
+                    containerColor.copy(alpha = if (tokens.isDark) 0.72f else 0.68f)
+                )
+            )
+        } else if (tokens.isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF1A2428).copy(alpha = 0.82f),
+                    Color(0xFF121A1E).copy(alpha = 0.86f),
+                    Color(0xFF0E1518).copy(alpha = 0.90f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.94f),
+                    Color.White.copy(alpha = 0.84f),
+                    Color(0xFFF3F7F6).copy(alpha = 0.80f)
+                )
+            )
+        }
+    }
+
+    val borderBrush = remember(accentBorderColor, tokens.glassBorderTop, tokens.glassBorderBottom) {
+        if (accentBorderColor != null) {
+            Brush.verticalGradient(listOf(accentBorderColor, accentBorderColor.copy(alpha = 0.55f)))
+        } else {
+            Brush.verticalGradient(listOf(tokens.glassBorderTop, tokens.glassBorderBottom))
+        }
+    }
+    val borderWidth = if (accentBorderColor != null) 1.4.dp else tokens.borderWidth
+
+    if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (isPressed) 0.980f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "cardPressScale"
         )
-    ) {
-        Box(content = content)
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(shape)
+                .background(brush = glassBrush)
+                .border(width = borderWidth, brush = borderBrush, shape = shape),
+            shape = shape,
+            color = Color.Transparent,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            Box(content = content)
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(brush = glassBrush)
+                .border(width = borderWidth, brush = borderBrush, shape = shape),
+            content = content
+        )
     }
 }
 

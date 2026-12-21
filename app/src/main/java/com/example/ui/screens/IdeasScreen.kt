@@ -100,11 +100,21 @@ import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.PendingAttachmentsRow
 import com.example.ui.components.formatShortDateEs
 import com.example.ui.components.formatTimer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.SageCircularProgressRing
+import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.theme.LocalFluidTokens
+import com.example.ui.theme.PetrolDeep
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 
 private const val CAPTURE_MODE_UNCATEGORIZED = ""
 
@@ -316,6 +326,26 @@ fun IdeasScreen(
     }
 
     val shellPadding = LocalFluidContentPadding.current
+    val greetingText = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Buenos días"
+            in 12..19 -> "Buenas tardes"
+            else -> "Buenas noches"
+        }
+    }
+    val todayDateLine = remember {
+        SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("es-ES"))
+            .format(Calendar.getInstance().time)
+            .replaceFirstChar { it.titlecase(Locale.forLanguageTag("es-ES")) }
+    }
+    val totalUncategorized = uncategorizedIdeas.size
+    val totalAllIdeas = allIdeas.size
+    val totalAllCompleted = remember(allIdeas) { allIdeas.count { it.completed } }
+    val completionRatio = if (totalAllIdeas > 0) totalAllCompleted.toFloat() / totalAllIdeas.toFloat() else 0f
+    val inboxProgress = if (totalUncategorized > 0) completedCount.toFloat() / totalUncategorized.toFloat() else 0f
+    val attachmentIdeasCount = remember(allIdeas, attachmentsByIdea) {
+        allIdeas.count { !attachmentsByIdea[it.id].isNullOrEmpty() }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -324,16 +354,38 @@ fun IdeasScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = shellPadding.calculateTopPadding() + 8.dp,
-            bottom = shellPadding.calculateBottomPadding() + 20.dp
+            top = shellPadding.calculateTopPadding() + 4.dp,
+            bottom = shellPadding.calculateBottomPadding() + 18.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Minimalist Quick Capture Card
+        // Editorial Greeting Header (mirrors reference Phone #1)
+        item(key = "hero_greeting") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "$greetingText, tu mente en calma",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.heroTextColor
+                )
+                Text(
+                    text = todayDateLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.heroSubTextColor
+                )
+            }
+        }
+
+        // Frosted Pill Quick Capture Card
         item(key = "quick_capture") {
             FluidCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedTextField(
@@ -342,7 +394,8 @@ fun IdeasScreen(
                         placeholder = {
                             Text(
                                 text = "Anota una idea rápida…",
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
                         trailingIcon = {
@@ -371,7 +424,13 @@ fun IdeasScreen(
                             }
                         },
                         maxLines = 4,
-                        shape = tokens.buttonShape,
+                        shape = RoundedCornerShape(28.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF04292E).copy(alpha = 0.035f),
+                            unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF04292E).copy(alpha = 0.045f),
+                            focusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.34f) else PetrolDeep.copy(alpha = 0.45f),
+                            unfocusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF04292E).copy(alpha = 0.12f)
+                        ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { submitCapture() }),
                         modifier = Modifier
@@ -600,7 +659,176 @@ fun IdeasScreen(
             }
         }
 
-        // Minimalist Inbox Header + Pending/Completed toggle
+        // Horizontal Snapshot Stats Row (mirrors reference Phone #1 orange ring cards)
+        item(key = "today_stats_strip") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Resumen de hoy",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.heroTextColor,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item(key = "stat_pending") {
+                        FluidCard(modifier = Modifier.width(138.dp)) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Pendientes",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "$pendingCount",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (pendingCount == 0) "Libre" else "Bandeja",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .background(
+                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else PetrolDeep,
+                                                RoundedCornerShape(50)
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                    SageCircularProgressRing(
+                                        progress = if (totalUncategorized > 0) pendingCount.toFloat() / totalUncategorized.toFloat() else 0f,
+                                        size = 34.dp,
+                                        strokeWidth = 3.8.dp,
+                                        accentColor = tokens.ringAccentWarm
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Lightbulb,
+                                            contentDescription = null,
+                                            tint = tokens.ringAccentWarm,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "stat_progress") {
+                        FluidCard(modifier = Modifier.width(138.dp)) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Progreso total",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${(completionRatio * 100).toInt()}%",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$totalAllCompleted/$totalAllIdeas",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .background(
+                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else PetrolDeep,
+                                                RoundedCornerShape(50)
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                    SageCircularProgressRing(
+                                        progress = completionRatio,
+                                        size = 34.dp,
+                                        strokeWidth = 3.8.dp,
+                                        accentColor = tokens.successColor
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = tokens.successColor,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "stat_attachments") {
+                        FluidCard(modifier = Modifier.width(138.dp)) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Con adjuntos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "$attachmentIdeasCount",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Archivos",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .background(
+                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else PetrolDeep,
+                                                RoundedCornerShape(50)
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                    SageCircularProgressRing(
+                                        progress = inboxProgress,
+                                        size = 34.dp,
+                                        strokeWidth = 3.8.dp,
+                                        accentColor = tokens.ringAccentWarm
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AttachFile,
+                                            contentDescription = null,
+                                            tint = tokens.ringAccentWarm,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Minimalist Inbox Header + Pending/Completed pill toggle
         item(key = "inbox_header") {
             Row(
                 modifier = Modifier
@@ -613,46 +841,39 @@ fun IdeasScreen(
                     Text(
                         text = "Bandeja",
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.heroTextColor
                     )
                     Text(
                         text = "Ideas sin categoría",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = tokens.heroSubTextColor
                     )
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (pendingCount > 0 && !showCompleted) {
-                        IconButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showTriageSheet = true
-                            },
-                            modifier = Modifier.testTag("open_inbox_triage_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = "Procesar bandeja rápidamente",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        SageGlassCircleButton(
+                            icon = Icons.Outlined.Tune,
+                            contentDescription = "Procesar bandeja rápidamente",
+                            visualSize = 36.dp,
+                            iconSize = 18.dp,
+                            onClick = { showTriageSheet = true },
+                            testTag = "open_inbox_triage_button"
+                        )
                     }
                     if (pendingOfflineCount > 0 && isOnline) {
-                        IconButton(
+                        SageGlassCircleButton(
+                            icon = Icons.Outlined.Refresh,
+                            contentDescription = "Sincronizar $pendingOfflineCount offline con Gemini",
+                            visualSize = 36.dp,
+                            iconSize = 18.dp,
                             onClick = onSyncPendingOffline,
-                            modifier = Modifier.testTag("sync_pending_ai_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Sincronizar $pendingOfflineCount offline con Gemini",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                            testTag = "sync_pending_ai_button"
+                        )
                     }
                     FilterChip(
                         selected = !showCompleted,
@@ -748,10 +969,15 @@ fun IdeasScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(items = visibleIdeas, key = { _, item -> item.id }) { _, idea ->
+                    itemsIndexed(
+                        items = visibleIdeas,
+                        key = { _, item -> item.id },
+                        contentType = { _, _ -> "idea_card" }
+                    ) { _, idea ->
                         val isFocusActive = activeFocus?.ideaId == idea.id
                         MinimalIdeaCard(
                             idea = idea,
+                            nowMillis = nowMillis,
                             isFocusActive = isFocusActive,
                             focusElapsedSeconds = if (isFocusActive) activeFocus.displaySeconds else 0L,
                             attachments = attachmentsByIdea[idea.id].orEmpty(),
@@ -906,6 +1132,7 @@ fun IdeasScreen(
 @Composable
 private fun MinimalIdeaCard(
     idea: IdeaItem,
+    nowMillis: Long,
     isFocusActive: Boolean,
     focusElapsedSeconds: Long,
     attachments: List<IdeaAttachment> = emptyList(),
@@ -979,7 +1206,7 @@ private fun MinimalIdeaCard(
                     val metaParts = buildList {
                         add(if (idea.completed) "Hecha" else "Pendiente")
                         if (idea.dueAtMillis > 0L) {
-                            val isOverdue = !idea.completed && idea.dueAtMillis < System.currentTimeMillis()
+                            val isOverdue = !idea.completed && idea.dueAtMillis < nowMillis
                             add((if (isOverdue) "Venció " else "Vence ") + formatShortDateEs(idea.dueAtMillis))
                         }
                         if (idea.reminderEnabled && idea.reminderAtMillis > 0L) {

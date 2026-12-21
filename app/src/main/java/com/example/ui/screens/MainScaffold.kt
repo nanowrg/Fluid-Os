@@ -2,23 +2,31 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,16 +36,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -85,12 +92,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -129,9 +140,10 @@ import com.example.ui.components.FocusModePickerSheet
 import com.example.ui.components.FocusTarget
 import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.LocalFluidContentPadding
+import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.components.formatTimer
-import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
+import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
@@ -487,6 +499,10 @@ fun MainScaffold(
                                 state = pagerState,
                                 userScrollEnabled = !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null),
                                 beyondViewportPageCount = 1,
+                                flingBehavior = PagerDefaults.flingBehavior(
+                                    state = pagerState,
+                                    snapPositionalThreshold = 0.32f
+                                ),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("main_tab_pager")
@@ -632,9 +648,8 @@ fun MainScaffold(
                                         userEmail = userEmail,
                                         isOnline = isOnline,
                                         pendingOfflineIdeasCount = pendingOfflineCount,
-                                        onSelectThemeStyle = { style: FluidThemeStyle ->
-                                            scope.launch { preferencesRepository.setThemeStyle(style) }
-                                        },
+                                        totalIdeasCount = allIdeas.size,
+                                        totalProjectsCount = allProjects.size,
                                         onSelectAppearanceMode = { mode: ThemeAppearanceMode ->
                                             scope.launch { preferencesRepository.setAppearanceMode(mode) }
                                         },
@@ -825,82 +840,74 @@ private fun ExpressiveTopBar(
     onDismissBanner: () -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    val glassChipFill = if (tokens.isDark) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color.White.copy(alpha = 0.56f)
+    val glassChipBorder = remember(tokens.isDark) {
+        if (tokens.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.78f)
     }
-    val glassChipBorder = if (tokens.isDark) {
-        Color.White.copy(alpha = 0.16f)
-    } else {
-        Color.White.copy(alpha = 0.78f)
-    }
+    val cutoutTopPadding = WindowInsets.displayCutout
+        .only(WindowInsetsSides.Top)
+        .asPaddingValues()
+        .calculateTopPadding()
+        .coerceAtMost(14.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(
-                WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-            )
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .padding(top = cutoutTopPadding + 4.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_fluid_os_icon),
                     contentDescription = "Fluid OS",
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .border(
-                            width = 1.dp,
+                            width = 0.9.dp,
                             color = glassChipBorder,
                             shape = CircleShape
                         ),
                     contentScale = ContentScale.Crop
                 )
-                Column {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (isSymbiosisActive) {
-                            val pulseTransition = rememberInfiniteTransition(label = "topBarBioPulse")
-                            val pulseAlpha by pulseTransition.animateFloat(
-                                initialValue = 0.35f,
-                                targetValue = 1f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "topBarDotAlpha"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha))
-                            )
-                        }
-                    }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.heroTextColor
                     )
+                    if (isSymbiosisActive) {
+                        val pulseTransition = rememberInfiniteTransition(label = "topBarBioPulse")
+                        val pulseAlpha by pulseTransition.animateFloat(
+                            initialValue = 0.35f,
+                            targetValue = 1f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                                repeatMode = RepeatMode.Reverse
+                            ),
+                            label = "topBarDotAlpha"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .graphicsLayer { alpha = pulseAlpha }
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
                 }
             }
 
@@ -912,19 +919,20 @@ private fun ExpressiveTopBar(
                     Surface(
                         onClick = onStopFocus,
                         shape = tokens.chipShape,
-                        color = MaterialTheme.colorScheme.errorContainer,
+                        color = PetrolDeep,
+                        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.25f)),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Stop,
                                 contentDescription = "Guardar foco",
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(16.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = buildString {
@@ -935,52 +943,42 @@ private fun ExpressiveTopBar(
                                     }
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer
+                                color = Color.White
                             )
                         }
                     }
                 }
 
-                Surface(
+                SageGlassCircleButton(
+                    icon = when {
+                        !isAuthenticated -> Icons.Outlined.PhoneAndroid
+                        isOnline -> Icons.Outlined.CloudDone
+                        else -> Icons.Outlined.CloudOff
+                    },
+                    contentDescription = when {
+                        !isAuthenticated -> "Modo local"
+                        isOnline -> "Sincronizado en la nube"
+                        else -> "Sin conexión"
+                    },
+                    tint = when {
+                        !isAuthenticated -> MaterialTheme.colorScheme.onSurface
+                        isOnline -> tokens.successColor
+                        else -> tokens.warningColor
+                    },
+                    visualSize = 38.dp,
+                    iconSize = 18.dp,
                     onClick = onOpenSettings,
-                    shape = tokens.chipShape,
-                    color = glassChipFill,
-                    border = BorderStroke(
-                        width = 0.9.dp,
-                        color = glassChipBorder
-                    ),
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                !isAuthenticated -> Icons.Outlined.PhoneAndroid
-                                isOnline -> Icons.Outlined.CloudDone
-                                else -> Icons.Outlined.CloudOff
-                            },
-                            contentDescription = null,
-                            tint = when {
-                                !isAuthenticated -> MaterialTheme.colorScheme.onSecondaryContainer
-                                isOnline -> tokens.successColor
-                                else -> tokens.warningColor
-                            },
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = when {
-                                !isAuthenticated -> "Local"
-                                isOnline -> "Cloud"
-                                else -> "Offline"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+                    testTag = "topbar_sync_button"
+                )
+
+                SageGlassCircleButton(
+                    icon = Icons.Outlined.Settings,
+                    contentDescription = "Ajustes",
+                    visualSize = 38.dp,
+                    iconSize = 18.dp,
+                    onClick = onOpenSettings,
+                    testTag = "topbar_settings_button"
+                )
             }
         }
 
@@ -993,8 +991,9 @@ private fun ExpressiveTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clip(RoundedCornerShape(50))
+                    .background(PetrolDeep.copy(alpha = 0.92f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
                     .clickable(onClick = onDismissBanner)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1003,7 +1002,7 @@ private fun ExpressiveTopBar(
                 Text(
                     text = statusBanner.orEmpty(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -1019,133 +1018,133 @@ private fun ExpressiveBottomBar(
     onSelectTab: (FluidTab) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    val pillShape = RoundedCornerShape(36.dp)
-    val itemShape = RoundedCornerShape(28.dp)
+    val haptic = LocalHapticFeedback.current
+    val outerShape = remember { RoundedCornerShape(40.dp) }
+    val activePillShape = remember { RoundedCornerShape(50) }
 
-    val glassSurfaceBrush = if (tokens.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.16f),
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
-                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.56f)
-            )
-        )
+    val dockBg = if (tokens.isDark) Color(0xFF121A1D).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.92f)
+    val dockBorder = if (tokens.isDark) {
+        Color.White.copy(alpha = 0.16f)
     } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.72f),
-                Color.White.copy(alpha = 0.42f),
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.50f)
-            )
-        )
-    }
-
-    val glassBorderBrush = if (tokens.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.06f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.92f),
-                Color.White.copy(alpha = 0.48f),
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
-            )
-        )
-    }
-
-    val activePillBrush = if (tokens.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.36f),
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.76f),
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-            )
-        )
-    }
-
-    val activeRimColor = if (tokens.isDark) {
-        Color.White.copy(alpha = 0.26f)
-    } else {
-        Color.White.copy(alpha = 0.85f)
+        Color(0xFF04292E).copy(alpha = 0.10f)
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .shadow(
-                    elevation = if (tokens.isDark) 14.dp else 18.dp,
-                    shape = pillShape,
-                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (tokens.isDark) 0.22f else 0.14f),
-                    spotColor = Color.Black.copy(alpha = if (tokens.isDark) 0.45f else 0.16f)
+                    elevation = if (tokens.isDark) 16.dp else 18.dp,
+                    shape = outerShape,
+                    ambientColor = if (tokens.isDark) Color.Black.copy(alpha = 0.55f) else PetrolDeep.copy(alpha = 0.18f),
+                    spotColor = if (tokens.isDark) Color.Black.copy(alpha = 0.65f) else PetrolDeep.copy(alpha = 0.16f)
                 )
-                .clip(pillShape)
-                .background(brush = glassSurfaceBrush)
-                .border(width = 1.dp, brush = glassBorderBrush, shape = pillShape)
+                .clip(outerShape)
+                .background(dockBg)
+                .border(width = 1.dp, color = dockBorder, shape = outerShape)
                 .padding(horizontal = 7.dp, vertical = 6.dp)
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FluidTab.entries.forEach { tab ->
-                    val isSelected = selectedTab == tab
-                    val fgColor = if (isSelected) {
-                        if (tokens.isDark) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (tokens.isDark) 0.72f else 0.68f)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
-                            .clip(itemShape)
-                            .then(
-                                if (isSelected) {
-                                    Modifier
-                                        .background(brush = activePillBrush)
-                                        .border(width = 0.8.dp, color = activeRimColor, shape = itemShape)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable { onSelectTab(tab) }
-                            .padding(vertical = 6.dp)
-                            .testTag("nav_tab_${tab.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
+            FluidTab.entries.forEach { tab ->
+                val isSelected = selectedTab == tab
+                val interactionSource = remember { MutableInteractionSource() }
+                val isPressed by interactionSource.collectIsPressedAsState()
+                val pressScale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.90f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "navTabScale_${tab.name}"
+                )
+                val pillBg by animateColorAsState(
+                    targetValue = when {
+                        isSelected && tokens.isDark -> Color.White
+                        isSelected -> PetrolDeep
+                        tokens.isDark -> Color.White.copy(alpha = 0.08f)
+                        else -> Color(0xFF04292E).copy(alpha = 0.06f)
+                    },
+                    animationSpec = tween(durationMillis = 160),
+                    label = "navTabBg_${tab.name}"
+                )
+                val fgTint by animateColorAsState(
+                    targetValue = when {
+                        isSelected && tokens.isDark -> Color(0xFF081417)
+                        isSelected -> Color.White
+                        tokens.isDark -> Color(0xFFD5E2E4)
+                        else -> PetrolDeep
+                    },
+                    animationSpec = tween(durationMillis = 160),
+                    label = "navTabFg_${tab.name}"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(activePillShape)
+                                    .background(pillBg)
+                                    .clickable(
+                                        interactionSource = interactionSource,
+                                        indication = null
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectTab(tab)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            } else {
+                                Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(pillBg)
+                                    .clickable(
+                                        interactionSource = interactionSource,
+                                        indication = null
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectTab(tab)
+                                    }
+                            }
+                        )
+                        .testTag("nav_tab_${tab.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = stringResource(tab.labelRes),
-                                tint = fgColor,
-                                modifier = Modifier.size(21.dp)
-                            )
+                        Icon(
+                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = stringResource(tab.labelRes),
+                            tint = fgTint,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        if (isSelected) {
                             Text(
                                 text = stringResource(tab.labelRes),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = fgColor,
-                                maxLines = 1
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

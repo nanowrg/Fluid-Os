@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
 private val Context.fluidDataStore: DataStore<Preferences> by preferencesDataStore(name = "fluid_os_prefs")
 
 data class UserVisualPreferences(
-    val themeStyle: FluidThemeStyle = FluidThemeStyle.OCEAN,
+    val themeStyle: FluidThemeStyle = FluidThemeStyle.SAGE,
     val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     val smartRemindersAutoSchedule: Boolean = true,
     val googleTasksEnabled: Boolean = false

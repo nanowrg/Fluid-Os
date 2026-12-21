@@ -10,8 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -36,23 +34,19 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,10 +61,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
@@ -81,14 +76,16 @@ import com.example.tasks.GoogleTasksAuth
 import com.example.tasks.TasksAuthOutcome
 import com.example.ui.components.FluidCard
 import com.example.ui.components.LocalFluidContentPadding
-import com.example.ui.theme.FluidThemeStyle
+import com.example.ui.components.SageMiniStatBox
+import com.example.ui.components.SagePillRow
+import com.example.ui.components.SagePillSegmentRow
 import com.example.ui.theme.LocalFluidTokens
+import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.GeminiTestState
 import com.example.viewmodel.GoogleTasksUiState
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: UserVisualPreferences,
@@ -96,7 +93,8 @@ fun SettingsScreen(
     userEmail: String?,
     isOnline: Boolean,
     pendingOfflineIdeasCount: Int,
-    onSelectThemeStyle: (FluidThemeStyle) -> Unit,
+    totalIdeasCount: Int = 0,
+    totalProjectsCount: Int = 0,
     onSelectAppearanceMode: (ThemeAppearanceMode) -> Unit,
     onToggleAutoReminders: (Boolean) -> Unit,
     onTestNotification: () -> Unit,
@@ -120,6 +118,8 @@ fun SettingsScreen(
 
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var geminiExpanded by remember { mutableStateOf(!geminiConfigState.isConfigured) }
+    var tasksExpanded by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeyVisible by remember { mutableStateOf(false) }
     var modelNameInput by remember(geminiConfigState.modelName) { mutableStateOf(geminiConfigState.modelName) }
@@ -152,6 +152,17 @@ fun SettingsScreen(
         }
     }
 
+    val appearanceModes = remember {
+        listOf(
+            ThemeAppearanceMode.LIGHT to Icons.Outlined.LightMode,
+            ThemeAppearanceMode.DARK to Icons.Outlined.DarkMode,
+            ThemeAppearanceMode.AUTO to Icons.Outlined.BrightnessAuto
+        )
+    }
+    val selectedAppearanceIdx = remember(preferences.appearanceMode) {
+        appearanceModes.indexOfFirst { it.first == preferences.appearanceMode }.coerceAtLeast(0)
+    }
+
     val shellPadding = LocalFluidContentPadding.current
 
     LazyColumn(
@@ -161,647 +172,514 @@ fun SettingsScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = shellPadding.calculateTopPadding() + 8.dp,
+            top = shellPadding.calculateTopPadding() + 4.dp,
             bottom = shellPadding.calculateBottomPadding() + 24.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "settings_title") {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Personaliza tu paleta Material Expressive, IA y recordatorios.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.heroTextColor,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
         }
 
-        // Direct Gemini API Key Configuration
-        item(key = "gemini_api_config") {
-            FluidCard(
-                modifier = Modifier.fillMaxWidth(),
-                accentBorderColor = if (geminiConfigState.isConfigured) {
-                    tokens.successColor.copy(alpha = 0.6f)
-                } else {
-                    tokens.warningColor.copy(alpha = 0.6f)
-                }
-            ) {
+        // Frosted Profile Header Card with 3 Mini Stat Boxes (mirrors reference Phone #3)
+        item(key = "profile_header_card") {
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Key,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "API de Gemini",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                        Surface(
-                            shape = tokens.chipShape,
-                            color = if (geminiConfigState.isConfigured) {
-                                tokens.successColor.copy(alpha = 0.16f)
-                            } else {
-                                tokens.warningColor.copy(alpha = 0.16f)
-                            }
-                        ) {
-                            Text(
-                                text = if (geminiConfigState.isConfigured) "Configurada" else "Sin configurar",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (geminiConfigState.isConfigured) tokens.successColor else tokens.warningColor,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Usa tu propia API Key de Google AI Studio. Se guarda cifrada solo en este dispositivo (Android Keystore AES/GCM) sin depender de App Check.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    OutlinedTextField(
-                        value = apiKeyInput,
-                        onValueChange = { apiKeyInput = it },
-                        label = {
-                            Text(
-                                if (geminiConfigState.isConfigured) "Nueva Gemini API Key (opcional)"
-                                else "Gemini API Key"
-                            )
-                        },
-                        placeholder = { Text("Pega tu clave de AI Studio") },
-                        singleLine = true,
-                        visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            autoCorrectEnabled = false
-                        ),
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { apiKeyVisible = !apiKeyVisible },
-                                modifier = Modifier.testTag("toggle_api_key_visibility")
-                            ) {
-                                Icon(
-                                    imageVector = if (apiKeyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (apiKeyVisible) "Ocultar clave" else "Mostrar clave"
-                                )
-                            }
-                        },
-                        shape = tokens.buttonShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("gemini_api_key_input")
-                    )
-
-                    OutlinedTextField(
-                        value = modelNameInput,
-                        onValueChange = { modelNameInput = it },
-                        label = { Text("Modelo de Gemini") },
-                        singleLine = true,
-                        shape = tokens.buttonShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("gemini_model_input")
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                onSaveGeminiConfig(apiKeyInput, modelNameInput)
-                                if (apiKeyInput.isNotBlank()) apiKeyInput = ""
-                            },
-                            shape = tokens.buttonShape,
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("save_gemini_key_button")
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(if (tokens.isDark) Color(0xFFECF4F2) else PetrolDeep)
+                                .border(
+                                    1.2.dp,
+                                    if (tokens.isDark) Color.White.copy(alpha = 0.28f) else Color(0xFF04292E).copy(alpha = 0.10f),
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text("Guardar")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                apiKeyInput = ""
-                                onClearGeminiApiKey()
-                            },
-                            enabled = geminiConfigState.isConfigured,
-                            shape = tokens.buttonShape,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("clear_gemini_key_button")
-                        ) {
-                            Text("Borrar")
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { onTestGeminiConnection(apiKeyInput, modelNameInput) },
-                        enabled = geminiTestState !is GeminiTestState.Testing,
-                        shape = tokens.buttonShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("test_gemini_connection_button")
-                    ) {
-                        if (geminiTestState is GeminiTestState.Testing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Probando conexión…")
-                        } else {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Probar conexión")
-                        }
-                    }
-
-                    when (geminiTestState) {
-                        is GeminiTestState.Success -> {
-                            Text(
-                                text = geminiTestState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.successColor
-                            )
-                        }
-                        is GeminiTestState.Error -> {
-                            Text(
-                                text = geminiTestState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        else -> Unit
-                    }
-                }
-            }
-        }
-
-        // Material Expressive Color Palettes
-        item(key = "theme_switcher") {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column {
-                            Text(
-                                text = "Paleta Material Expressive",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = "Elige el color base de tu espacio.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    val rows = remember { FluidThemeStyle.entries.chunked(2) }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        rows.forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                pair.forEach { style ->
-                                    ExpressivePaletteTile(
-                                        style = style,
-                                        selected = preferences.themeStyle == style,
-                                        onClick = { onSelectThemeStyle(style) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Automatic Dark Mode Selector
-        item(key = "appearance_mode") {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Apariencia",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ThemeAppearanceMode.entries.forEach { mode ->
-                            val icon = when (mode) {
-                                ThemeAppearanceMode.AUTO -> Icons.Outlined.BrightnessAuto
-                                ThemeAppearanceMode.LIGHT -> Icons.Outlined.LightMode
-                                ThemeAppearanceMode.DARK -> Icons.Outlined.DarkMode
-                            }
-                            FilterChip(
-                                selected = preferences.appearanceMode == mode,
-                                onClick = { onSelectAppearanceMode(mode) },
-                                leadingIcon = { Icon(icon, null, Modifier.size(16.dp)) },
-                                label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
-                                shape = tokens.chipShape,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Smart Reminders
-        item(key = "smart_reminders") {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsActive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Column {
-                                Text("Recordatorios contextuales", style = MaterialTheme.typography.titleMedium)
+                            val initial = userEmail?.trim()?.firstOrNull()?.uppercaseChar()?.toString()
+                            if (initial != null && isAuthenticated) {
                                 Text(
-                                    text = "Programar automáticamente sugerencias de Gemini",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = initial,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tokens.isDark) PetrolDeep else Color.White
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Person,
+                                    contentDescription = "Perfil local",
+                                    tint = if (tokens.isDark) PetrolDeep else Color.White,
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
                         }
-                        Switch(
-                            checked = preferences.smartRemindersAutoSchedule,
-                            onCheckedChange = { enabled ->
-                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                                onToggleAutoReminders(enabled)
-                            }
-                        )
-                    }
 
-                    OutlinedButton(
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            onTestNotification()
-                        },
-                        shape = tokens.buttonShape,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Probar notificación contextual ahora")
-                    }
-                }
-            }
-        }
-
-        // Cloud Sync & Optional Google Account
-        item(key = "cloud_sync") {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                !isAuthenticated -> Icons.Outlined.CloudUpload
-                                isOnline -> Icons.Outlined.CloudDone
-                                else -> Icons.Outlined.CloudOff
-                            },
-                            contentDescription = null,
-                            tint = if (isAuthenticated && isOnline) tokens.successColor else tokens.warningColor
-                        )
-                        Column {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
-                                text = when {
-                                    !isAuthenticated -> "Modo Local (sin inicio de sesión)"
-                                    isOnline -> "Sincronización en la nube activa"
-                                    else -> "Modo Offline activo (caché local)"
+                                text = if (isAuthenticated) {
+                                    userEmail?.substringBefore("@")?.replaceFirstChar { it.uppercase() } ?: "Cuenta Google"
+                                } else {
+                                    "Fluid OS Local"
                                 },
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (isAuthenticated) {
-                                    userEmail?.let { "Cuenta: $it" } ?: "Conectado con Google"
+                                    userEmail ?: "Sincronización cloud activa"
                                 } else {
-                                    "Tus datos y Gemini AI funcionan directo en el dispositivo. Conecta Google opcionalmente para respaldo cloud."
+                                    "Datos privados en este dispositivo"
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    if (pendingOfflineIdeasCount > 0) {
-                        Button(
-                            onClick = onSyncPendingOffline,
-                            enabled = isOnline,
-                            shape = tokens.buttonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Clasificar $pendingOfflineIdeasCount ideas pendientes con Gemini")
-                        }
-                    }
-
-                    AnimatedVisibility(visible = !authError.isNullOrBlank()) {
-                        Text(
-                            text = authError.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-
-                    if (!isAuthenticated) {
-                        Button(
-                            onClick = {
-                                authError = null
-                                isSigningIn = true
-                                onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = {
-                                        isSigningIn = false
-                                        onAuthSuccess()
-                                    },
-                                    onAuthError = { msg ->
-                                        isSigningIn = false
-                                        authError = msg
-                                    },
-                                    scope = scope,
-                                    onAuthCancelled = {
-                                        isSigningIn = false
-                                    }
-                                )
-                            },
-                            enabled = !isSigningIn,
-                            shape = tokens.buttonShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("google_sign_in_button")
-                        ) {
-                            if (isSigningIn) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Text("Conectar Google para sincronizar en la nube")
-                            }
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            shape = tokens.buttonShape,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("sign_out_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Desconectar cuenta (volver a modo local)")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Google Tasks Bidirectional Sync
-        item(key = "google_tasks_sync") {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.TaskAlt,
-                            contentDescription = null,
-                            tint = if (preferences.googleTasksEnabled) tokens.successColor else MaterialTheme.colorScheme.primary
+                        SageMiniStatBox(
+                            label = "Ideas",
+                            value = "$totalIdeasCount",
+                            modifier = Modifier.weight(1f)
                         )
-                        Column {
+                        SageMiniStatBox(
+                            label = "Proyectos",
+                            value = "$totalProjectsCount",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SageMiniStatBox(
+                            label = "Estado",
+                            value = when {
+                                !isAuthenticated -> "Local"
+                                isOnline -> "Cloud"
+                                else -> "Offline"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Appearance ONLY: Claro, Oscuro, Adaptativo (all 6 color palettes removed)
+        item(key = "section_appearance") {
+            Text(
+                text = "Apariencia",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.heroTextColor,
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+            )
+        }
+
+        item(key = "appearance_mode") {
+            SagePillSegmentRow(
+                items = appearanceModes.map { (mode, icon) -> mode.label to icon },
+                selectedIndex = selectedAppearanceIdx,
+                onSelect = { idx ->
+                    appearanceModes.getOrNull(idx)?.let { (mode, _) ->
+                        onSelectAppearanceMode(mode)
+                    }
+                },
+                testTagPrefix = "appearance_mode"
+            )
+        }
+
+        // Preferences section: Gemini & Reminders
+        item(key = "section_preferences") {
+            Text(
+                text = "Inteligencia y recordatorios",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.heroTextColor,
+                modifier = Modifier.padding(start = 2.dp, top = 4.dp)
+            )
+        }
+
+        // Expandable Gemini API Key Pill Row
+        item(key = "gemini_api_config") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SagePillRow(
+                    icon = Icons.Outlined.Key,
+                    title = "API de Gemini",
+                    subtitle = if (geminiConfigState.isConfigured) {
+                        "Modelo: ${geminiConfigState.modelName}"
+                    } else {
+                        "Conecta tu clave de Google AI Studio"
+                    },
+                    badgeText = if (geminiConfigState.isConfigured) "Activa" else "Pendiente",
+                    badgeColor = if (geminiConfigState.isConfigured) tokens.successColor else tokens.warningColor,
+                    onClick = { geminiExpanded = !geminiExpanded },
+                    testTag = "gemini_api_row_toggle"
+                )
+
+                AnimatedVisibility(visible = geminiExpanded) {
+                    FluidCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
-                                text = "Google Tasks",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (preferences.googleTasksEnabled) {
-                                    "Sincronización bidireccional vinculada: cada proyecto se refleja como una lista."
-                                } else {
-                                    "Conecta tu cuenta de Google para importar y enviar tus ideas como tareas."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Usa tu propia API Key de Google AI Studio. Se guarda cifrada en este dispositivo (Android Keystore AES/GCM).",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
 
-                    AnimatedVisibility(visible = !googleTasksState.lastSyncMessage.isNullOrBlank()) {
-                        Text(
-                            text = googleTasksState.lastSyncMessage.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = tokens.successColor
-                        )
-                    }
+                            OutlinedTextField(
+                                value = apiKeyInput,
+                                onValueChange = { apiKeyInput = it },
+                                label = {
+                                    Text(
+                                        if (geminiConfigState.isConfigured) "Nueva Gemini API Key (opcional)"
+                                        else "Gemini API Key"
+                                    )
+                                },
+                                placeholder = { Text("Pega tu clave de AI Studio") },
+                                singleLine = true,
+                                visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    autoCorrectEnabled = false
+                                ),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { apiKeyVisible = !apiKeyVisible },
+                                        modifier = Modifier.testTag("toggle_api_key_visibility")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (apiKeyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (apiKeyVisible) "Ocultar clave" else "Mostrar clave"
+                                        )
+                                    }
+                                },
+                                shape = tokens.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("gemini_api_key_input")
+                            )
 
-                    AnimatedVisibility(visible = !googleTasksState.errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = googleTasksState.errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+                            OutlinedTextField(
+                                value = modelNameInput,
+                                onValueChange = { modelNameInput = it },
+                                label = { Text("Modelo de Gemini") },
+                                singleLine = true,
+                                shape = tokens.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("gemini_model_input")
+                            )
 
-                    if (!preferences.googleTasksEnabled) {
-                        Button(
-                            onClick = { launchGoogleTasksSync() },
-                            enabled = !googleTasksState.isSyncing && isOnline,
-                            shape = tokens.buttonShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("google_tasks_connect_button")
-                        ) {
-                            if (googleTasksState.isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(Icons.Outlined.TaskAlt, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Conectar Google Tasks")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        onSaveGeminiConfig(apiKeyInput, modelNameInput)
+                                        if (apiKeyInput.isNotBlank()) apiKeyInput = ""
+                                    },
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("save_gemini_key_button")
+                                ) {
+                                    Text("Guardar")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        apiKeyInput = ""
+                                        onClearGeminiApiKey()
+                                    },
+                                    enabled = geminiConfigState.isConfigured,
+                                    shape = tokens.buttonShape,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("clear_gemini_key_button")
+                                ) {
+                                    Text("Borrar")
+                                }
                             }
-                        }
-                    } else {
-                        Button(
-                            onClick = { launchGoogleTasksSync() },
-                            enabled = !googleTasksState.isSyncing && isOnline,
-                            shape = tokens.buttonShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("google_tasks_sync_button")
-                        ) {
-                            if (googleTasksState.isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Sincronizar con Google Tasks ahora")
-                            }
-                        }
 
-                        OutlinedButton(
-                            onClick = onDisconnectGoogleTasks,
-                            enabled = !googleTasksState.isSyncing,
-                            shape = tokens.buttonShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("google_tasks_disconnect_button")
-                        ) {
-                            Text("Desconectar Google Tasks")
+                            OutlinedButton(
+                                onClick = { onTestGeminiConnection(apiKeyInput, modelNameInput) },
+                                enabled = geminiTestState !is GeminiTestState.Testing,
+                                shape = tokens.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("test_gemini_connection_button")
+                            ) {
+                                if (geminiTestState is GeminiTestState.Testing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Probando conexión…")
+                                } else {
+                                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Probar conexión")
+                                }
+                            }
+
+                            when (geminiTestState) {
+                                is GeminiTestState.Success -> Text(
+                                    text = geminiTestState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.successColor
+                                )
+                                is GeminiTestState.Error -> Text(
+                                    text = geminiTestState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                else -> Unit
+                            }
                         }
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun ExpressivePaletteTile(
-    style: FluidThemeStyle,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalFluidTokens.current
-    val swatch = if (tokens.isDark) style.swatchDark else style.swatchLight
+        // Smart Reminders Pill Switch Row + Preview Button Row
+        item(key = "smart_reminders") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SagePillRow(
+                    icon = Icons.Outlined.NotificationsActive,
+                    title = "Recordatorios contextuales",
+                    subtitle = "Con calma, sin ráfagas repetidas",
+                    checked = preferences.smartRemindersAutoSchedule,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        onToggleAutoReminders(enabled)
+                    }
+                )
+                SagePillRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Probar notificación ahora",
+                    subtitle = "Envía un pulso contextual de prueba",
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        onTestNotification()
+                    }
+                )
+            }
+        }
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) {
-            swatch.copy(alpha = if (tokens.isDark) 0.22f else 0.14f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
-        },
-        modifier = modifier
-            .border(
-                width = if (selected) 1.6.dp else 1.dp,
-                color = if (selected) swatch else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(20.dp)
+        // Account & Sync Section
+        item(key = "section_account") {
+            Text(
+                text = "Cuenta y sincronización",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.heroTextColor,
+                modifier = Modifier.padding(start = 2.dp, top = 4.dp)
             )
-            .testTag("theme_card_${style.id}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(swatch),
-                contentAlignment = Alignment.Center
-            ) {
-                if (selected) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Paleta activa",
-                        tint = if (tokens.isDark) Color(0xFF10131A) else Color.White,
-                        modifier = Modifier.size(18.dp)
+        }
+
+        item(key = "cloud_sync") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SagePillRow(
+                    icon = when {
+                        !isAuthenticated -> Icons.Outlined.CloudUpload
+                        isOnline -> Icons.Outlined.CloudDone
+                        else -> Icons.Outlined.CloudOff
+                    },
+                    title = when {
+                        !isAuthenticated -> "Conectar cuenta Google"
+                        isOnline -> "Sincronización cloud activa"
+                        else -> "Modo offline (caché local)"
+                    },
+                    subtitle = if (isAuthenticated) {
+                        userEmail ?: "Conectado con Google"
+                    } else {
+                        "Opcional para respaldo en la nube"
+                    },
+                    onClick = if (!isAuthenticated && !isSigningIn) {
+                        {
+                            authError = null
+                            isSigningIn = true
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    isSigningIn = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isSigningIn = false
+                                    authError = msg
+                                },
+                                scope = scope,
+                                onAuthCancelled = {
+                                    isSigningIn = false
+                                }
+                            )
+                        }
+                    } else null,
+                    showChevron = !isAuthenticated,
+                    testTag = if (!isAuthenticated) "google_sign_in_button" else null
+                )
+
+                if (isAuthenticated) {
+                    SagePillRow(
+                        icon = Icons.AutoMirrored.Outlined.Logout,
+                        title = "Desconectar cuenta",
+                        subtitle = "Volver a modo local privado",
+                        onClick = onSignOut,
+                        testTag = "sign_out_button"
+                    )
+                }
+
+                if (pendingOfflineIdeasCount > 0 && isOnline) {
+                    SagePillRow(
+                        icon = Icons.Outlined.Sync,
+                        title = "Clasificar $pendingOfflineIdeasCount ideas pendientes",
+                        subtitle = "Sincronizar borradores offline con Gemini",
+                        onClick = onSyncPendingOffline
+                    )
+                }
+
+                AnimatedVisibility(visible = !authError.isNullOrBlank()) {
+                    Text(
+                        text = authError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     )
                 }
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
-                Text(
-                    text = style.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+        }
+
+        // Google Tasks Pill Row (expandable)
+        item(key = "google_tasks_sync") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SagePillRow(
+                    icon = Icons.Outlined.TaskAlt,
+                    title = "Google Tasks",
+                    subtitle = if (preferences.googleTasksEnabled) {
+                        "Sincronización bidireccional vinculada"
+                    } else {
+                        "Importa y envía tus ideas como tareas"
+                    },
+                    badgeText = if (preferences.googleTasksEnabled) "Conectado" else null,
+                    badgeColor = tokens.successColor,
+                    onClick = { tasksExpanded = !tasksExpanded }
                 )
-                Text(
-                    text = style.tagline,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+
+                AnimatedVisibility(visible = tasksExpanded) {
+                    FluidCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AnimatedVisibility(visible = !googleTasksState.lastSyncMessage.isNullOrBlank()) {
+                                Text(
+                                    text = googleTasksState.lastSyncMessage.orEmpty(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.successColor
+                                )
+                            }
+                            AnimatedVisibility(visible = !googleTasksState.errorMessage.isNullOrBlank()) {
+                                Text(
+                                    text = googleTasksState.errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (!preferences.googleTasksEnabled) {
+                                Button(
+                                    onClick = { launchGoogleTasksSync() },
+                                    enabled = !googleTasksState.isSyncing && isOnline,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("google_tasks_connect_button")
+                                ) {
+                                    if (googleTasksState.isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(Icons.Outlined.TaskAlt, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Conectar Google Tasks")
+                                    }
+                                }
+                            } else {
+                                Button(
+                                    onClick = { launchGoogleTasksSync() },
+                                    enabled = !googleTasksState.isSyncing && isOnline,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("google_tasks_sync_button")
+                                ) {
+                                    if (googleTasksState.isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Sincronizar ahora")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onDisconnectGoogleTasks,
+                                    enabled = !googleTasksState.isSyncing,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("google_tasks_disconnect_button")
+                                ) {
+                                    Text("Desconectar Google Tasks")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
