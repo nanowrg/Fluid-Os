@@ -8,16 +8,16 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,9 +26,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Hub
@@ -37,9 +39,8 @@ import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -64,6 +66,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,7 +95,6 @@ private data class NeuralNodeDraw(
     val distanceFactor: Float
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BioneuralPulseCard(
     energyLevel: BioEnergyLevel,
@@ -110,12 +112,12 @@ fun BioneuralPulseCard(
 ) {
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
-    val primary = MaterialTheme.colorScheme.primary
+    val accent = tokens.accentSolid
     val tertiary = MaterialTheme.colorScheme.tertiary
     val isSyncing = neuralUiState is NeuralUiState.Loading
 
     var selectedLink by remember(pulse.generatedAtMillis, pulse.synapseLinks) {
-        mutableStateOf(pulse.synapseLinks.firstOrNull())
+        mutableStateOf<SynapseLink?>(null)
     }
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
 
@@ -129,12 +131,38 @@ fun BioneuralPulseCard(
     val categorizedActiveCount = remember(allIdeas) {
         allIdeas.count { it.projectId.isNotBlank() && !it.completed }
     }
-    val flowBalancePct = remember(uncategorizedCount, categorizedActiveCount) {
-        val total = uncategorizedCount + categorizedActiveCount
-        if (total == 0) 100 else (categorizedActiveCount * 100) / total
+    val completedCount = remember(allIdeas) {
+        allIdeas.count { it.completed }
+    }
+    val activeTotal = uncategorizedCount + categorizedActiveCount
+    val flowBalancePct = remember(uncategorizedCount, categorizedActiveCount, completedCount) {
+        val total = uncategorizedCount + categorizedActiveCount + completedCount
+        if (total == 0) 100
+        else (((categorizedActiveCount + completedCount).toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
+    }
+    val flowStatusLabel = when {
+        flowBalancePct >= 75 -> "Óptimo"
+        flowBalancePct >= 45 -> "Activo"
+        else -> "Saturado"
     }
 
-    val nodeDraws = remember(projectBreakdown, uncategorizedCount, primary, tertiary) {
+    val balanceSegments = remember(categorizedActiveCount, uncategorizedCount, completedCount, accent, tokens.ringAccentWarm, tokens.successColor) {
+        listOf(
+            DonutSegment("Proyectos", categorizedActiveCount.toFloat(), accent),
+            DonutSegment("Bandeja", uncategorizedCount.toFloat(), tokens.ringAccentWarm),
+            DonutSegment("Hechas", completedCount.toFloat(), tokens.successColor)
+        )
+    }
+
+    val energySegments = remember {
+        listOf(
+            BioEnergyLevel.HIGH to Icons.Outlined.Bolt,
+            BioEnergyLevel.BALANCED to Icons.Outlined.Waves,
+            BioEnergyLevel.LOW to Icons.Outlined.Spa
+        )
+    }
+
+    val nodeDraws = remember(projectBreakdown, uncategorizedCount, accent, tertiary) {
         val list = mutableListOf<NeuralNodeDraw>()
         val count = projectBreakdown.size + if (uncategorizedCount > 0) 1 else 0
         if (count == 0) {
@@ -143,7 +171,7 @@ fun BioneuralPulseCard(
                     id = "inbox",
                     label = "Ideas",
                     isInbox = true,
-                    color = primary,
+                    color = accent,
                     radiusFraction = 1f,
                     isCooling = false,
                     angleRad = -PI.toFloat() / 2f,
@@ -176,7 +204,7 @@ fun BioneuralPulseCard(
                 list.add(
                     NeuralNodeDraw(
                         id = "inbox",
-                        label = "Ideas ($uncategorizedCount)",
+                        label = "Bandeja",
                         isInbox = true,
                         color = tertiary,
                         radiusFraction = 0.75f,
@@ -191,325 +219,417 @@ fun BioneuralPulseCard(
     }
 
     val ideasById = remember(allIdeas) { allIdeas.associateBy { it.id } }
+    val activeNodeCount = projectBreakdown.count { !it.isAbandoned }
+    val coolingNodeCount = projectBreakdown.count { it.isAbandoned }
 
-    FluidCard(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        accentBorderColor = if (pulse.isAiGenerated) primary.copy(alpha = 0.55f) else null
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        // 1. Minimal header + Energy pill bar
+        FluidCard(
+            modifier = Modifier.fillMaxWidth(),
+            accentBorderColor = if (pulse.isAiGenerated) accent.copy(alpha = 0.45f) else null
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Hub,
-                        contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Pulso bioneural",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (pulse.isAiGenerated) "Simbiosis Gemini activa" else "Red local · sincroniza con Gemini",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (pulse.isAiGenerated) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSyncNeuralPulse()
-                    },
-                    enabled = !isSyncing,
-                    shape = tokens.buttonShape,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("sync_bioneural_button")
-                ) {
-                    if (isSyncing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Sync,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sincronizar", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-
-            // Bio Energy Rhythm Selector
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Tu energía actual",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BioEnergyLevel.entries.forEach { level ->
-                        val selected = energyLevel == level
-                        val icon = when (level) {
-                            BioEnergyLevel.HIGH -> Icons.Outlined.Bolt
-                            BioEnergyLevel.BALANCED -> Icons.Outlined.Waves
-                            BioEnergyLevel.LOW -> Icons.Outlined.Spa
-                        }
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectEnergy(level)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text(level.labelEs, style = MaterialTheme.typography.labelSmall) },
-                            shape = tokens.chipShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            modifier = Modifier.testTag("bio_energy_${level.raw.lowercase()}")
-                        )
-                    }
-                }
-            }
-
-            // Subtle ecosystem balance / neutrality indicator
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Equilibrio del ecosistema",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Bandeja: $uncategorizedCount · Proyectos: $categorizedActiveCount · $flowBalancePct% en flujo",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (uncategorizedCount == 0) tokens.successColor else MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // Living Neural Constellation Canvas
-            NeuralConstellationCanvas(
-                nodes = nodeDraws,
-                synapses = pulse.synapseLinks,
-                ideasById = ideasById,
-                selectedNodeId = selectedNodeId,
-                onNodeTap = { node ->
-                    selectedNodeId = node.id
-                    if (!node.isInbox) {
-                        onOpenProject(node.id)
-                    }
-                }
-            )
-
-            // Synthesis headline + insight
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = pulse.headline,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Text(
-                    text = pulse.insight,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (recommendedIdea != null) {
-                    Spacer(Modifier.height(2.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onStartFocusIdea(recommendedIdea)
-                            },
-                            shape = tokens.chipShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = if (tokens.isDark) 0.24f else 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Hub,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Bioneural",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (pulse.isAiGenerated) tokens.successColor else tokens.heroSubTextColor)
+                                )
+                                Text(
+                                    text = if (pulse.isAiGenerated) "Gemini activo" else "Modo local",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (pulse.isAiGenerated) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSyncNeuralPulse()
+                        },
+                        enabled = !isSyncing,
+                        shape = tokens.chipShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = tokens.onAccentSolid
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("sync_bioneural_button")
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = tokens.onAccentSolid,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Sync,
+                                contentDescription = "Sincronizar Bioneural",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Sync", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                    }
+                }
+
+                // Visual 3-pill segmented Energy Selector
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (tokens.isDark) Color.White.copy(alpha = 0.06f)
+                            else accent.copy(alpha = 0.055f)
+                        )
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    energySegments.forEach { (level, icon) ->
+                        val selected = energyLevel == level
+                        Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .testTag("bioneural_start_focus_button")
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) accent else Color.Transparent)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectEnergy(level)
+                                }
+                                .padding(vertical = 10.dp)
+                                .testTag("bio_energy_${level.raw.lowercase()}"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (selected) tokens.onAccentSolid else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = level.labelEs,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (selected) tokens.onAccentSolid else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Hero Instrument Gauges Row: Flow Arc + Ecosystem Donut (instant visual scan)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FluidCard(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Flujo",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    StatsGaugeArc(
+                        scorePercent = flowBalancePct,
+                        statusLabel = flowStatusLabel,
+                        accentColor = accent,
+                        size = 112.dp
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MiniDotStat(color = tokens.successColor, text = "$activeNodeCount act.")
+                        if (coolingNodeCount > 0) {
+                            MiniDotStat(color = tokens.warningColor, text = "$coolingNodeCount fríos")
+                        }
+                    }
+                }
+            }
+
+            FluidCard(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Equilibrio",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    StatsDonutChart(
+                        segments = balanceSegments,
+                        centerValue = "$activeTotal",
+                        centerLabel = "activas",
+                        size = 86.dp,
+                        strokeWidth = 10.dp
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MiniDotStat(color = accent, text = "$categorizedActiveCount")
+                        MiniDotStat(color = tokens.ringAccentWarm, text = "$uncategorizedCount")
+                        MiniDotStat(color = tokens.successColor, text = "$completedCount")
+                    }
+                }
+            }
+        }
+
+        // 3. Living Neural Constellation Canvas (visual-first, zero text clutter)
+        FluidCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                NeuralConstellationCanvas(
+                    nodes = nodeDraws,
+                    synapses = pulse.synapseLinks,
+                    ideasById = ideasById,
+                    selectedNodeId = selectedNodeId,
+                    onNodeTap = { node ->
+                        selectedNodeId = node.id
+                        if (!node.isInbox) {
+                            onOpenProject(node.id)
+                        }
+                    }
+                )
+
+                // Ultra-clean legend dots
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniDotStat(color = accent, text = "Activo")
+                        MiniDotStat(color = tokens.warningColor, text = "Frío")
+                        MiniDotStat(color = tertiary, text = "Bandeja")
+                    }
+                    Text(
+                        text = "${pulse.synapseLinks.size} sinapsis",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // 4. Crisp Recommended Focus Action (1 short headline + direct play button)
+        if (recommendedIdea != null || pulse.headline.isNotBlank()) {
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = pulse.headline,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (recommendedIdea != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onStartFocusIdea(recommendedIdea)
+                                },
+                                shape = tokens.chipShape,
+                                color = accent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("bioneural_start_focus_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayArrow,
+                                        contentDescription = "Iniciar foco recomendado",
+                                        tint = tokens.onAccentSolid,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "${pulse.suggestedFocusMinutes}m · ${recommendedIdea.title}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = tokens.onAccentSolid,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            SageGlassCircleButton(
+                                icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = "Ver idea",
+                                visualSize = 44.dp,
+                                iconSize = 18.dp,
+                                onClick = { onOpenIdea(recommendedIdea) },
+                                testTag = "bioneural_open_idea_button"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Compact Horizontal Synapse Pills (tap to peek 1-line link)
+        if (pulse.synapseLinks.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pulse.synapseLinks.take(6).forEach { link ->
+                        val isSelected = selectedLink == link
+                        Surface(
+                            onClick = {
+                                selectedLink = if (isSelected) null else link
+                            },
+                            shape = tokens.chipShape,
+                            color = if (isSelected) accent else if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.78f),
+                            border = BorderStroke(0.8.dp, if (isSelected) Color.Transparent else tokens.borderColor),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PlayArrow,
-                                    contentDescription = "Iniciar foco recomendado",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) tokens.onAccentSolid else accent)
                                 )
                                 Text(
-                                    text = "Foco ${pulse.suggestedFocusMinutes}m · ${recommendedIdea.title}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "${link.sourceTitle.take(12)} ↔ ${link.targetTitle.take(12)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = if (isSelected) tokens.onAccentSolid else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                             }
                         }
-
-                        OutlinedButton(
-                            onClick = { onOpenIdea(recommendedIdea) },
-                            shape = tokens.chipShape,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("bioneural_open_idea_button")
-                        ) {
-                            Text("Ver")
-                        }
                     }
                 }
-            }
 
-            // Interactive Error Prompt (e.g. missing Gemini key)
-            AnimatedVisibility(visible = neuralUiState is NeuralUiState.Error) {
-                val msg = (neuralUiState as? NeuralUiState.Error)?.message.orEmpty()
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    if (msg.contains("Ajustes", ignoreCase = true)) {
-                        OutlinedButton(
-                            onClick = onOpenSettings,
-                            shape = tokens.buttonShape,
-                            modifier = Modifier.testTag("bioneural_open_settings_button")
-                        ) {
-                            Text("Ir a Ajustes")
-                        }
-                    }
-                }
-            }
-
-            // Discovered Synapses Chips
-            if (pulse.synapseLinks.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Sinapsis detectadas (${pulse.synapseLinks.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        pulse.synapseLinks.take(5).forEach { link ->
-                            val isSelected = selectedLink == link
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(tokens.chipShape)
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isSelected) primary else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = tokens.chipShape
-                                    )
-                                    .clickable { selectedLink = link }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                AnimatedVisibility(visible = selectedLink != null) {
+                    selectedLink?.let { link ->
+                        FluidCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "${link.sourceTitle.take(14)} ↔ ${link.targetTitle.take(14)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
+                                    text = link.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                            }
-                        }
-                    }
-                    selectedLink?.let { link ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "${link.sourceTitle} ↔ ${link.targetTitle}: ${link.reason}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val srcIdea = ideasById[link.sourceId]
-                            val tgtIdea = ideasById[link.targetId]
-                            if (srcIdea != null || tgtIdea != null) {
+                                val srcIdea = ideasById[link.sourceId]
+                                val tgtIdea = ideasById[link.targetId]
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     srcIdea?.let { s ->
-                                        FilterChip(
-                                            selected = false,
+                                        OutlinedButton(
                                             onClick = { onOpenIdea(s) },
-                                            label = { Text("Abrir: ${s.title.take(18)}", maxLines = 1) },
-                                            shape = tokens.chipShape
-                                        )
+                                            shape = tokens.chipShape,
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(s.title.take(14), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                     tgtIdea?.let { t ->
-                                        FilterChip(
-                                            selected = false,
+                                        OutlinedButton(
                                             onClick = { onOpenIdea(t) },
-                                            label = { Text("Abrir: ${t.title.take(18)}", maxLines = 1) },
-                                            shape = tokens.chipShape
-                                        )
+                                            shape = tokens.chipShape,
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(t.title.take(14), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                 }
                             }
@@ -518,6 +638,59 @@ fun BioneuralPulseCard(
                 }
             }
         }
+
+        // Interactive Error Prompt (e.g. missing Gemini key)
+        AnimatedVisibility(visible = neuralUiState is NeuralUiState.Error) {
+            val msg = (neuralUiState as? NeuralUiState.Error)?.message.orEmpty()
+            FluidCard(modifier = Modifier.fillMaxWidth(), accentBorderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.5f)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (msg.contains("Ajustes", ignoreCase = true)) {
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            shape = tokens.buttonShape,
+                            modifier = Modifier.testTag("bioneural_open_settings_button")
+                        ) {
+                            Text("Ajustes", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniDotStat(color: Color, text: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
 
@@ -530,8 +703,8 @@ private fun NeuralConstellationCanvas(
     onNodeTap: (NeuralNodeDraw) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    val primary = MaterialTheme.colorScheme.primary
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val accent = tokens.accentSolid
+    val outlineColor = tokens.borderColor
     val labelColor = MaterialTheme.colorScheme.onSurface
     val warningColor = tokens.warningColor
     val textMeasurer = rememberTextMeasurer()
@@ -547,10 +720,10 @@ private fun NeuralConstellationCanvas(
         label = "impulsePhase"
     )
     val breathe by transition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.12f,
+        initialValue = 0.90f,
+        targetValue = 1.10f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "nodeBreathe"
@@ -566,29 +739,41 @@ private fun NeuralConstellationCanvas(
         }.distinctBy { (a, b, _) -> if (a < b) "$a|$b" else "$b|$a" }
     }
 
+    val canvasBg = remember(tokens.isDark, accent) {
+        if (tokens.isDark) {
+            Brush.radialGradient(
+                colors = listOf(accent.copy(alpha = 0.16f), Color.Transparent)
+            )
+        } else {
+            Brush.radialGradient(
+                colors = listOf(accent.copy(alpha = 0.08f), Color.Transparent)
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(172.dp)
+            .height(194.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f))
-            .border(
-                width = 0.8.dp,
-                color = outlineColor.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(20.dp)
+            .background(
+                if (tokens.isDark) Color.Black.copy(alpha = 0.22f)
+                else Color.White.copy(alpha = 0.55f)
             )
+            .background(canvasBg)
+            .border(width = 0.8.dp, color = outlineColor, shape = RoundedCornerShape(20.dp))
             .pointerInput(nodes) {
                 detectTapGestures { tapOffset ->
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
                     val center = Offset(w / 2f, h / 2f)
-                    val orbit = minOf(w, h) * 0.42f
+                    val orbit = minOf(w, h) * 0.40f
                     val hit = nodes.firstOrNull { node ->
                         val pos = Offset(
                             center.x + cos(node.angleRad) * orbit * node.distanceFactor,
                             center.y + sin(node.angleRad) * orbit * node.distanceFactor
                         )
-                        hypot(tapOffset.x - pos.x, tapOffset.y - pos.y) <= 68f
+                        hypot(tapOffset.x - pos.x, tapOffset.y - pos.y) <= 72f
                     }
                     if (hit != null) onNodeTap(hit)
                 }
@@ -596,7 +781,7 @@ private fun NeuralConstellationCanvas(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val orbit = minOf(size.width, size.height) * 0.42f
+            val orbit = minOf(size.width, size.height) * 0.40f
             val positions = nodes.associate { node ->
                 node.id to Offset(
                     center.x + cos(node.angleRad) * orbit * node.distanceFactor,
@@ -604,50 +789,56 @@ private fun NeuralConstellationCanvas(
                 )
             }
 
-            // Central subtle cortical core ring
+            // Concentric orbital radar rings
             drawCircle(
-                color = primary.copy(alpha = 0.14f),
-                radius = orbit * 0.34f * breathe,
+                color = accent.copy(alpha = if (tokens.isDark) 0.14f else 0.10f),
+                radius = orbit * 0.72f,
+                center = center,
+                style = Stroke(width = 0.8.dp.toPx())
+            )
+            drawCircle(
+                color = accent.copy(alpha = if (tokens.isDark) 0.20f else 0.13f),
+                radius = orbit * 0.36f * breathe,
                 center = center
             )
             drawCircle(
-                color = primary.copy(alpha = 0.35f),
-                radius = 5.dp.toPx(),
+                color = accent,
+                radius = 4.5.dp.toPx(),
                 center = center
             )
 
-            // Connect every node gently to the core
+            // Connect every node to cortical center
             nodes.forEach { node ->
                 val p = positions[node.id] ?: return@forEach
                 drawLine(
-                    color = node.color.copy(alpha = if (node.isCooling) 0.18f else 0.30f),
+                    color = node.color.copy(alpha = if (node.isCooling) 0.20f else 0.32f),
                     start = center,
                     end = p,
-                    strokeWidth = 1.2.dp.toPx(),
+                    strokeWidth = 1.1.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
 
-            // Semantic synapses between nodes with traveling pulse dot
+            // Semantic synapses with traveling pulse dots
             resolvedEdges.forEachIndexed { idx, (srcId, tgtId, strength) ->
                 val p1 = positions[srcId] ?: return@forEachIndexed
                 val p2 = positions[tgtId] ?: return@forEachIndexed
                 if (srcId == tgtId) return@forEachIndexed
 
                 drawLine(
-                    color = primary.copy(alpha = (0.28f + 0.42f * strength)),
+                    color = accent.copy(alpha = 0.30f + 0.45f * strength),
                     start = p1,
                     end = p2,
-                    strokeWidth = (1.5f + strength * 1.5f).dp.toPx(),
+                    strokeWidth = (1.6f + strength * 1.4f).dp.toPx(),
                     cap = StrokeCap.Round
                 )
-                val t = (pulsePhase + idx * 0.27f) % 1f
+                val t = (pulsePhase + idx * 0.29f) % 1f
                 val pulsePos = Offset(
                     p1.x + (p2.x - p1.x) * t,
                     p1.y + (p2.y - p1.y) * t
                 )
                 drawCircle(
-                    color = primary,
+                    color = accent,
                     radius = 3.2.dp.toPx(),
                     center = pulsePos
                 )
@@ -656,14 +847,14 @@ private fun NeuralConstellationCanvas(
             // Render project & inbox nodes
             nodes.forEach { node ->
                 val p = positions[node.id] ?: return@forEach
-                val baseR = (11.dp.toPx()) * node.radiusFraction
+                val baseR = 11.5.dp.toPx() * node.radiusFraction
                 val isSelected = selectedNodeId == node.id
 
                 drawCircle(
                     color = (if (node.isCooling) warningColor else node.color).copy(
-                        alpha = if (isSelected) 0.34f else 0.20f
+                        alpha = if (isSelected) 0.36f else 0.22f
                     ),
-                    radius = baseR * if (node.isCooling) 1.35f else 1.5f * breathe,
+                    radius = baseR * if (node.isCooling) 1.38f else 1.55f * breathe,
                     center = p
                 )
                 drawCircle(
@@ -679,12 +870,13 @@ private fun NeuralConstellationCanvas(
                         style = Stroke(width = 1.6.dp.toPx())
                     )
                 }
-                val shortLabel = node.label.take(11)
+                val shortLabel = node.label.take(10)
                 val measured = textMeasurer.measure(
                     text = shortLabel,
                     style = TextStyle(
-                        color = labelColor.copy(alpha = 0.88f),
-                        fontSize = 9.sp
+                        color = labelColor.copy(alpha = 0.86f),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 )
                 val textX = (p.x - measured.size.width / 2f)
@@ -699,29 +891,6 @@ private fun NeuralConstellationCanvas(
                     topLeft = Offset(textX, textY)
                 )
             }
-        }
-
-        // Crisp legend badge in corner
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(10.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .background(primary, CircleShape)
-            )
-            Text(
-                text = "Toca un nodo para abrir",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
