@@ -86,16 +86,16 @@ fun FluidBackdrop(
     isFocusActive: Boolean = false
 ) {
     val tokens = LocalFluidTokens.current
-    val bgBase = if (tokens.isDark) Color(0xFF070B0D) else Color(0xFFEEF3F2)
-    val bgTopRight = if (tokens.isDark) Color(0xFF142428) else Color(0xFFFFFFFF)
-    val bgBottomLeft = if (tokens.isDark) Color(0xFF0D1B1F) else Color(0xFFE0EAE8)
-    val bgDeepCorner = if (tokens.isDark) Color(0xFF030506) else Color(0xFFD3E1DF)
+    val bgBase = tokens.backdropBase
+    val bgTopRight = tokens.backdropTopRight
+    val bgBottomLeft = tokens.backdropBottomLeft
+    val bgDeepCorner = tokens.backdropDeepCorner
 
     val bioTintTarget = when {
-        isFocusActive -> if (tokens.isDark) Color(0xFF1A474A) else Color(0xFFBCD6D3)
-        bioEnergyLevel == BioEnergyLevel.HIGH -> if (tokens.isDark) Color(0xFF163D40) else Color(0xFFC6DCD9)
-        bioEnergyLevel == BioEnergyLevel.LOW -> if (tokens.isDark) Color(0xFF102327) else Color(0xFFD6E2E1)
-        else -> if (tokens.isDark) Color(0xFF132D31) else Color(0xFFCDE0DE)
+        isFocusActive -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.34f else 0.24f)
+        bioEnergyLevel == BioEnergyLevel.HIGH -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.26f else 0.18f)
+        bioEnergyLevel == BioEnergyLevel.LOW -> tokens.backdropBottomLeft
+        else -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.20f else 0.13f)
     }
     val animBioTint by animateColorAsState(
         targetValue = bioTintTarget,
@@ -203,7 +203,11 @@ fun FluidCard(
     val shape = tokens.cardShape
     val useCustomTint = containerColor != MaterialTheme.colorScheme.surface
 
-    val glassBrush = remember(tokens.isDark, useCustomTint, containerColor) {
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val surfaceMid = MaterialTheme.colorScheme.surfaceContainer
+    val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+
+    val glassBrush = remember(tokens.isDark, useCustomTint, containerColor, surfaceHigh, surfaceMid, surfaceLow) {
         if (useCustomTint) {
             Brush.verticalGradient(
                 colors = listOf(
@@ -214,17 +218,17 @@ fun FluidCard(
         } else if (tokens.isDark) {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF1A2428).copy(alpha = 0.82f),
-                    Color(0xFF121A1E).copy(alpha = 0.86f),
-                    Color(0xFF0E1518).copy(alpha = 0.90f)
+                    surfaceHigh.copy(alpha = 0.84f),
+                    surfaceMid.copy(alpha = 0.88f),
+                    surfaceLow.copy(alpha = 0.92f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
                     Color.White.copy(alpha = 0.94f),
-                    Color.White.copy(alpha = 0.84f),
-                    Color(0xFFF3F7F6).copy(alpha = 0.80f)
+                    Color.White.copy(alpha = 0.86f),
+                    surfaceLow.copy(alpha = 0.84f)
                 )
             )
         }

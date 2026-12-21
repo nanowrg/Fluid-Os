@@ -21,7 +21,7 @@ import androidx.core.view.WindowCompat
 
 @Composable
 fun FluidOsTheme(
-    themeStyle: FluidThemeStyle = FluidThemeStyle.SAGE,
+    themeStyle: FluidThemeStyle = FluidThemeStyle.PETROL,
     appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     content: @Composable () -> Unit
 ) {
@@ -99,7 +99,11 @@ fun FluidOsTheme(
         onErrorContainer = onErrorContainer
     )
 
-    val tokens = remember(themeStyle, isDark, primary, onSurfaceVariant) {
+    val backdropPalette = remember(themeStyle, isDark) {
+        paletteBackdropColors(themeStyle, isDark)
+    }
+
+    val tokens = remember(themeStyle, isDark, primary, onSurfaceVariant, backdropPalette) {
         FluidDesignTokens(
             style = themeStyle,
             isDark = isDark,
@@ -107,19 +111,25 @@ fun FluidOsTheme(
             chipCornerRadius = 50.dp,
             buttonCornerRadius = 50.dp,
             borderWidth = 0.9.dp,
-            borderColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF04292E).copy(alpha = 0.08f),
-            petrolAccent = PetrolDeep,
-            ringAccentWarm = if (isDark) WarmRingAmber else WarmRingOrange,
-            glassFill = if (isDark) Color(0xFF141D20).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.84f),
-            glassFillStrong = if (isDark) Color(0xFF1C272B).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.95f),
-            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF04292E).copy(alpha = 0.05f),
+            borderColor = if (isDark) Color.White.copy(alpha = 0.14f) else backdropPalette.accentSolid.copy(alpha = 0.10f),
+            accentSolid = backdropPalette.accentSolid,
+            onAccentSolid = backdropPalette.onAccentSolid,
+            petrolAccent = backdropPalette.accentSolid,
+            ringAccentWarm = backdropPalette.ringAccent,
+            backdropBase = backdropPalette.base,
+            backdropTopRight = backdropPalette.topRight,
+            backdropBottomLeft = backdropPalette.bottomLeft,
+            backdropDeepCorner = backdropPalette.deepCorner,
+            glassFill = if (isDark) Color(0xFF141B1E).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.86f),
+            glassFillStrong = if (isDark) Color(0xFF1C2428).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.95f),
+            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.08f) else backdropPalette.accentSolid.copy(alpha = 0.055f),
             glassBorderTop = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.98f),
-            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.05f) else Color(0xFF04292E).copy(alpha = 0.09f),
-            heroTextColor = if (isDark) Color(0xFFF3F7F7) else Color(0xFF0B1F22),
-            heroSubTextColor = if (isDark) Color(0xFF9FB2B5) else Color(0xFF4A6063),
+            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.05f) else backdropPalette.accentSolid.copy(alpha = 0.09f),
+            heroTextColor = targetScheme.onBackground,
+            heroSubTextColor = targetScheme.onSurfaceVariant,
             priorityUrgentColor = if (isDark) Color(0xFFFF6B7A) else Color(0xFFD13242),
             priorityHighColor = if (isDark) WarmRingAmber else Color(0xFFE67822),
-            priorityMediumColor = if (isDark) Color(0xFF8CD0CC) else PetrolDeep,
+            priorityMediumColor = primary,
             priorityLowColor = onSurfaceVariant,
             successColor = if (isDark) Color(0xFF4BD4A5) else Color(0xFF158A68),
             warningColor = if (isDark) WarmRingAmber else Color(0xFFD97706),

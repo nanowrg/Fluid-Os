@@ -79,11 +79,11 @@ import com.example.ui.components.FluidCard
 import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.PendingAttachmentsRow
+import com.example.ui.components.PostCaptureScheduleSheet
 import com.example.ui.components.ProjectIdeaCard
 import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.LocalFluidTokens
-import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
@@ -124,7 +124,7 @@ fun ProjectWorkspaceScreen(
     onSelectFilterMode: (IdeaFilterMode) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectSortMode: (IdeaSortMode) -> Unit,
-    onCaptureInProject: (String, List<Uri>) -> Unit,
+    onCaptureInProject: (String, List<Uri>, Long, Long) -> Unit,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
     onToggleProjectFocus: (ProjectCategory) -> Unit = {},
@@ -153,6 +153,7 @@ fun ProjectWorkspaceScreen(
     var viewingAttachmentOwner by remember { mutableStateOf<IdeaItem?>(null) }
     var voiceUnavailable by remember { mutableStateOf(false) }
     var showOlderCompleted by remember(project.id) { mutableStateOf(false) }
+    var pendingSchedulePreview by remember(project.id) { mutableStateOf<String?>(null) }
     val isProjectFocusActive = activeFocus?.isProjectSession == true && activeFocus.projectId == project.id
     val nowMillis = remember(allIdeas.size) { System.currentTimeMillis() }
 
@@ -281,17 +282,27 @@ fun ProjectWorkspaceScreen(
         }
     }
 
-    val submitCapture = {
-        if ((captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing) {
-            if (autoScheduleReminders && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val finalizeCapture: (Long, Long) -> Unit = { dueAtMillis, reminderAtMillis ->
+        val effectiveText = pendingSchedulePreview ?: captureText.trim().ifBlank {
+            pendingUris.firstOrNull()?.let { inspectAttachmentName(it) }.orEmpty()
+        }
+        if (effectiveText.isNotBlank() && !isCapturing) {
+            if (reminderAtMillis > 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+            onCaptureInProject(effectiveText, pendingUris, dueAtMillis, reminderAtMillis)
+            pendingSchedulePreview = null
+            captureText = ""
+            pendingUris = emptyList()
+        }
+    }
+
+    val submitCapture = {
+        if ((captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing) {
             val effectiveText = captureText.trim().ifBlank {
                 inspectAttachmentName(pendingUris.first())
             }
-            onCaptureInProject(effectiveText, pendingUris)
-            captureText = ""
-            pendingUris = emptyList()
+            pendingSchedulePreview = effectiveText
         }
     }
 
@@ -358,7 +369,7 @@ fun ProjectWorkspaceScreen(
                     Surface(
                         onClick = { onToggleProjectFocus(project) },
                         shape = tokens.chipShape,
-                        color = if (isProjectFocusActive) MaterialTheme.colorScheme.error else PetrolDeep,
+                        color = if (isProjectFocusActive) MaterialTheme.colorScheme.error else tokens.accentSolid,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("workspace_project_focus_button")
@@ -371,7 +382,7 @@ fun ProjectWorkspaceScreen(
                             Icon(
                                 imageVector = if (isProjectFocusActive) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
                                 contentDescription = if (isProjectFocusActive) "Detener focus del proyecto" else "Iniciar focus del proyecto",
-                                tint = Color.White,
+                                tint = if (isProjectFocusActive) MaterialTheme.colorScheme.onError else tokens.onAccentSolid,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
@@ -381,7 +392,7 @@ fun ProjectWorkspaceScreen(
                                     "Focus"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
+                                color = if (isProjectFocusActive) MaterialTheme.colorScheme.onError else tokens.onAccentSolid
                             )
                         }
                     }
@@ -417,8 +428,8 @@ fun ProjectWorkspaceScreen(
             item(key = "workspace_active_project_focus") {
                 FluidCard(
                     modifier = Modifier.fillMaxWidth(),
-                    containerColor = if (tokens.isDark) Color(0xFF17363A) else PetrolDeep,
-                    accentBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.25f)
+                    containerColor = tokens.accentSolid,
+                    accentBorderColor = Color.White.copy(alpha = if (tokens.isDark) 0.18f else 0.25f)
                 ) {
                     Row(
                         modifier = Modifier
@@ -431,18 +442,18 @@ fun ProjectWorkspaceScreen(
                             Text(
                                 text = "Focus en ${project.name} · ${activeFocus.mode.labelEs}",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
+                                color = tokens.onAccentSolid,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${formatTimer(activeFocus.displaySeconds)} · ${activeFocus.completedDuringSession} completadas en esta sesión",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.80f)
+                                color = tokens.onAccentSolid.copy(alpha = 0.80f)
                             )
                         }
                         TextButton(onClick = { onToggleProjectFocus(project) }) {
-                            Text("Terminar", color = Color(0xFFFFB45C))
+                            Text("Terminar", color = tokens.ringAccentWarm)
                         }
                     }
                 }
@@ -551,10 +562,10 @@ fun ProjectWorkspaceScreen(
                                 singleLine = true,
                                 shape = RoundedCornerShape(28.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF04292E).copy(alpha = 0.035f),
-                                    unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF04292E).copy(alpha = 0.045f),
-                                    focusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.34f) else PetrolDeep.copy(alpha = 0.45f),
-                                    unfocusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF04292E).copy(alpha = 0.12f)
+                                    focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.8f),
+                                    focusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.34f) else tokens.accentSolid.copy(alpha = 0.50f),
+                                    unfocusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid.copy(alpha = 0.14f)
                                 ),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = { submitCapture() }),
@@ -801,6 +812,16 @@ fun ProjectWorkspaceScreen(
                 viewingAttachmentOwner = null
                 onClearAttachmentAnalysis()
             }
+        )
+    }
+
+    pendingSchedulePreview?.let { previewText ->
+        PostCaptureScheduleSheet(
+            ideaPreviewText = previewText,
+            attachmentCount = pendingUris.size,
+            onSkip = { finalizeCapture(0L, 0L) },
+            onConfirm = { dueAt, reminderAt -> finalizeCapture(dueAt, reminderAt) },
+            onDismiss = { pendingSchedulePreview = null }
         )
     }
 }

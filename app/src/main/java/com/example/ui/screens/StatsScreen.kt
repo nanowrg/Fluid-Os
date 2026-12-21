@@ -63,7 +63,6 @@ import com.example.ui.components.SageChartDay
 import com.example.ui.components.SageCircularProgressRing
 import com.example.ui.components.SagePillSegmentRow
 import com.example.ui.theme.LocalFluidTokens
-import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ProjectAccentColors
 import java.util.Calendar
 
@@ -285,14 +284,14 @@ fun StatsScreen(
                                                 .clip(CircleShape)
                                                 .background(
                                                     if (tokens.isDark) Color.White.copy(alpha = 0.10f)
-                                                    else Color(0xFF04292E).copy(alpha = 0.065f)
+                                                    else tokens.accentSolid.copy(alpha = 0.065f)
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Schedule,
                                                 contentDescription = null,
-                                                tint = if (tokens.isDark) Color(0xFF8CD0CC) else PetrolDeep,
+                                                tint = tokens.accentSolid,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
@@ -418,14 +417,14 @@ fun StatsScreen(
                                         Text(
                                             text = if (inboxClear) "Bandeja en cero" else "Hoy: ${stats.completedToday}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
+                                            color = if (inboxClear) Color.White else if (tokens.isDark) Color.White else tokens.onAccentSolid,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(50))
                                                 .background(
                                                     when {
                                                         inboxClear -> tokens.successColor
                                                         tokens.isDark -> Color.White.copy(alpha = 0.14f)
-                                                        else -> PetrolDeep
+                                                        else -> tokens.accentSolid
                                                     }
                                                 )
                                                 .padding(horizontal = 9.dp, vertical = 3.dp)

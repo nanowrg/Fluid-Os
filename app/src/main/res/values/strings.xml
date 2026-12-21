@@ -5,6 +5,7 @@
     <string name="sign_in_desc">Sincroniza tus ideas, proyectos y métricas en la nube con acceso offline automático.</string>
     <string name="nav_ideas">Ideas</string>
     <string name="nav_projects">Proyectos</string>
+    <string name="nav_calendar">Calendario</string>
     <string name="nav_stats">Stats</string>
     <string name="nav_settings">Ajustes</string>
     <string name="capture_placeholder">Escribe una idea rápida… Gemini la ubicará y priorizará</string>

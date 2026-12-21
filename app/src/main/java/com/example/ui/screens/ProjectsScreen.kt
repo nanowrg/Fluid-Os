@@ -90,7 +90,6 @@ import com.example.ui.components.ProjectIconOptions
 import com.example.ui.components.SageCircularProgressRing
 import com.example.ui.components.projectIconForKey
 import com.example.ui.theme.LocalFluidTokens
-import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
@@ -124,7 +123,7 @@ fun ProjectsScreen(
     onSelectFilterMode: (IdeaFilterMode) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectSortMode: (IdeaSortMode) -> Unit,
-    onCaptureInProject: (String, String, List<Uri>) -> Unit,
+    onCaptureInProject: (String, String, List<Uri>, Long, Long) -> Unit,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
     onToggleProjectFocus: (ProjectCategory) -> Unit = {},
@@ -197,7 +196,9 @@ fun ProjectsScreen(
                 onSelectFilterMode = onSelectFilterMode,
                 onSearchQueryChange = onSearchQueryChange,
                 onSelectSortMode = onSelectSortMode,
-                onCaptureInProject = { text, uris -> onCaptureInProject(text, workspaceItem.project.id, uris) },
+                onCaptureInProject = { text, uris, dueAt, reminderAt ->
+                    onCaptureInProject(text, workspaceItem.project.id, uris, dueAt, reminderAt)
+                },
                 onToggleComplete = onToggleComplete,
                 onToggleFocusTimer = onToggleFocusTimer,
                 onToggleProjectFocus = onToggleProjectFocus,
@@ -221,8 +222,8 @@ fun ProjectsScreen(
                     FloatingActionButton(
                         onClick = { showCreateSheet = true },
                         shape = CircleShape,
-                        containerColor = if (tokens.isDark) Color(0xFFECF4F2) else PetrolDeep,
-                        contentColor = if (tokens.isDark) PetrolDeep else Color.White,
+                        containerColor = tokens.accentSolid,
+                        contentColor = tokens.onAccentSolid,
                         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
                         modifier = Modifier
                             .padding(bottom = shellPadding.calculateBottomPadding() + 6.dp)
@@ -590,7 +591,7 @@ private fun ProjectItemCard(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (tokens.isDark) Color.White.copy(alpha = 0.12f) else PetrolDeep)
+                            .background(if (tokens.isDark) Color.White.copy(alpha = 0.12f) else tokens.accentSolid)
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -598,13 +599,13 @@ private fun ProjectItemCard(
                         Icon(
                             imageVector = Icons.Outlined.Schedule,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = if (tokens.isDark) Color.White else tokens.onAccentSolid,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = "${item.totalMinutes} min",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White
+                            color = if (tokens.isDark) Color.White else tokens.onAccentSolid
                         )
                     }
                     SageCircularProgressRing(

@@ -31,6 +31,9 @@ import com.example.data.model.UiState
 import com.example.data.repository.FluidDataSource
 import com.example.data.repository.NetworkConnectivityObserver
 import com.example.notifications.ReminderScheduler
+import com.example.calendar.GoogleCalendarApiClient
+import com.example.calendar.GoogleCalendarEvent
+import com.example.calendar.GoogleCalendarUnauthorizedException
 import com.example.tasks.GoogleTasksSyncManager
 import com.example.tasks.GoogleTasksUnauthorizedException
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -91,6 +94,14 @@ data class GoogleTasksUiState(
     val errorMessage: String? = null
 )
 
+data class GoogleCalendarUiState(
+    val isConnected: Boolean = false,
+    val isSyncing: Boolean = false,
+    val events: List<GoogleCalendarEvent> = emptyList(),
+    val lastSyncMillis: Long = 0L,
+    val errorMessage: String? = null
+)
+
 sealed interface UndoEvent {
     val message: String
 
@@ -131,6 +142,7 @@ class FluidViewModel(
     private val geminiRestClient: GeminiRestClient = GeminiRestClient(),
     private val bioneuralCacheStore: BioneuralCacheStore? = null,
     private val attachmentStore: IdeaAttachmentStore? = null,
+    private val calendarApiClient: GoogleCalendarApiClient = GoogleCalendarApiClient(),
     private val onIdeasSnapshotUpdated: (List<IdeaItem>) -> Unit = {}
 ) : ViewModel() {
 
@@ -234,6 +246,11 @@ class FluidViewModel(
 
     private val _googleTasksState = MutableStateFlow(GoogleTasksUiState())
     val googleTasksState: StateFlow<GoogleTasksUiState> = _googleTasksState.asStateFlow()
+
+    private val _googleCalendarState = MutableStateFlow(GoogleCalendarUiState())
+    val googleCalendarState: StateFlow<GoogleCalendarUiState> = _googleCalendarState.asStateFlow()
+
+    private var inMemoryCalendarToken: String? = null
 
     val geminiConfigState: StateFlow<GeminiConfigState> = geminiKeyStore?.configState
         ?: MutableStateFlow(GeminiConfigState()).asStateFlow()
@@ -665,9 +682,11 @@ class FluidViewModel(
     fun captureIdea(
         rawText: String,
         manualProjectId: String? = null,
-        autoScheduleReminder: Boolean = true,
+        autoScheduleReminder: Boolean = false,
         manualTags: List<String> = emptyList(),
-        pendingAttachmentUris: List<Uri> = emptyList()
+        pendingAttachmentUris: List<Uri> = emptyList(),
+        explicitDueAtMillis: Long = 0L,
+        explicitReminderAtMillis: Long = 0L
     ) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty() || _isCapturing.value) return
@@ -732,20 +751,29 @@ class FluidViewModel(
                     (cleanedManualTags + classification.tags).distinct().take(6)
                 }
                 val finalAiPending = !forceUncategorized && classification.isOfflineFallback
+                val finalTitle = if (forceUncategorized) trimmed.lines().first().take(80) else classification.title
 
-                val shouldSchedule = autoScheduleReminder &&
+                val hasExplicitReminder = explicitReminderAtMillis > System.currentTimeMillis()
+                val shouldAutoSchedule = !hasExplicitReminder &&
+                    autoScheduleReminder &&
                     reminderScheduler.hasNotificationPermission() &&
                     !forceUncategorized &&
                     !classification.isOfflineFallback
-                val triggerAt = if (shouldSchedule) {
-                    System.currentTimeMillis() + classification.suggestedDelayMinutes * 60_000L
-                } else {
-                    0L
+                val shouldSchedule = hasExplicitReminder || shouldAutoSchedule
+                val triggerAt = when {
+                    hasExplicitReminder -> explicitReminderAtMillis
+                    shouldAutoSchedule -> System.currentTimeMillis() + classification.suggestedDelayMinutes * 60_000L
+                    else -> 0L
+                }
+                val finalReminderText = when {
+                    hasExplicitReminder -> classification.reminderText.ifBlank { "Recordatorio programado para tu idea." }
+                    forceUncategorized -> ""
+                    else -> classification.reminderText
                 }
 
                 val createResult = repository.createIdea(
                     userId = currentUserId,
-                    title = if (forceUncategorized) trimmed.lines().first().take(80) else classification.title,
+                    title = finalTitle,
                     rawText = trimmed,
                     aiSummary = if (forceUncategorized) "" else classification.aiSummary,
                     projectId = finalProjectId,
@@ -755,7 +783,7 @@ class FluidViewModel(
                     estimatedMinutes = classification.estimatedMinutes,
                     aiPending = finalAiPending,
                     tags = finalTags,
-                    reminderText = if (forceUncategorized) "" else classification.reminderText,
+                    reminderText = finalReminderText,
                     reminderAtMillis = triggerAt,
                     reminderEnabled = shouldSchedule
                 )
@@ -770,22 +798,31 @@ class FluidViewModel(
                             attachMsg = " · archivo >50 MB omitido"
                         }
                     }
+                    if (explicitDueAtMillis > 0L) {
+                        repository.updateIdeaDueDate(currentUserId, newId, explicitDueAtMillis)
+                    }
                     if (shouldSchedule && triggerAt > 0L) {
                         reminderScheduler.scheduleReminder(
                             ideaId = newId,
-                            title = classification.title,
-                            body = classification.reminderText,
+                            title = finalTitle,
+                            body = finalReminderText,
                             projectName = finalProjectName,
                             triggerAtMillis = triggerAt,
                             projectId = finalProjectId,
                             userId = currentUserId,
-                            isAutoScheduled = true
+                            isAutoScheduled = !hasExplicitReminder
                         )
                     }
+                    val scheduleMsg = when {
+                        hasExplicitReminder && explicitDueAtMillis > 0L -> " · alerta y fecha"
+                        hasExplicitReminder -> " · alerta programada"
+                        explicitDueAtMillis > 0L -> " · con fecha"
+                        else -> ""
+                    }
                     _statusBannerMessage.value = when {
-                        forceUncategorized -> "Idea añadida a tu bandeja$attachMsg."
-                        classification.isOfflineFallback -> "Guardada en «$finalProjectName» · Pendiente de IA$attachMsg"
-                        else -> "Clasificada en «$finalProjectName» · Prioridad ${classification.priorityScore}/100$attachMsg"
+                        forceUncategorized -> "Idea añadida a tu bandeja$scheduleMsg$attachMsg."
+                        classification.isOfflineFallback -> "Guardada en «$finalProjectName» · Pendiente de IA$scheduleMsg$attachMsg"
+                        else -> "Clasificada en «$finalProjectName» · Prioridad ${classification.priorityScore}/100$scheduleMsg$attachMsg"
                     }
                     triggerSilentTasksAutoSync()
                 }.onFailure { err ->
@@ -1667,6 +1704,101 @@ class FluidViewModel(
             tasksSyncManager?.clearLocalMapping()
             _googleTasksState.value = GoogleTasksUiState()
         }
+    }
+
+    fun syncGoogleCalendar(
+        accessToken: String,
+        timeMinMillis: Long,
+        timeMaxMillis: Long,
+        silent: Boolean = false,
+        onFinished: (Boolean) -> Unit = {}
+    ) {
+        inMemoryCalendarToken = accessToken
+        if (!isOnline.value) {
+            if (!silent) {
+                _googleCalendarState.value = _googleCalendarState.value.copy(
+                    isSyncing = false,
+                    errorMessage = "Conéctate a internet para actualizar Google Calendar."
+                )
+            }
+            onFinished(false)
+            return
+        }
+        if (_googleCalendarState.value.isSyncing) return
+
+        viewModelScope.launch {
+            if (!silent) {
+                _googleCalendarState.value = _googleCalendarState.value.copy(
+                    isSyncing = true,
+                    errorMessage = null
+                )
+            }
+            val result = calendarApiClient.fetchEventsForWindow(
+                accessToken = accessToken,
+                timeMinMillis = timeMinMillis,
+                timeMaxMillis = timeMaxMillis
+            )
+            result.onSuccess { fetched ->
+                _googleCalendarState.value = GoogleCalendarUiState(
+                    isConnected = true,
+                    isSyncing = false,
+                    events = fetched,
+                    lastSyncMillis = System.currentTimeMillis(),
+                    errorMessage = null
+                )
+                if (!silent) {
+                    val count = fetched.size
+                    _statusBannerMessage.value = if (count == 0) {
+                        "Google Calendar sincronizado · sin eventos en este periodo."
+                    } else {
+                        "Google Calendar sincronizado · $count ${if (count == 1) "evento" else "eventos"}."
+                    }
+                }
+                onFinished(true)
+            }.onFailure { err ->
+                if (err is GoogleCalendarUnauthorizedException) {
+                    inMemoryCalendarToken = null
+                    _googleCalendarState.value = _googleCalendarState.value.copy(
+                        isConnected = false,
+                        isSyncing = false,
+                        errorMessage = "La sesión de Google Calendar expiró. Toca sincronizar para renovarla."
+                    )
+                } else {
+                    if (!silent) {
+                        _googleCalendarState.value = _googleCalendarState.value.copy(
+                            isSyncing = false,
+                            errorMessage = err.localizedMessage ?: "No se pudieron cargar los eventos de Google Calendar."
+                        )
+                    }
+                }
+                onFinished(false)
+            }
+        }
+    }
+
+    fun refreshGoogleCalendarIfAuthorized(timeMinMillis: Long, timeMaxMillis: Long) {
+        val token = inMemoryCalendarToken ?: return
+        if (!isOnline.value || _googleCalendarState.value.isSyncing) return
+        syncGoogleCalendar(
+            accessToken = token,
+            timeMinMillis = timeMinMillis,
+            timeMaxMillis = timeMaxMillis,
+            silent = true
+        )
+    }
+
+    fun hasCalendarSessionToken(): Boolean = !inMemoryCalendarToken.isNullOrBlank()
+
+    fun reportGoogleCalendarError(message: String) {
+        _googleCalendarState.value = _googleCalendarState.value.copy(
+            isSyncing = false,
+            errorMessage = message
+        )
+    }
+
+    fun disconnectGoogleCalendar() {
+        inMemoryCalendarToken = null
+        _googleCalendarState.value = GoogleCalendarUiState()
     }
 
     override fun onCleared() {

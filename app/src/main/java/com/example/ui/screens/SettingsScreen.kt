@@ -79,8 +79,10 @@ import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageMiniStatBox
 import com.example.ui.components.SagePillRow
 import com.example.ui.components.SagePillSegmentRow
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Surface
+import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
-import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.GeminiTestState
 import com.example.viewmodel.GoogleTasksUiState
@@ -95,6 +97,7 @@ fun SettingsScreen(
     pendingOfflineIdeasCount: Int,
     totalIdeasCount: Int = 0,
     totalProjectsCount: Int = 0,
+    onSelectThemeStyle: (FluidThemeStyle) -> Unit = {},
     onSelectAppearanceMode: (ThemeAppearanceMode) -> Unit,
     onToggleAutoReminders: (Boolean) -> Unit,
     onTestNotification: () -> Unit,
@@ -202,10 +205,10 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(CircleShape)
-                                .background(if (tokens.isDark) Color(0xFFECF4F2) else PetrolDeep)
+                                .background(tokens.accentSolid)
                                 .border(
                                     1.2.dp,
-                                    if (tokens.isDark) Color.White.copy(alpha = 0.28f) else Color(0xFF04292E).copy(alpha = 0.10f),
+                                    if (tokens.isDark) Color.White.copy(alpha = 0.28f) else tokens.accentSolid.copy(alpha = 0.14f),
                                     CircleShape
                                 ),
                             contentAlignment = Alignment.Center
@@ -216,13 +219,13 @@ fun SettingsScreen(
                                     text = initial,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (tokens.isDark) PetrolDeep else Color.White
+                                    color = tokens.onAccentSolid
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Outlined.Person,
                                     contentDescription = "Perfil local",
-                                    tint = if (tokens.isDark) PetrolDeep else Color.White,
+                                    tint = tokens.onAccentSolid,
                                     modifier = Modifier.size(26.dp)
                                 )
                             }
@@ -308,6 +311,81 @@ fun SettingsScreen(
                 },
                 testTagPrefix = "appearance_mode"
             )
+        }
+
+        // 4 Curated Palettes (each adapting to Claro & Oscuro modes)
+        item(key = "palette_selector") {
+            val paletteRows = remember { FluidThemeStyle.entries.chunked(2) }
+            Column(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (tokens.isDark) "Paletas · Modo oscuro" else "Paletas · Modo claro",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.heroSubTextColor,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                paletteRows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowItems.forEach { style ->
+                            val selected = preferences.themeStyle == style
+                            val swatch = if (tokens.isDark) style.darkSwatch else style.lightSwatch
+                            val onSwatch = if (tokens.isDark) Color(0xFF0B1416) else Color.White
+                            Surface(
+                                onClick = { onSelectThemeStyle(style) },
+                                shape = CircleShape,
+                                color = if (selected) {
+                                    swatch.copy(alpha = if (tokens.isDark) 0.22f else 0.13f)
+                                } else {
+                                    tokens.glassFill
+                                },
+                                border = androidx.compose.foundation.BorderStroke(
+                                    width = if (selected) 1.5.dp else 0.9.dp,
+                                    color = if (selected) swatch else tokens.borderColor
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("theme_palette_${style.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Paleta activa",
+                                                tint = onSwatch,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = style.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Preferences section: Gemini & Reminders

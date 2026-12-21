@@ -6,7 +6,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -51,17 +53,16 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
@@ -142,8 +143,8 @@ import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.components.formatTimer
+import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
-import com.example.ui.theme.PetrolDeep
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
@@ -162,8 +163,8 @@ enum class FluidTab(
 ) {
     IDEAS(R.string.nav_ideas, Icons.Filled.Lightbulb, Icons.Outlined.Lightbulb),
     PROJECTS(R.string.nav_projects, Icons.Filled.Folder, Icons.Outlined.Folder),
-    STATS(R.string.nav_stats, Icons.Filled.BarChart, Icons.Outlined.BarChart),
-    SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    CALENDAR(R.string.nav_calendar, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+    STATS(R.string.nav_stats, Icons.Filled.BarChart, Icons.Outlined.BarChart)
 }
 
 @Composable
@@ -244,6 +245,7 @@ fun MainScaffold(
     val dashboardStats by viewModel.dashboardStats.collectAsStateWithLifecycle()
     val aiDigestState by viewModel.aiDigestState.collectAsStateWithLifecycle()
     val googleTasksState by viewModel.googleTasksState.collectAsStateWithLifecycle()
+    val googleCalendarState by viewModel.googleCalendarState.collectAsStateWithLifecycle()
     val geminiConfigState by viewModel.geminiConfigState.collectAsStateWithLifecycle()
     val geminiTestState by viewModel.geminiTestState.collectAsStateWithLifecycle()
     val openSettingsPrompt by viewModel.openSettingsPrompt.collectAsStateWithLifecycle()
@@ -257,6 +259,7 @@ fun MainScaffold(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     val pagerState = rememberPagerState(
         initialPage = selectedTab.ordinal,
         pageCount = { FluidTab.entries.size }
@@ -375,7 +378,7 @@ fun MainScaffold(
         )
         viewModel.clearOpenSettingsPrompt()
         if (result == SnackbarResult.ActionPerformed) {
-            selectedTab = FluidTab.SETTINGS
+            showSettings = true
         }
     }
 
@@ -393,7 +396,11 @@ fun MainScaffold(
         }
     }
 
-    BackHandler(enabled = selectedTab != FluidTab.IDEAS && !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null)) {
+    BackHandler(enabled = showSettings) {
+        showSettings = false
+    }
+
+    BackHandler(enabled = !showSettings && selectedTab != FluidTab.IDEAS && !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null)) {
         selectedTab = FluidTab.IDEAS
     }
 
@@ -425,10 +432,11 @@ fun MainScaffold(
                     ) {
                         Spacer(Modifier.size(12.dp))
                         FluidTab.entries.forEach { tab ->
-                            val isSelected = selectedTab == tab
+                            val isSelected = !showSettings && selectedTab == tab
                             NavigationRailItem(
                                 selected = isSelected,
                                 onClick = {
+                                    showSettings = false
                                     if (tab == FluidTab.PROJECTS && selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null) {
                                         viewModel.setProjectFilter(null)
                                     }
@@ -452,14 +460,13 @@ fun MainScaffold(
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         ExpressiveTopBar(
-                            subtitle = preferences.themeStyle.title,
-                            isAuthenticated = isAuthenticated,
-                            isOnline = isOnline,
+                            isInSettings = showSettings,
                             activeFocus = activeFocus,
                             isSymbiosisActive = currentNeuralPulse.isAiGenerated || activeFocus != null,
                             statusBanner = statusBanner,
                             onStopFocus = viewModel::stopAndSaveFocusSession,
-                            onOpenSettings = { selectedTab = FluidTab.SETTINGS },
+                            onOpenSettings = { showSettings = true },
+                            onCloseSettings = { showSettings = false },
                             onDismissBanner = viewModel::dismissBanner
                         )
                     },
@@ -472,7 +479,7 @@ fun MainScaffold(
                     bottomBar = {
                         @OptIn(ExperimentalLayoutApi::class)
                         val imeOpen = WindowInsets.isImeVisible
-                        if (!useRail && !imeOpen) {
+                        if (!useRail && !imeOpen && !showSettings) {
                             ExpressiveBottomBar(
                                 selectedTab = selectedTab,
                                 onSelectTab = { tab ->
@@ -497,7 +504,7 @@ fun MainScaffold(
                             ) {
                             HorizontalPager(
                                 state = pagerState,
-                                userScrollEnabled = !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null),
+                                userScrollEnabled = !showSettings && !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null),
                                 beyondViewportPageCount = 1,
                                 flingBehavior = PagerDefaults.flingBehavior(
                                     state = pagerState,
@@ -505,6 +512,7 @@ fun MainScaffold(
                                 ),
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .graphicsLayer { alpha = if (showSettings) 0f else 1f }
                                     .testTag("main_tab_pager")
                             ) { page ->
                                 when (FluidTab.entries[page]) {
@@ -525,13 +533,15 @@ fun MainScaffold(
                                         isOnline = isOnline,
                                         autoScheduleReminders = preferences.smartRemindersAutoSchedule,
                                         activeFocus = activeFocus,
-                                        onCaptureIdea = { text, projId, tags, uris ->
+                                        onCaptureIdea = { text, projId, tags, uris, dueAt, reminderAt ->
                                             viewModel.captureIdea(
                                                 rawText = text,
                                                 manualProjectId = projId,
-                                                autoScheduleReminder = preferences.smartRemindersAutoSchedule,
+                                                autoScheduleReminder = false,
                                                 manualTags = tags,
-                                                pendingAttachmentUris = uris
+                                                pendingAttachmentUris = uris,
+                                                explicitDueAtMillis = dueAt,
+                                                explicitReminderAtMillis = reminderAt
                                             )
                                         },
                                         onCleanDraft = viewModel::cleanDraftWithGemini,
@@ -557,7 +567,7 @@ fun MainScaffold(
                                         attachmentAnalysisState = attachmentAnalysisState,
                                         onAnalyzeAttachment = viewModel::analyzeAttachmentWithGemini,
                                         onClearAttachmentAnalysis = viewModel::clearAttachmentAnalysisState,
-                                        onOpenSettings = { selectedTab = FluidTab.SETTINGS }
+                                        onOpenSettings = { showSettings = true }
                                     )
 
                                     FluidTab.PROJECTS -> ProjectsScreen(
@@ -587,12 +597,14 @@ fun MainScaffold(
                                         onSelectFilterMode = viewModel::setFilterMode,
                                         onSearchQueryChange = viewModel::setSearchQuery,
                                         onSelectSortMode = viewModel::setSortMode,
-                                        onCaptureInProject = { text, projectId, uris ->
+                                        onCaptureInProject = { text, projectId, uris, dueAt, reminderAt ->
                                             viewModel.captureIdea(
                                                 rawText = text,
                                                 manualProjectId = projectId,
-                                                autoScheduleReminder = preferences.smartRemindersAutoSchedule,
-                                                pendingAttachmentUris = uris
+                                                autoScheduleReminder = false,
+                                                pendingAttachmentUris = uris,
+                                                explicitDueAtMillis = dueAt,
+                                                explicitReminderAtMillis = reminderAt
                                             )
                                         },
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
@@ -618,7 +630,22 @@ fun MainScaffold(
                                         attachmentAnalysisState = attachmentAnalysisState,
                                         onAnalyzeAttachment = viewModel::analyzeAttachmentWithGemini,
                                         onClearAttachmentAnalysis = viewModel::clearAttachmentAnalysisState,
-                                        onOpenSettings = { selectedTab = FluidTab.SETTINGS }
+                                        onOpenSettings = { showSettings = true }
+                                    )
+
+                                    FluidTab.CALENDAR -> CalendarScreen(
+                                        calendarState = googleCalendarState,
+                                        allIdeas = allIdeas,
+                                        onSyncWithToken = { token, minMillis, maxMillis ->
+                                            viewModel.syncGoogleCalendar(token, minMillis, maxMillis)
+                                        },
+                                        onRefreshIfAuthorized = { minMillis, maxMillis ->
+                                            viewModel.refreshGoogleCalendarIfAuthorized(minMillis, maxMillis)
+                                        },
+                                        onAuthError = viewModel::reportGoogleCalendarError,
+                                        onOpenIdea = { idea ->
+                                            deepLinkedIdea = idea
+                                        }
                                     )
 
                                     FluidTab.STATS -> StatsScreen(
@@ -639,10 +666,18 @@ fun MainScaffold(
                                             viewModel.setProjectFilter(projectId)
                                             selectedTab = FluidTab.PROJECTS
                                         },
-                                        onOpenSettings = { selectedTab = FluidTab.SETTINGS }
+                                        onOpenSettings = { showSettings = true }
                                     )
+                                }
+                            }
 
-                                    FluidTab.SETTINGS -> SettingsScreen(
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showSettings,
+                                enter = fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 5 },
+                                exit = fadeOut(tween(150)) + slideOutHorizontally(tween(190)) { it / 5 },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                SettingsScreen(
                                         preferences = preferences,
                                         isAuthenticated = isAuthenticated,
                                         userEmail = userEmail,
@@ -650,6 +685,9 @@ fun MainScaffold(
                                         pendingOfflineIdeasCount = pendingOfflineCount,
                                         totalIdeasCount = allIdeas.size,
                                         totalProjectsCount = allProjects.size,
+                                        onSelectThemeStyle = { style: FluidThemeStyle ->
+                                            scope.launch { preferencesRepository.setThemeStyle(style) }
+                                        },
                                         onSelectAppearanceMode = { mode: ThemeAppearanceMode ->
                                             scope.launch { preferencesRepository.setAppearanceMode(mode) }
                                         },
@@ -687,7 +725,6 @@ fun MainScaffold(
                                             signOut(credentialManager, scope)
                                         }
                                     )
-                                }
                             }
                         }
                     }
@@ -772,7 +809,7 @@ fun MainScaffold(
                 },
                 onOpenSettings = {
                     deepLinkedIdea = null
-                    selectedTab = FluidTab.SETTINGS
+                    showSettings = true
                 },
                 onDismiss = {
                     deepLinkViewingAttachment = null
@@ -829,14 +866,13 @@ fun MainScaffold(
 
 @Composable
 private fun ExpressiveTopBar(
-    subtitle: String,
-    isAuthenticated: Boolean,
-    isOnline: Boolean,
+    isInSettings: Boolean,
     activeFocus: ActiveFocusSession?,
     isSymbiosisActive: Boolean = false,
     statusBanner: String?,
     onStopFocus: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCloseSettings: () -> Unit,
     onDismissBanner: () -> Unit
 ) {
     val tokens = LocalFluidTokens.current
@@ -862,51 +898,73 @@ private fun ExpressiveTopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_fluid_os_icon),
-                    contentDescription = "Fluid OS",
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = 0.9.dp,
-                            color = glassChipBorder,
-                            shape = CircleShape
-                        ),
-                    contentScale = ContentScale.Crop
-                )
+            if (isInSettings) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    SageGlassCircleButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Volver",
+                        visualSize = 38.dp,
+                        iconSize = 19.dp,
+                        onClick = onCloseSettings,
+                        testTag = "topbar_settings_back_button"
+                    )
                     Text(
-                        text = stringResource(R.string.app_name),
+                        text = stringResource(R.string.nav_settings),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.heroTextColor
                     )
-                    if (isSymbiosisActive) {
-                        val pulseTransition = rememberInfiniteTransition(label = "topBarBioPulse")
-                        val pulseAlpha by pulseTransition.animateFloat(
-                            initialValue = 0.35f,
-                            targetValue = 1f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-                                repeatMode = RepeatMode.Reverse
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_fluid_os_icon),
+                        contentDescription = "Fluid OS",
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = 0.9.dp,
+                                color = glassChipBorder,
+                                shape = CircleShape
                             ),
-                            label = "topBarDotAlpha"
+                        contentScale = ContentScale.Crop
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.heroTextColor
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .graphicsLayer { alpha = pulseAlpha }
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
+                        if (isSymbiosisActive) {
+                            val pulseTransition = rememberInfiniteTransition(label = "topBarBioPulse")
+                            val pulseAlpha by pulseTransition.animateFloat(
+                                initialValue = 0.35f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "topBarDotAlpha"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .graphicsLayer { alpha = pulseAlpha }
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
                     }
                 }
             }
@@ -919,7 +977,7 @@ private fun ExpressiveTopBar(
                     Surface(
                         onClick = onStopFocus,
                         shape = tokens.chipShape,
-                        color = PetrolDeep,
+                        color = tokens.accentSolid,
                         border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.25f)),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
@@ -931,7 +989,7 @@ private fun ExpressiveTopBar(
                             Icon(
                                 imageVector = Icons.Outlined.Stop,
                                 contentDescription = "Guardar foco",
-                                tint = Color.White,
+                                tint = tokens.onAccentSolid,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
@@ -943,42 +1001,22 @@ private fun ExpressiveTopBar(
                                     }
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
+                                color = tokens.onAccentSolid
                             )
                         }
                     }
                 }
 
-                SageGlassCircleButton(
-                    icon = when {
-                        !isAuthenticated -> Icons.Outlined.PhoneAndroid
-                        isOnline -> Icons.Outlined.CloudDone
-                        else -> Icons.Outlined.CloudOff
-                    },
-                    contentDescription = when {
-                        !isAuthenticated -> "Modo local"
-                        isOnline -> "Sincronizado en la nube"
-                        else -> "Sin conexión"
-                    },
-                    tint = when {
-                        !isAuthenticated -> MaterialTheme.colorScheme.onSurface
-                        isOnline -> tokens.successColor
-                        else -> tokens.warningColor
-                    },
-                    visualSize = 38.dp,
-                    iconSize = 18.dp,
-                    onClick = onOpenSettings,
-                    testTag = "topbar_sync_button"
-                )
-
-                SageGlassCircleButton(
-                    icon = Icons.Outlined.Settings,
-                    contentDescription = "Ajustes",
-                    visualSize = 38.dp,
-                    iconSize = 18.dp,
-                    onClick = onOpenSettings,
-                    testTag = "topbar_settings_button"
-                )
+                if (!isInSettings) {
+                    SageGlassCircleButton(
+                        icon = Icons.Outlined.Settings,
+                        contentDescription = "Ajustes",
+                        visualSize = 38.dp,
+                        iconSize = 18.dp,
+                        onClick = onOpenSettings,
+                        testTag = "topbar_settings_button"
+                    )
+                }
             }
         }
 
@@ -992,7 +1030,7 @@ private fun ExpressiveTopBar(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(PetrolDeep.copy(alpha = 0.92f))
+                    .background(tokens.accentSolid.copy(alpha = 0.94f))
                     .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
                     .clickable(onClick = onDismissBanner)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -1002,7 +1040,7 @@ private fun ExpressiveTopBar(
                 Text(
                     text = statusBanner.orEmpty(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                    color = tokens.onAccentSolid,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -1019,41 +1057,76 @@ private fun ExpressiveBottomBar(
 ) {
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
-    val outerShape = remember { RoundedCornerShape(40.dp) }
+    val outerShape = remember { RoundedCornerShape(42.dp) }
     val activePillShape = remember { RoundedCornerShape(50) }
 
-    val dockBg = if (tokens.isDark) Color(0xFF121A1D).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.92f)
-    val dockBorder = if (tokens.isDark) {
-        Color.White.copy(alpha = 0.16f)
-    } else {
-        Color(0xFF04292E).copy(alpha = 0.10f)
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+
+    // Translucent frosted iOS glass capsule allowing background content to subtly show through
+    val dockBrush = remember(tokens.isDark, surfaceHigh, surfaceLow) {
+        if (tokens.isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    surfaceHigh.copy(alpha = 0.56f),
+                    surfaceLow.copy(alpha = 0.38f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.62f),
+                    Color.White.copy(alpha = 0.42f)
+                )
+            )
+        }
+    }
+
+    val dockBorderBrush = remember(tokens.isDark, tokens.accentSolid) {
+        if (tokens.isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.08f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.90f),
+                    tokens.accentSolid.copy(alpha = 0.16f)
+                )
+            )
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
                 .shadow(
-                    elevation = if (tokens.isDark) 16.dp else 18.dp,
+                    elevation = if (tokens.isDark) 14.dp else 16.dp,
                     shape = outerShape,
-                    ambientColor = if (tokens.isDark) Color.Black.copy(alpha = 0.55f) else PetrolDeep.copy(alpha = 0.18f),
-                    spotColor = if (tokens.isDark) Color.Black.copy(alpha = 0.65f) else PetrolDeep.copy(alpha = 0.16f)
+                    ambientColor = if (tokens.isDark) Color.Black.copy(alpha = 0.45f) else tokens.accentSolid.copy(alpha = 0.14f),
+                    spotColor = if (tokens.isDark) Color.Black.copy(alpha = 0.50f) else tokens.accentSolid.copy(alpha = 0.12f)
                 )
                 .clip(outerShape)
-                .background(dockBg)
-                .border(width = 1.dp, color = dockBorder, shape = outerShape)
-                .padding(horizontal = 7.dp, vertical = 6.dp)
+                .background(dockBrush)
+                .border(width = 1.dp, brush = dockBorderBrush, shape = outerShape)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
                 .animateContentSize(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioLowBouncy,
                         stiffness = Spring.StiffnessMediumLow
                     )
                 ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             FluidTab.entries.forEach { tab ->
@@ -1070,20 +1143,18 @@ private fun ExpressiveBottomBar(
                 )
                 val pillBg by animateColorAsState(
                     targetValue = when {
-                        isSelected && tokens.isDark -> Color.White
-                        isSelected -> PetrolDeep
-                        tokens.isDark -> Color.White.copy(alpha = 0.08f)
-                        else -> Color(0xFF04292E).copy(alpha = 0.06f)
+                        isSelected -> tokens.accentSolid.copy(alpha = 0.94f)
+                        tokens.isDark -> Color.White.copy(alpha = 0.10f)
+                        else -> tokens.accentSolid.copy(alpha = 0.08f)
                     },
                     animationSpec = tween(durationMillis = 160),
                     label = "navTabBg_${tab.name}"
                 )
                 val fgTint by animateColorAsState(
                     targetValue = when {
-                        isSelected && tokens.isDark -> Color(0xFF081417)
-                        isSelected -> Color.White
-                        tokens.isDark -> Color(0xFFD5E2E4)
-                        else -> PetrolDeep
+                        isSelected -> tokens.onAccentSolid
+                        tokens.isDark -> MaterialTheme.colorScheme.onSurface
+                        else -> tokens.accentSolid
                     },
                     animationSpec = tween(durationMillis = 160),
                     label = "navTabFg_${tab.name}"
@@ -1109,7 +1180,7 @@ private fun ExpressiveBottomBar(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onSelectTab(tab)
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .padding(horizontal = 18.dp, vertical = 12.dp)
                             } else {
                                 Modifier
                                     .size(48.dp)
@@ -1128,7 +1199,7 @@ private fun ExpressiveBottomBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(

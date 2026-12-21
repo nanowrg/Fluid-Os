@@ -105,10 +105,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.PostCaptureScheduleSheet
 import com.example.ui.components.SageCircularProgressRing
 import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.theme.LocalFluidTokens
-import com.example.ui.theme.PetrolDeep
 import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
 import java.io.File
@@ -134,7 +134,7 @@ fun IdeasScreen(
     isOnline: Boolean,
     autoScheduleReminders: Boolean,
     activeFocus: ActiveFocusSession?,
-    onCaptureIdea: (String, String?, List<String>, List<Uri>) -> Unit,
+    onCaptureIdea: (String, String?, List<String>, List<Uri>, Long, Long) -> Unit,
     onCleanDraft: ((String, (String, String) -> Unit) -> Unit)? = null,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
@@ -177,6 +177,7 @@ fun IdeasScreen(
     var viewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
     var viewingAttachmentOwner by remember { mutableStateOf<IdeaItem?>(null) }
     var voiceUnavailable by remember { mutableStateOf(false) }
+    var pendingSchedulePreview by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(initialSharedText, initialSharedUris) {
         var consumed = false
@@ -291,22 +292,32 @@ fun IdeasScreen(
         newTagInput = ""
     }
 
-    val submitCapture = {
-        if ((captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            if (autoScheduleReminders && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val finalizeCapture: (Long, Long) -> Unit = { dueAtMillis, reminderAtMillis ->
+        val effectiveText = pendingSchedulePreview ?: captureText.trim().ifBlank {
+            pendingUris.firstOrNull()?.let { inspectAttachmentName(it) }.orEmpty()
+        }
+        if (effectiveText.isNotBlank() && !isCapturing) {
+            if (reminderAtMillis > 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            val effectiveText = captureText.trim().ifBlank {
-                inspectAttachmentName(pendingUris.first())
-            }
-            onCaptureIdea(effectiveText, selectedCaptureProjectId, captureTags, pendingUris)
+            onCaptureIdea(effectiveText, selectedCaptureProjectId, captureTags, pendingUris, dueAtMillis, reminderAtMillis)
+            pendingSchedulePreview = null
             captureText = ""
             pendingUris = emptyList()
             captureTags = emptyList()
             newTagInput = ""
             selectedCaptureProjectId = CAPTURE_MODE_UNCATEGORIZED
             showTaggingPanel = false
+        }
+    }
+
+    val submitCapture = {
+        if ((captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            val effectiveText = captureText.trim().ifBlank {
+                inspectAttachmentName(pendingUris.first())
+            }
+            pendingSchedulePreview = effectiveText
         }
     }
 
@@ -426,10 +437,10 @@ fun IdeasScreen(
                         maxLines = 4,
                         shape = RoundedCornerShape(28.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF04292E).copy(alpha = 0.035f),
-                            unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF04292E).copy(alpha = 0.045f),
-                            focusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.34f) else PetrolDeep.copy(alpha = 0.45f),
-                            unfocusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF04292E).copy(alpha = 0.12f)
+                            focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                            unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.8f),
+                            focusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.34f) else tokens.accentSolid.copy(alpha = 0.50f),
+                            unfocusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid.copy(alpha = 0.14f)
                         ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { submitCapture() }),
@@ -697,10 +708,10 @@ fun IdeasScreen(
                                     Text(
                                         text = if (pendingCount == 0) "Libre" else "Bandeja",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
+                                        color = if (tokens.isDark) Color.White else tokens.onAccentSolid,
                                         modifier = Modifier
                                             .background(
-                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else PetrolDeep,
+                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid,
                                                 RoundedCornerShape(50)
                                             )
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -748,10 +759,10 @@ fun IdeasScreen(
                                     Text(
                                         text = "$totalAllCompleted/$totalAllIdeas",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
+                                        color = if (tokens.isDark) Color.White else tokens.onAccentSolid,
                                         modifier = Modifier
                                             .background(
-                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else PetrolDeep,
+                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid,
                                                 RoundedCornerShape(50)
                                             )
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -799,10 +810,10 @@ fun IdeasScreen(
                                     Text(
                                         text = "Archivos",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
+                                        color = if (tokens.isDark) Color.White else tokens.onAccentSolid,
                                         modifier = Modifier
                                             .background(
-                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else PetrolDeep,
+                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid,
                                                 RoundedCornerShape(50)
                                             )
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1027,6 +1038,16 @@ fun IdeasScreen(
                 }
             }
         }
+    }
+
+    pendingSchedulePreview?.let { previewText ->
+        PostCaptureScheduleSheet(
+            ideaPreviewText = previewText,
+            attachmentCount = pendingUris.size,
+            onSkip = { finalizeCapture(0L, 0L) },
+            onConfirm = { dueAt, reminderAt -> finalizeCapture(dueAt, reminderAt) },
+            onDismiss = { pendingSchedulePreview = null }
+        )
     }
 
     val currentInspected = inspectedIdea?.let { selected ->

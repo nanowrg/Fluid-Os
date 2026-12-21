@@ -10,18 +10,42 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Retained for DataStore backward compatibility; Fluid OS uses the unified
- * iOS-style frosted glass design with Claro, Oscuro, and Adaptativo (Android system).
+ * 4 curated iOS-glass palettes, each providing tailored Light and Dark variants.
  */
 enum class FluidThemeStyle(
     val id: String,
-    val title: String
+    val title: String,
+    val lightSwatch: Color,
+    val darkSwatch: Color
 ) {
-    SAGE(id = "sage", title = "iOS Glass");
+    PETROL(
+        id = "petrol",
+        title = "Salvia",
+        lightSwatch = Color(0xFF04292E),
+        darkSwatch = Color(0xFF8CD0CC)
+    ),
+    OCEAN(
+        id = "ocean",
+        title = "Zafiro",
+        lightSwatch = Color(0xFF1D4ED8),
+        darkSwatch = Color(0xFF8EB8FF)
+    ),
+    LAVENDER(
+        id = "lavender",
+        title = "Lavanda",
+        lightSwatch = Color(0xFF5B3FC4),
+        darkSwatch = Color(0xFFC5B1FF)
+    ),
+    TERRACOTTA(
+        id = "terracotta",
+        title = "Terracota",
+        lightSwatch = Color(0xFFB54835),
+        darkSwatch = Color(0xFFFFB099)
+    );
 
     companion object {
-        @Suppress("UNUSED_PARAMETER")
-        fun fromId(raw: String?): FluidThemeStyle = SAGE
+        fun fromId(raw: String?): FluidThemeStyle =
+            entries.firstOrNull { it.id == raw } ?: PETROL
     }
 }
 
@@ -48,8 +72,14 @@ data class FluidDesignTokens(
     val buttonCornerRadius: Dp,
     val borderWidth: Dp,
     val borderColor: Color,
+    val accentSolid: Color,
+    val onAccentSolid: Color,
     val petrolAccent: Color,
     val ringAccentWarm: Color,
+    val backdropBase: Color,
+    val backdropTopRight: Color,
+    val backdropBottomLeft: Color,
+    val backdropDeepCorner: Color,
     val glassFill: Color,
     val glassFillStrong: Color,
     val glassFillSubtle: Color,
@@ -73,15 +103,21 @@ data class FluidDesignTokens(
 
 val LocalFluidTokens = staticCompositionLocalOf {
     FluidDesignTokens(
-        style = FluidThemeStyle.SAGE,
+        style = FluidThemeStyle.PETROL,
         isDark = false,
         cardCornerRadius = 26.dp,
         chipCornerRadius = 50.dp,
         buttonCornerRadius = 50.dp,
         borderWidth = 0.9.dp,
         borderColor = Color(0xFF04292E).copy(alpha = 0.08f),
+        accentSolid = PetrolDeep,
+        onAccentSolid = Color.White,
         petrolAccent = PetrolDeep,
         ringAccentWarm = WarmRingOrange,
+        backdropBase = Color(0xFFEEF3F2),
+        backdropTopRight = Color(0xFFFFFFFF),
+        backdropBottomLeft = Color(0xFFE0EAE8),
+        backdropDeepCorner = Color(0xFFD3E1DF),
         glassFill = Color.White.copy(alpha = 0.84f),
         glassFillStrong = Color.White.copy(alpha = 0.94f),
         glassFillSubtle = Color(0xFF04292E).copy(alpha = 0.05f),

@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalFluidTokens
-import com.example.ui.theme.PetrolDeep
 
 @Composable
 fun SageGlassCircleButton(
@@ -88,14 +87,14 @@ fun SageGlassCircleButton(
         label = "sageCircleScale"
     )
     val resolvedBg = containerColor ?: if (tokens.isDark) {
-        Color(0xFF1A2529).copy(alpha = 0.84f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f)
     } else {
         Color.White.copy(alpha = 0.88f)
     }
     val resolvedBorder = borderColor ?: if (tokens.isDark) {
         Color.White.copy(alpha = 0.16f)
     } else {
-        Color(0xFF04292E).copy(alpha = 0.10f)
+        tokens.accentSolid.copy(alpha = 0.11f)
     }
 
     Box(
@@ -149,29 +148,27 @@ fun SagePillSegmentRow(
             val selected = index == selectedIndex
             val bg by animateColorAsState(
                 targetValue = when {
-                    selected && tokens.isDark -> Color.White
-                    selected -> PetrolDeep
+                    selected && tokens.isDark -> tokens.accentSolid
+                    selected -> tokens.accentSolid
                     tokens.isDark -> Color.White.copy(alpha = 0.08f)
-                    else -> Color(0xFF04292E).copy(alpha = 0.06f)
+                    else -> tokens.accentSolid.copy(alpha = 0.065f)
                 },
                 animationSpec = tween(durationMillis = 180),
                 label = "pillSegBg_$index"
             )
             val fg by animateColorAsState(
                 targetValue = when {
-                    selected && tokens.isDark -> Color(0xFF081417)
-                    selected -> Color.White
-                    tokens.isDark -> Color(0xFFD6E2E4)
-                    else -> Color(0xFF0B1F22)
+                    selected -> tokens.onAccentSolid
+                    tokens.isDark -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurface
                 },
                 animationSpec = tween(durationMillis = 180),
                 label = "pillSegFg_$index"
             )
             val border = when {
-                selected && tokens.isDark -> Color.White
-                selected -> PetrolDeep
+                selected -> tokens.accentSolid
                 tokens.isDark -> Color.White.copy(alpha = 0.14f)
-                else -> Color(0xFF04292E).copy(alpha = 0.10f)
+                else -> tokens.accentSolid.copy(alpha = 0.10f)
             }
 
             Surface(
@@ -225,7 +222,7 @@ fun SageCircularProgressRing(
     trackColor: Color = if (LocalFluidTokens.current.isDark) {
         Color.White.copy(alpha = 0.12f)
     } else {
-        Color(0xFF04292E).copy(alpha = 0.09f)
+        LocalFluidTokens.current.accentSolid.copy(alpha = 0.09f)
     },
     centerContent: (@Composable () -> Unit)? = null
 ) {
@@ -283,24 +280,27 @@ fun SagePillRow(
 ) {
     val tokens = LocalFluidTokens.current
     val pillShape = remember { RoundedCornerShape(50) }
-    val bgBrush = remember(tokens.isDark) {
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val surfaceMid = MaterialTheme.colorScheme.surfaceContainer
+    val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+    val bgBrush = remember(tokens.isDark, surfaceHigh, surfaceMid, surfaceLow) {
         if (tokens.isDark) {
             Brush.verticalGradient(
                 listOf(
-                    Color(0xFF1A2428).copy(alpha = 0.84f),
-                    Color(0xFF11191D).copy(alpha = 0.88f)
+                    surfaceHigh.copy(alpha = 0.86f),
+                    surfaceMid.copy(alpha = 0.90f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
                     Color.White.copy(alpha = 0.95f),
-                    Color(0xFFF2F6F6).copy(alpha = 0.86f)
+                    surfaceLow.copy(alpha = 0.88f)
                 )
             )
         }
     }
-    val borderBrush = remember(tokens.isDark) {
+    val borderBrush = remember(tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom) {
         Brush.verticalGradient(
             listOf(
                 tokens.glassBorderTop,
@@ -335,7 +335,7 @@ fun SagePillRow(
                 .clip(CircleShape)
                 .background(
                     if (tokens.isDark) Color.White.copy(alpha = 0.10f)
-                    else Color(0xFF04292E).copy(alpha = 0.06f)
+                    else tokens.accentSolid.copy(alpha = 0.065f)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -371,7 +371,7 @@ fun SagePillRow(
         }
 
         if (!badgeText.isNullOrBlank()) {
-            val pillBg = (badgeColor ?: PetrolDeep).copy(alpha = if (tokens.isDark) 0.28f else 0.14f)
+            val pillBg = (badgeColor ?: tokens.accentSolid).copy(alpha = if (tokens.isDark) 0.28f else 0.14f)
             val pillFg = badgeColor ?: MaterialTheme.colorScheme.onSurface
             Text(
                 text = badgeText,
@@ -389,13 +389,13 @@ fun SagePillRow(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = if (tokens.isDark) Color(0xFF3E9E99) else PetrolDeep,
+                    checkedThumbColor = tokens.onAccentSolid,
+                    checkedTrackColor = tokens.accentSolid,
                     uncheckedThumbColor = Color.White,
                     uncheckedTrackColor = if (tokens.isDark) {
                         Color.White.copy(alpha = 0.18f)
                     } else {
-                        Color(0xFF04292E).copy(alpha = 0.18f)
+                        tokens.accentSolid.copy(alpha = 0.18f)
                     },
                     uncheckedBorderColor = Color.Transparent,
                     checkedBorderColor = Color.Transparent
@@ -424,7 +424,7 @@ fun SageMiniStatBox(
     val bgColor = if (tokens.isDark) {
         Color.White.copy(alpha = 0.07f)
     } else {
-        Color(0xFF04292E).copy(alpha = 0.045f)
+        tokens.accentSolid.copy(alpha = 0.045f)
     }
     Column(
         modifier = modifier
@@ -432,7 +432,7 @@ fun SageMiniStatBox(
             .background(bgColor)
             .border(
                 width = 0.75.dp,
-                color = if (tokens.isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF04292E).copy(alpha = 0.08f),
+                color = if (tokens.isDark) Color.White.copy(alpha = 0.10f) else tokens.accentSolid.copy(alpha = 0.09f),
                 shape = boxShape
             )
             .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -483,10 +483,10 @@ fun SageCapsuleBarChart(
 ) {
     val tokens = LocalFluidTokens.current
     val maxVal = remember(days) { (days.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1) }
-    val activeBarColor = if (tokens.isDark) Color(0xFF8CD0CC) else PetrolDeep
-    val inactiveBarTop = if (tokens.isDark) Color.White.copy(alpha = 0.20f) else Color(0xFF04292E).copy(alpha = 0.16f)
-    val inactiveBarBottom = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF04292E).copy(alpha = 0.06f)
-    val trackColor = if (tokens.isDark) Color.White.copy(alpha = 0.05f) else Color(0xFF04292E).copy(alpha = 0.04f)
+    val activeBarColor = tokens.accentSolid
+    val inactiveBarTop = if (tokens.isDark) Color.White.copy(alpha = 0.22f) else tokens.accentSolid.copy(alpha = 0.18f)
+    val inactiveBarBottom = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else tokens.accentSolid.copy(alpha = 0.06f)
+    val trackColor = if (tokens.isDark) Color.White.copy(alpha = 0.05f) else tokens.accentSolid.copy(alpha = 0.04f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
