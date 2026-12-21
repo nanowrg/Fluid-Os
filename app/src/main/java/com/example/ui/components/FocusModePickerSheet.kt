@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,15 +47,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.IdeaItem
+import com.example.data.model.ProjectCategory
 import com.example.ui.theme.LocalFluidTokens
 import com.example.viewmodel.FocusMode
+
+sealed interface FocusTarget {
+    val displayTitle: String
+    val subtitle: String
+
+    data class Idea(val item: IdeaItem) : FocusTarget {
+        override val displayTitle: String get() = item.title.ifBlank { item.rawText }
+        override val subtitle: String get() = "Modo de enfoque"
+    }
+
+    data class Project(val item: ProjectCategory) : FocusTarget {
+        override val displayTitle: String get() = item.name
+        override val subtitle: String get() = "Focus por proyecto · Completa tareas mientras avanza"
+    }
+}
 
 private val POMODORO_PRESETS = listOf(15, 25, 45)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FocusModePickerSheet(
-    idea: IdeaItem,
+    target: FocusTarget,
     onStart: (FocusMode, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -67,30 +84,27 @@ fun FocusModePickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (tokens.isAmoled) {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Modo de enfoque",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = target.subtitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = idea.title.ifBlank { idea.rawText },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = target.displayTitle,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -192,9 +206,9 @@ private fun FocusModeOptionCard(
 ) {
     val tokens = LocalFluidTokens.current
     val container = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (tokens.isAmoled) 0.34f else 0.65f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.55f else 0.7f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
     }
     val borderColor = if (selected) {
         MaterialTheme.colorScheme.primary

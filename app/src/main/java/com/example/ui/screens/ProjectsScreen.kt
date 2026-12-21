@@ -20,13 +20,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -80,6 +84,7 @@ import com.example.data.model.ProjectCategory
 import com.example.data.model.SubtaskItem
 import com.example.data.model.SuggestedProject
 import com.example.ui.components.FluidCard
+import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.ProjectIconOptions
 import com.example.ui.components.projectIconForKey
 import com.example.ui.theme.LocalFluidTokens
@@ -118,6 +123,7 @@ fun ProjectsScreen(
     onCaptureInProject: (String, String, List<Uri>) -> Unit,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
+    onToggleProjectFocus: (ProjectCategory) -> Unit = {},
     onReclassifyIdea: (IdeaItem) -> Unit,
     onGenerateSubtasks: (IdeaItem) -> Unit,
     onUpdateSubtasks: (IdeaItem, List<SubtaskItem>) -> Unit,
@@ -190,6 +196,7 @@ fun ProjectsScreen(
                 onCaptureInProject = { text, uris -> onCaptureInProject(text, workspaceItem.project.id, uris) },
                 onToggleComplete = onToggleComplete,
                 onToggleFocusTimer = onToggleFocusTimer,
+                onToggleProjectFocus = onToggleProjectFocus,
                 onReclassifyIdea = onReclassifyIdea,
                 onGenerateSubtasks = onGenerateSubtasks,
                 onUpdateSubtasks = onUpdateSubtasks,
@@ -202,6 +209,7 @@ fun ProjectsScreen(
                 getRelatedIdeas = getRelatedIdeas
             )
         } else {
+            val shellPadding = LocalFluidContentPadding.current
             Scaffold(
                 containerColor = Color.Transparent,
                 floatingActionButton = {
@@ -210,12 +218,10 @@ fun ProjectsScreen(
                         shape = tokens.buttonShape,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        elevation = if (tokens.isAmoled) {
-                            FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
-                        } else {
-                            FloatingActionButtonDefaults.elevation()
-                        },
-                        modifier = Modifier.testTag("new_project_button")
+                        elevation = FloatingActionButtonDefaults.elevation(),
+                        modifier = Modifier
+                            .padding(bottom = shellPadding.calculateBottomPadding())
+                            .testTag("new_project_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Add,
@@ -228,7 +234,12 @@ fun ProjectsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = shellPadding.calculateTopPadding() + 8.dp,
+                        bottom = shellPadding.calculateBottomPadding() + 88.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item(key = "header") {
@@ -250,7 +261,7 @@ fun ProjectsScreen(
                         item(key = "unassigned_general_banner") {
                             FluidCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (tokens.isAmoled) 0.35f else 0.7f),
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
                                 accentBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                             ) {
                                 Column(
@@ -631,14 +642,17 @@ private fun ProjectEditorBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (tokens.isAmoled) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(

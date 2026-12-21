@@ -483,18 +483,20 @@ class FluidRepository(
         minutesToAdd: Long
     ): Result<Unit> {
         if (minutesToAdd <= 0L) return Result.success(Unit)
-        var docPath = "users/$userId/ideas/$ideaId"
+        var docPath = if (ideaId.isNotBlank()) "users/$userId/ideas/$ideaId" else "users/$userId/projects/$projectId"
         return try {
             val uid = requireUserId(userId)
-            require(ideaId.isNotBlank()) { "ID de idea inválido." }
-            val ideaRef = db.collection("users").document(uid).collection("ideas").document(ideaId)
-            docPath = ideaRef.path
-            ideaRef.update(
-                mapOf(
-                    "focusMinutesLogged" to FieldValue.increment(minutesToAdd),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            require(ideaId.isNotBlank() || projectId.isNotBlank()) { "ID de idea o proyecto inválido." }
+            if (ideaId.isNotBlank()) {
+                val ideaRef = db.collection("users").document(uid).collection("ideas").document(ideaId)
+                docPath = ideaRef.path
+                ideaRef.update(
+                    mapOf(
+                        "focusMinutesLogged" to FieldValue.increment(minutesToAdd),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
 
             if (projectId.isNotBlank()) {
                 val projectRef = db.collection("users").document(uid).collection("projects").document(projectId)

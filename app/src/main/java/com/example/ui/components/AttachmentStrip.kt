@@ -131,7 +131,7 @@ fun CompactAttachmentChipRow(
             Surface(
                 onClick = { onOpenAttachment(att) },
                 shape = tokens.chipShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.55f else 0.85f),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                 border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
@@ -233,7 +233,7 @@ fun IdeaAttachmentsSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(tokens.buttonShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.55f else 0.85f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
                         .border(
                             width = 0.8.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),

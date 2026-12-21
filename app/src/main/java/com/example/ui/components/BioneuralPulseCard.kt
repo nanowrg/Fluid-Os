@@ -308,7 +308,7 @@ fun BioneuralPulseCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.4f else 0.55f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -344,7 +344,7 @@ fun BioneuralPulseCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.5f else 0.72f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -571,10 +571,7 @@ private fun NeuralConstellationCanvas(
             .fillMaxWidth()
             .height(172.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (tokens.isAmoled) Color(0xFF0A0A0D)
-                else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)
-            )
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f))
             .border(
                 width = 0.8.dp,
                 color = outlineColor.copy(alpha = 0.55f),

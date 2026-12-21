@@ -81,13 +81,19 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         ensureChannel(context)
-        if (!ideaId.startsWith("preview_")) {
+        val isPreview = ideaId.startsWith("preview_")
+        if (!isPreview) {
+            if (ReminderStore.wasRecentlyDelivered(context, ideaId, DEDUP_WINDOW_MILLIS)) {
+                ReminderStore.remove(context, ideaId)
+                return
+            }
+            ReminderStore.recordDelivered(context, ideaId)
             ReminderStore.remove(context, ideaId)
         }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (ideaId.isNotBlank() && !ideaId.startsWith("preview_")) {
+            if (ideaId.isNotBlank() && !isPreview) {
                 putExtra(MainActivity.EXTRA_OPEN_IDEA_ID, ideaId)
                 if (projectId.isNotBlank()) {
                     putExtra(MainActivity.EXTRA_OPEN_PROJECT_ID, projectId)
@@ -110,9 +116,11 @@ class ReminderReceiver : BroadcastReceiver() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setGroup(NOTIFICATION_GROUP_KEY)
             .setContentIntent(contentPendingIntent)
 
-        if (!ideaId.startsWith("preview_") && ideaId.isNotBlank()) {
+        if (!isPreview && ideaId.isNotBlank()) {
             val completeIntent = Intent(context, ReminderReceiver::class.java).apply {
                 action = ACTION_COMPLETE
                 putExtra(EXTRA_IDEA_ID, ideaId)
@@ -158,6 +166,8 @@ class ReminderReceiver : BroadcastReceiver() {
 
     companion object {
         const val CHANNEL_ID = "fluid_os_reminders"
+        private const val NOTIFICATION_GROUP_KEY = "fluid_os_reminders_group"
+        private const val DEDUP_WINDOW_MILLIS = 60L * 60_000L
         const val ACTION_SHOW = "com.example.fluidos.ACTION_REMINDER_SHOW"
         const val ACTION_COMPLETE = "com.example.fluidos.ACTION_REMINDER_COMPLETE"
         const val ACTION_SNOOZE = "com.example.fluidos.ACTION_REMINDER_SNOOZE"

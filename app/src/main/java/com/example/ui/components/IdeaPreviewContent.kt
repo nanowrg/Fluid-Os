@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -114,6 +116,8 @@ fun IdeaPreviewContent(
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 20.dp)
             .testTag("idea_preview_container"),
         contentPadding = PaddingValues(bottom = 28.dp),
@@ -137,7 +141,7 @@ fun IdeaPreviewContent(
                         container = if (idea.completed) {
                             tokens.successColor.copy(alpha = 0.16f)
                         } else {
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (tokens.isAmoled) 0.55f else 0.85f)
+                            MaterialTheme.colorScheme.secondaryContainer
                         },
                         contentColor = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -184,7 +188,7 @@ fun IdeaPreviewContent(
                 if (hasDistinctRawText) {
                     Surface(
                         shape = tokens.buttonShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.5f else 0.65f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -318,7 +322,7 @@ fun IdeaPreviewContent(
                         Surface(
                             onClick = { onOpenAttachment(att) },
                             shape = tokens.cardShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.58f else 0.78f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -364,7 +368,7 @@ fun IdeaPreviewContent(
                         Surface(
                             onClick = { onOpenAttachment(att) },
                             shape = tokens.cardShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.58f else 0.78f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -418,7 +422,7 @@ fun IdeaPreviewContent(
             item(key = "preview_subtasks") {
                 Surface(
                     shape = tokens.cardShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.45f else 0.65f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -487,7 +491,7 @@ fun IdeaPreviewContent(
                         Surface(
                             onClick = { onOpenRelatedIdea(related) },
                             shape = tokens.buttonShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.55f else 0.78f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(

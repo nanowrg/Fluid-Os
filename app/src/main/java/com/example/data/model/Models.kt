@@ -83,6 +83,20 @@ data class IdeaItem(
                 else -> SubtaskItem(trimmed, false)
             }
         }
+
+    fun isCompletedOlderThan(nowMillis: Long, days: Int = COMPLETED_VISIBILITY_DAYS): Boolean {
+        if (!completed) return false
+        val completedMillis = completedAt?.toDate()?.time
+            ?: updatedAt?.toDate()?.time
+            ?: createdAt?.toDate()?.time
+            ?: nowMillis
+        val windowMs = days.toLong() * 24L * 60L * 60_000L
+        return (nowMillis - completedMillis) > windowMs
+    }
+
+    companion object {
+        const val COMPLETED_VISIBILITY_DAYS = 3
+    }
 }
 
 data class SubtaskItem(

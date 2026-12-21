@@ -68,9 +68,8 @@ fun ProjectIdeaCard(
     val swatch = ProjectAccentColors[projectColorIndex.coerceIn(0, ProjectAccentColors.lastIndex)]
     val cardBg by animateColorAsState(
         targetValue = when {
-            isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (tokens.isAmoled) 0.28f else 0.45f)
+            isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
             idea.completed -> MaterialTheme.colorScheme.surfaceContainerLow
-            tokens.isAmoled -> MaterialTheme.colorScheme.surfaceContainerLow
             else -> MaterialTheme.colorScheme.surface
         },
         animationSpec = spring(

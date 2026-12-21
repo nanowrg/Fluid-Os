@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -95,6 +96,7 @@ import com.example.ui.components.CompactAttachmentChipRow
 import com.example.ui.components.FluidCard
 import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.InboxTriageBottomSheet
+import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.PendingAttachmentsRow
 import com.example.ui.components.formatShortDateEs
 import com.example.ui.components.formatTimer
@@ -159,6 +161,7 @@ fun IdeasScreen(
     var captureTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var newTagInput by remember { mutableStateOf("") }
     var showCompleted by remember { mutableStateOf(false) }
+    var showOlderCompleted by remember { mutableStateOf(false) }
     var showTriageSheet by remember { mutableStateOf(false) }
     var inspectedIdea by remember { mutableStateOf<IdeaItem?>(null) }
     var viewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
@@ -189,6 +192,7 @@ fun IdeasScreen(
 
     val projects = (projectsState as? UiState.Success)?.data ?: emptyList()
     val allIdeas = (ideasState as? UiState.Success)?.data ?: emptyList()
+    val nowMillis = remember(allIdeas.size) { System.currentTimeMillis() }
 
     // Strict separation: Ideas tab ONLY displays uncategorized ideas (projectId blank).
     val uncategorizedIdeas by remember(allIdeas) {
@@ -197,16 +201,28 @@ fun IdeasScreen(
     val pendingCount by remember(uncategorizedIdeas) {
         derivedStateOf { uncategorizedIdeas.count { !it.completed } }
     }
+    val recentCompletedCount by remember(uncategorizedIdeas, nowMillis) {
+        derivedStateOf { uncategorizedIdeas.count { it.completed && !it.isCompletedOlderThan(nowMillis) } }
+    }
+    val olderCompletedCount by remember(uncategorizedIdeas, nowMillis) {
+        derivedStateOf { uncategorizedIdeas.count { it.isCompletedOlderThan(nowMillis) } }
+    }
     val completedCount by remember(uncategorizedIdeas) {
         derivedStateOf { uncategorizedIdeas.count { it.completed } }
     }
     val pendingOfflineCount by remember(uncategorizedIdeas) {
         derivedStateOf { uncategorizedIdeas.count { it.aiPending && !it.completed } }
     }
-    val visibleIdeas by remember(uncategorizedIdeas, showCompleted) {
+    val visibleIdeas by remember(uncategorizedIdeas, showCompleted, showOlderCompleted, nowMillis) {
         derivedStateOf {
             uncategorizedIdeas
-                .filter { it.completed == showCompleted }
+                .filter { idea ->
+                    if (!showCompleted) {
+                        !idea.completed
+                    } else {
+                        idea.completed && (showOlderCompleted || !idea.isCompletedOlderThan(nowMillis))
+                    }
+                }
                 .sortedByDescending { it.createdAt?.seconds ?: 0L }
         }
     }
@@ -299,9 +315,18 @@ fun IdeasScreen(
         }
     }
 
+    val shellPadding = LocalFluidContentPadding.current
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = shellPadding.calculateTopPadding() + 8.dp,
+            bottom = shellPadding.calculateBottomPadding() + 20.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Minimalist Quick Capture Card
@@ -643,7 +668,10 @@ fun IdeasScreen(
                     FilterChip(
                         selected = showCompleted,
                         onClick = { showCompleted = true },
-                        label = { Text("Hechas ($completedCount)", style = MaterialTheme.typography.labelSmall) },
+                        label = {
+                            val shownCount = if (showOlderCompleted) completedCount else recentCompletedCount
+                            Text("Hechas ($shownCount)", style = MaterialTheme.typography.labelSmall)
+                        },
                         shape = tokens.chipShape,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -745,6 +773,30 @@ fun IdeasScreen(
                             onClick = { inspectedIdea = idea },
                             modifier = Modifier.animateItem()
                         )
+                    }
+                }
+
+                if (showCompleted && olderCompletedCount > 0) {
+                    item(key = "ideas_older_completed_toggle") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TextButton(
+                                onClick = { showOlderCompleted = !showOlderCompleted },
+                                modifier = Modifier.testTag("ideas_toggle_older_completed")
+                            ) {
+                                Text(
+                                    text = if (showOlderCompleted) {
+                                        "Ocultar anteriores (>3 días)"
+                                    } else {
+                                        "Ver $olderCompletedCount completadas anteriores (>3 días)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -868,9 +920,8 @@ private fun MinimalIdeaCard(
     val tokens = LocalFluidTokens.current
     val cardBg by animateColorAsState(
         targetValue = when {
-            isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (tokens.isAmoled) 0.28f else 0.45f)
+            isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
             idea.completed -> MaterialTheme.colorScheme.surfaceContainerLow
-            tokens.isAmoled -> MaterialTheme.colorScheme.surfaceContainerLow
             else -> MaterialTheme.colorScheme.surface
         },
         animationSpec = spring(

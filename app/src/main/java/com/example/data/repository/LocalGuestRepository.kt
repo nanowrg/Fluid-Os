@@ -344,14 +344,16 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         ensureLoaded()
         return mutex.withLock {
             val now = Timestamp.now()
-            _ideas.value = _ideas.value.map { idea ->
-                if (idea.id == ideaId) {
-                    idea.copy(
-                        focusMinutesLogged = idea.focusMinutesLogged + minutesToAdd,
-                        updatedAt = now
-                    )
-                } else {
-                    idea
+            if (ideaId.isNotBlank()) {
+                _ideas.value = _ideas.value.map { idea ->
+                    if (idea.id == ideaId) {
+                        idea.copy(
+                            focusMinutesLogged = idea.focusMinutesLogged + minutesToAdd,
+                            updatedAt = now
+                        )
+                    } else {
+                        idea
+                    }
                 }
             }
             if (projectId.isNotBlank()) {

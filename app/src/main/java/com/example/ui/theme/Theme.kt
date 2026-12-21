@@ -1,7 +1,6 @@
 package com.example.ui.theme
 
 import android.app.Activity
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
@@ -10,46 +9,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 @Composable
 fun FluidOsTheme(
-    themeStyle: FluidThemeStyle = FluidThemeStyle.EXPRESSIVE,
+    themeStyle: FluidThemeStyle = FluidThemeStyle.OCEAN,
     appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     content: @Composable () -> Unit
 ) {
-    val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val isAmoled = themeStyle == FluidThemeStyle.AMOLED
-    val isDark = if (isAmoled) {
-        true
-    } else {
-        when (appearanceMode) {
-            ThemeAppearanceMode.AUTO -> systemDark
-            ThemeAppearanceMode.LIGHT -> false
-            ThemeAppearanceMode.DARK -> true
-        }
+    val isDark = when (appearanceMode) {
+        ThemeAppearanceMode.AUTO -> systemDark
+        ThemeAppearanceMode.LIGHT -> false
+        ThemeAppearanceMode.DARK -> true
     }
 
-    val useDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val baseScheme: ColorScheme = when {
-        useDynamicColor && isDark -> dynamicDarkColorScheme(context)
-        useDynamicColor && !isDark -> dynamicLightColorScheme(context)
-        isDark -> ExpressiveDarkScheme
-        else -> ExpressiveLightScheme
-    }
-
-    val targetScheme: ColorScheme = if (isAmoled) baseScheme.toAmoledPureBlack() else baseScheme
+    val targetScheme: ColorScheme = colorSchemeForPalette(themeStyle, isDark)
 
     val animSpec = tween<Color>(durationMillis = 320)
     val primary by animateColorAsState(targetScheme.primary, animSpec, label = "primary")
@@ -117,19 +99,18 @@ fun FluidOsTheme(
     val tokens = FluidDesignTokens(
         style = themeStyle,
         isDark = isDark,
-        isAmoled = isAmoled,
         cardCornerRadius = 26.dp,
         chipCornerRadius = 50.dp,
         buttonCornerRadius = 20.dp,
-        borderWidth = if (isAmoled) 1.dp else 0.8.dp,
-        borderColor = if (isAmoled) Color(0xFF282828) else outlineVariant.copy(alpha = 0.65f),
+        borderWidth = 0.8.dp,
+        borderColor = outlineVariant.copy(alpha = 0.65f),
         priorityUrgentColor = if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48),
         priorityHighColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
         priorityMediumColor = primary,
         priorityLowColor = onSurfaceVariant,
         successColor = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
         warningColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
-        animationDurationMs = 300,
+        animationDurationMs = 280,
         springDamping = Spring.DampingRatioLowBouncy,
         springStiffness = Spring.StiffnessMediumLow
     )

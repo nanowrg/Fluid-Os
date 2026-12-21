@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,7 +39,9 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -47,7 +50,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -71,8 +77,10 @@ import com.example.data.model.SubtaskItem
 import com.example.ui.components.AttachmentViewerDialog
 import com.example.ui.components.FluidCard
 import com.example.ui.components.IdeaDetailBottomSheet
+import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.PendingAttachmentsRow
 import com.example.ui.components.ProjectIdeaCard
+import com.example.ui.components.formatTimer
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
 import com.example.viewmodel.ActiveFocusSession
@@ -113,6 +121,7 @@ fun ProjectWorkspaceScreen(
     onCaptureInProject: (String, List<Uri>) -> Unit,
     onToggleComplete: (IdeaItem) -> Unit,
     onToggleFocusTimer: (IdeaItem) -> Unit,
+    onToggleProjectFocus: (ProjectCategory) -> Unit = {},
     onReclassifyIdea: (IdeaItem) -> Unit,
     onGenerateSubtasks: (IdeaItem) -> Unit,
     onUpdateSubtasks: (IdeaItem, List<SubtaskItem>) -> Unit,
@@ -137,6 +146,9 @@ fun ProjectWorkspaceScreen(
     var viewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
     var viewingAttachmentOwner by remember { mutableStateOf<IdeaItem?>(null) }
     var voiceUnavailable by remember { mutableStateOf(false) }
+    var showOlderCompleted by remember(project.id) { mutableStateOf(false) }
+    val isProjectFocusActive = activeFocus?.isProjectSession == true && activeFocus.projectId == project.id
+    val nowMillis = remember(allIdeas.size) { System.currentTimeMillis() }
 
     val todayKey = remember(allIdeas.size) {
         Calendar.getInstance().let { "${it.get(Calendar.YEAR)}-${it.get(Calendar.DAY_OF_YEAR)}" }
@@ -154,22 +166,30 @@ fun ProjectWorkspaceScreen(
         derivedStateOf { allIdeas.filter { it.projectId == project.id } }
     }
 
-    // By default show ALL ideas inside the project cleanly (pending first, then completed)
-    // unless the user explicitly expands search/filters.
+    val olderCompletedCount by remember(projectIdeas, nowMillis) {
+        derivedStateOf { projectIdeas.count { it.isCompletedOlderThan(nowMillis) } }
+    }
+
+    // By default show pending ideas + completed ideas from the last 3 days.
+    // Older completed ideas auto-hide behind a toggle unless user explicitly searches/filters.
     val visibleIdeas by remember(
         projectIdeas,
         showSearchControls,
         filterMode,
         searchQuery,
         sortMode,
-        endOfTodayMillis
+        endOfTodayMillis,
+        showOlderCompleted,
+        nowMillis
     ) {
         derivedStateOf {
             if (!showSearchControls && searchQuery.isBlank()) {
-                projectIdeas.sortedWith(
-                    compareBy<IdeaItem> { it.completed }
-                        .thenByDescending { it.createdAt?.seconds ?: 0L }
-                )
+                projectIdeas
+                    .filter { showOlderCompleted || !it.isCompletedOlderThan(nowMillis) }
+                    .sortedWith(
+                        compareBy<IdeaItem> { it.completed }
+                            .thenByDescending { it.createdAt?.seconds ?: 0L }
+                    )
             } else {
                 val q = searchQuery.trim().lowercase()
                 val filtered = projectIdeas.filter { idea ->
@@ -269,11 +289,19 @@ fun ProjectWorkspaceScreen(
         }
     }
 
+    val shellPadding = LocalFluidContentPadding.current
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .testTag("project_workspace_${project.id}"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = shellPadding.calculateTopPadding() + 6.dp,
+            bottom = shellPadding.calculateBottomPadding() + 20.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Minimal single-row project header
@@ -318,6 +346,40 @@ fun ProjectWorkspaceScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = { onToggleProjectFocus(project) },
+                        shape = tokens.chipShape,
+                        color = if (isProjectFocusActive) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("workspace_project_focus_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isProjectFocusActive) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                contentDescription = if (isProjectFocusActive) "Detener focus del proyecto" else "Iniciar focus del proyecto",
+                                tint = if (isProjectFocusActive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isProjectFocusActive) {
+                                    formatTimer(activeFocus.displaySeconds)
+                                } else {
+                                    "Focus"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isProjectFocusActive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showSearchControls = !showSearchControls },
                         modifier = Modifier.testTag("workspace_toggle_search_button")
@@ -344,6 +406,42 @@ fun ProjectWorkspaceScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        if (isProjectFocusActive) {
+            item(key = "workspace_active_project_focus") {
+                FluidCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    accentBorderColor = MaterialTheme.colorScheme.primary
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Focus en ${project.name} · ${activeFocus.mode.labelEs}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${formatTimer(activeFocus.displaySeconds)} · ${activeFocus.completedDuringSession} completadas en esta sesión",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                        TextButton(onClick = { onToggleProjectFocus(project) }) {
+                            Text("Terminar", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -582,6 +680,30 @@ fun ProjectWorkspaceScreen(
                     onClick = { inspectedIdea = idea },
                     modifier = Modifier.animateItem()
                 )
+            }
+        }
+
+        if (!showSearchControls && searchQuery.isBlank() && olderCompletedCount > 0) {
+            item(key = "workspace_older_completed_toggle") {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TextButton(
+                        onClick = { showOlderCompleted = !showOlderCompleted },
+                        modifier = Modifier.testTag("workspace_toggle_older_completed")
+                    ) {
+                        Text(
+                            text = if (showOlderCompleted) {
+                                "Ocultar completadas anteriores (>3 días)"
+                            } else {
+                                "Ver $olderCompletedCount completadas anteriores (>3 días)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
     }

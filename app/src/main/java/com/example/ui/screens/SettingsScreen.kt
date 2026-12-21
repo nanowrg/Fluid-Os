@@ -10,12 +10,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,6 +80,7 @@ import com.example.data.preferences.UserVisualPreferences
 import com.example.tasks.GoogleTasksAuth
 import com.example.tasks.TasksAuthOutcome
 import com.example.ui.components.FluidCard
+import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
@@ -84,6 +88,7 @@ import com.example.viewmodel.GeminiTestState
 import com.example.viewmodel.GoogleTasksUiState
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: UserVisualPreferences,
@@ -147,9 +152,18 @@ fun SettingsScreen(
         }
     }
 
+    val shellPadding = LocalFluidContentPadding.current
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = shellPadding.calculateTopPadding() + 8.dp,
+            bottom = shellPadding.calculateBottomPadding() + 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "settings_title") {
@@ -160,11 +174,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        "Colores dinámicos del sistema activos en Android 12+."
-                    } else {
-                        "Paleta expresiva adaptativa con modo AMOLED negro puro."
-                    },
+                    text = "Personaliza tu paleta Material Expressive, IA y recordatorios.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -351,26 +361,52 @@ fun SettingsScreen(
             }
         }
 
-        // Expressive vs AMOLED Theme Switcher
+        // Material Expressive Color Palettes
         item(key = "theme_switcher") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = "Estilo de interfaz",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text(
+                                text = "Paleta Material Expressive",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Elige el color base de tu espacio.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
 
-                FluidThemeStyle.entries.forEach { style ->
-                    ThemePreviewCard(
-                        style = style,
-                        selected = preferences.themeStyle == style,
-                        onClick = { onSelectThemeStyle(style) }
-                    )
+                    val rows = remember { FluidThemeStyle.entries.chunked(2) }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { style ->
+                                    ExpressivePaletteTile(
+                                        style = style,
+                                        selected = preferences.themeStyle == style,
+                                        onClick = { onSelectThemeStyle(style) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -383,7 +419,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Modo oscuro automático",
+                        text = "Apariencia",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Row(
@@ -398,7 +434,6 @@ fun SettingsScreen(
                             }
                             FilterChip(
                                 selected = preferences.appearanceMode == mode,
-                                enabled = preferences.themeStyle != FluidThemeStyle.AMOLED,
                                 onClick = { onSelectAppearanceMode(mode) },
                                 leadingIcon = { Icon(icon, null, Modifier.size(16.dp)) },
                                 label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
@@ -406,13 +441,6 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                    }
-                    if (preferences.themeStyle == FluidThemeStyle.AMOLED) {
-                        Text(
-                            text = "AMOLED siempre utiliza fondo negro puro (#000000).",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
@@ -711,119 +739,68 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ThemePreviewCard(
+private fun ExpressivePaletteTile(
     style: FluidThemeStyle,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val accentContainer = MaterialTheme.colorScheme.primaryContainer
+    val tokens = LocalFluidTokens.current
+    val swatch = if (tokens.isDark) style.swatchDark else style.swatchLight
 
-    FluidCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("theme_card_${style.id}"),
-        accentBorderColor = if (selected) accent else null,
-        onClick = onClick
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) {
+            swatch.copy(alpha = if (tokens.isDark) 0.22f else 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+        },
+        modifier = modifier
+            .border(
+                width = if (selected) 1.6.dp else 1.dp,
+                color = if (selected) swatch else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(20.dp)
+            )
+            .testTag("theme_card_${style.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            when (style) {
-                FluidThemeStyle.EXPRESSIVE -> {
-                    Column(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                            .padding(7.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(10.dp).background(accent, CircleShape))
-                            Box(Modifier.width(24.dp).height(5.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(16.dp)
-                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.88f)
-                                .height(9.dp)
-                                .align(Alignment.CenterHorizontally)
-                                .background(accentContainer, CircleShape)
-                        )
-                    }
-                }
-
-                FluidThemeStyle.AMOLED -> {
-                    Column(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black)
-                            .border(1.2.dp, Color(0xFF333333), RoundedCornerShape(20.dp))
-                            .padding(7.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(10.dp).background(accent, CircleShape))
-                            Box(Modifier.width(24.dp).height(5.dp).background(Color(0xFF404040), CircleShape))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(16.dp)
-                                .background(Color(0xFF101010), RoundedCornerShape(10.dp))
-                                .border(0.8.dp, Color(0xFF282828), RoundedCornerShape(10.dp))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.88f)
-                                .height(9.dp)
-                                .align(Alignment.CenterHorizontally)
-                                .background(accent.copy(alpha = 0.35f), CircleShape)
-                        )
-                    }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(swatch),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Paleta activa",
+                        tint = if (tokens.isDark) Color(0xFF10131A) else Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
-
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
                     text = style.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = style.tagline,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Tema activo",
-                    tint = accent,
-                    modifier = Modifier.size(24.dp)
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }

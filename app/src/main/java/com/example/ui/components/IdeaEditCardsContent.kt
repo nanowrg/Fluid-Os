@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -173,6 +175,8 @@ fun IdeaEditCardsContent(
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 20.dp)
             .testTag("idea_edit_cards_container"),
         contentPadding = PaddingValues(bottom = 28.dp),
@@ -698,9 +702,9 @@ private fun EditOptionCard(
     Surface(
         shape = tokens.cardShape,
         color = if (isExpanded) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.72f else 0.9f)
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (tokens.isAmoled) 0.45f else 0.62f)
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
         },
         border = BorderStroke(
             width = if (isExpanded) 1.3.dp else 1.dp,

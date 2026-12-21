@@ -2,6 +2,10 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -19,14 +23,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -62,6 +71,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +82,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -101,6 +113,7 @@ import com.example.auth.signOut
 import com.example.data.attachments.IdeaAttachmentStore
 import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaItem
+import com.example.data.model.ProjectCategory
 import com.example.data.model.UiState
 import com.example.data.preferences.ThemePreferencesRepository
 import com.example.data.preferences.UserVisualPreferences
@@ -113,7 +126,9 @@ import com.example.ui.components.AttachmentViewerDialog
 import com.example.ui.components.EnergyCheckInSheet
 import com.example.ui.components.FluidBackdrop
 import com.example.ui.components.FocusModePickerSheet
+import com.example.ui.components.FocusTarget
 import com.example.ui.components.IdeaDetailBottomSheet
+import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.formatTimer
 import com.example.ui.theme.FluidThemeStyle
 import com.example.ui.theme.LocalFluidTokens
@@ -125,6 +140,7 @@ import com.example.viewmodel.FocusMode
 import com.example.widget.FluidIdeasWidgetProvider
 import com.example.widget.WidgetSnapshotCache
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class FluidTab(
@@ -240,14 +256,29 @@ fun MainScaffold(
     var pendingDeepLinkIdeaId by remember { mutableStateOf<String?>(null) }
     var deepLinkedIdea by remember { mutableStateOf<IdeaItem?>(null) }
     var deepLinkViewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
-    var pendingFocusIdea by remember { mutableStateOf<IdeaItem?>(null) }
+    var pendingFocusTarget by remember { mutableStateOf<FocusTarget?>(null) }
     var showEnergyCheckInSheet by remember { mutableStateOf(false) }
 
     val requestFocusForIdea: (IdeaItem) -> Unit = { idea ->
         if (activeFocus?.ideaId == idea.id) {
             viewModel.stopAndSaveFocusSession()
         } else {
-            pendingFocusIdea = idea
+            pendingFocusTarget = FocusTarget.Idea(idea)
+        }
+    }
+
+    val requestFocusForProject: (ProjectCategory) -> Unit = { project ->
+        if (activeFocus?.isProjectSession == true && activeFocus?.projectId == project.id) {
+            viewModel.stopAndSaveFocusSession()
+        } else {
+            pendingFocusTarget = FocusTarget.Project(project)
+        }
+    }
+
+    LaunchedEffect(statusBanner) {
+        if (!statusBanner.isNullOrBlank()) {
+            delay(3500L)
+            viewModel.dismissBanner()
         }
     }
 
@@ -375,14 +406,10 @@ fun MainScaffold(
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = if (tokens.isAmoled) {
-                            Color.Black
-                        } else {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-                        },
+                        containerColor = Color.Transparent,
                         modifier = Modifier
                             .fillMaxHeight()
-                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
                     ) {
                         Spacer(Modifier.size(12.dp))
                         FluidTab.entries.forEach { tab ->
@@ -425,10 +452,15 @@ fun MainScaffold(
                         )
                     },
                     snackbarHost = {
-                        SnackbarHost(hostState = snackbarHostState)
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
                     },
                     bottomBar = {
-                        if (!useRail) {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        val imeOpen = WindowInsets.isImeVisible
+                        if (!useRail && !imeOpen) {
                             ExpressiveBottomBar(
                                 selectedTab = selectedTab,
                                 onSelectTab = { tab ->
@@ -441,17 +473,16 @@ fun MainScaffold(
                         }
                     }
                 ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
+                    CompositionLocalProvider(LocalFluidContentPadding provides innerPadding) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .widthIn(max = 760.dp)
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 760.dp)
+                            ) {
                             HorizontalPager(
                                 state = pagerState,
                                 userScrollEnabled = !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null),
@@ -550,6 +581,7 @@ fun MainScaffold(
                                         },
                                         onToggleComplete = { viewModel.toggleIdeaCompletion(it) },
                                         onToggleFocusTimer = requestFocusForIdea,
+                                        onToggleProjectFocus = requestFocusForProject,
                                         onReclassifyIdea = viewModel::reclassifyIdeaWithGemini,
                                         onGenerateSubtasks = viewModel::generateSubtasksForIdea,
                                         onUpdateSubtasks = viewModel::updateIdeaSubtasks,
@@ -644,6 +676,7 @@ fun MainScaffold(
                             }
                         }
                     }
+                    }
                 }
             }
         }
@@ -733,18 +766,25 @@ fun MainScaffold(
             )
         }
 
-        pendingFocusIdea?.let { targetIdea ->
+        pendingFocusTarget?.let { focusTarget ->
             FocusModePickerSheet(
-                idea = targetIdea,
+                target = focusTarget,
                 onStart = { mode, minutes ->
-                    viewModel.startFocusSession(
-                        idea = targetIdea,
-                        mode = mode,
-                        durationMinutes = minutes
-                    )
-                    pendingFocusIdea = null
+                    when (focusTarget) {
+                        is FocusTarget.Idea -> viewModel.startFocusSession(
+                            idea = focusTarget.item,
+                            mode = mode,
+                            durationMinutes = minutes
+                        )
+                        is FocusTarget.Project -> viewModel.startProjectFocusSession(
+                            project = focusTarget.item,
+                            mode = mode,
+                            durationMinutes = minutes
+                        )
+                    }
+                    pendingFocusTarget = null
                 },
-                onDismiss = { pendingFocusIdea = null }
+                onDismiss = { pendingFocusTarget = null }
             )
         }
 
@@ -785,22 +825,28 @@ private fun ExpressiveTopBar(
     onDismissBanner: () -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    val headerBg = if (tokens.isAmoled) {
-        Color.Black
+    val glassChipFill = if (tokens.isDark) {
+        Color.White.copy(alpha = 0.08f)
     } else {
-        MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
+        Color.White.copy(alpha = 0.56f)
+    }
+    val glassChipBorder = if (tokens.isDark) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        Color.White.copy(alpha = 0.78f)
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(headerBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(
+                WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -815,8 +861,8 @@ private fun ExpressiveTopBar(
                         .size(38.dp)
                         .clip(CircleShape)
                         .border(
-                            width = 1.2.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                            width = 1.dp,
+                            color = glassChipBorder,
                             shape = CircleShape
                         ),
                     contentScale = ContentScale.Crop
@@ -881,7 +927,13 @@ private fun ExpressiveTopBar(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = (if (focus.mode == FocusMode.POMODORO) "⏱ " else "") + formatTimer(focus.displaySeconds),
+                                text = buildString {
+                                    if (focus.mode == FocusMode.POMODORO) append("⏱ ")
+                                    append(formatTimer(focus.displaySeconds))
+                                    if (focus.isProjectSession && focus.completedDuringSession > 0) {
+                                        append(" · ${focus.completedDuringSession}✓")
+                                    }
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -892,14 +944,10 @@ private fun ExpressiveTopBar(
                 Surface(
                     onClick = onOpenSettings,
                     shape = tokens.chipShape,
-                    color = when {
-                        !isAuthenticated -> MaterialTheme.colorScheme.secondaryContainer
-                        isOnline -> MaterialTheme.colorScheme.surfaceContainerHigh
-                        else -> MaterialTheme.colorScheme.tertiaryContainer
-                    },
+                    color = glassChipFill,
                     border = BorderStroke(
-                        width = if (tokens.isAmoled) 1.dp else 0.8.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
+                        width = 0.9.dp,
+                        color = glassChipBorder
                     ),
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
@@ -936,14 +984,19 @@ private fun ExpressiveTopBar(
             }
         }
 
-        AnimatedVisibility(visible = !statusBanner.isNullOrBlank()) {
+        AnimatedVisibility(
+            visible = !statusBanner.isNullOrBlank(),
+            enter = fadeIn(tween(220)) + slideInVertically { -it / 2 },
+            exit = fadeOut(tween(280)) + slideOutVertically { -it / 2 }
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .clickable(onClick = onDismissBanner)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -955,14 +1008,6 @@ private fun ExpressiveTopBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onDismissBanner) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "Cerrar aviso",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
         }
     }
@@ -974,53 +1019,113 @@ private fun ExpressiveBottomBar(
     onSelectTab: (FluidTab) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
+    val pillShape = RoundedCornerShape(36.dp)
+    val itemShape = RoundedCornerShape(28.dp)
+
+    val glassSurfaceBrush = if (tokens.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.16f),
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.56f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.72f),
+                Color.White.copy(alpha = 0.42f),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.50f)
+            )
+        )
+    }
+
+    val glassBorderBrush = if (tokens.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.34f),
+                Color.White.copy(alpha = 0.12f),
+                Color.White.copy(alpha = 0.06f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.92f),
+                Color.White.copy(alpha = 0.48f),
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+            )
+        )
+    }
+
+    val activePillBrush = if (tokens.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.36f),
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.76f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            )
+        )
+    }
+
+    val activeRimColor = if (tokens.isDark) {
+        Color.White.copy(alpha = 0.26f)
+    } else {
+        Color.White.copy(alpha = 0.85f)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = if (tokens.isAmoled) {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            } else {
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-            },
-            tonalElevation = if (tokens.isAmoled) 0.dp else 6.dp,
-            shadowElevation = if (tokens.isAmoled || tokens.isDark) 0.dp else 8.dp,
-            border = BorderStroke(
-                width = if (tokens.isAmoled) 1.dp else 0.8.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (tokens.isAmoled) 0.9f else 0.65f)
-            ),
-            modifier = Modifier.fillMaxWidth()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = if (tokens.isDark) 14.dp else 18.dp,
+                    shape = pillShape,
+                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (tokens.isDark) 0.22f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (tokens.isDark) 0.45f else 0.16f)
+                )
+                .clip(pillShape)
+                .background(brush = glassSurfaceBrush)
+                .border(width = 1.dp, brush = glassBorderBrush, shape = pillShape)
+                .padding(horizontal = 7.dp, vertical = 6.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FluidTab.entries.forEach { tab ->
                     val isSelected = selectedTab == tab
-                    val pillColor = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        Color.Transparent
-                    }
                     val fgColor = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                        if (tokens.isDark) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (tokens.isDark) 0.72f else 0.68f)
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(pillColor)
+                            .clip(itemShape)
+                            .then(
+                                if (isSelected) {
+                                    Modifier
+                                        .background(brush = activePillBrush)
+                                        .border(width = 0.8.dp, color = activeRimColor, shape = itemShape)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clickable { onSelectTab(tab) }
                             .padding(vertical = 6.dp)
                             .testTag("nav_tab_${tab.name.lowercase()}"),

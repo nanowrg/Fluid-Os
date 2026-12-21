@@ -50,6 +50,7 @@ import com.example.data.model.NeuralPulse
 import com.example.data.model.NeuralUiState
 import com.example.ui.components.BioneuralPulseCard
 import com.example.ui.components.FluidCard
+import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
 
@@ -86,9 +87,16 @@ fun StatsScreen(
         allIdeas.none { it.projectId.isBlank() && !it.completed }
     }
 
+    val shellPadding = LocalFluidContentPadding.current
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = shellPadding.calculateTopPadding() + 8.dp,
+            bottom = shellPadding.calculateBottomPadding() + 20.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "stats_header") {

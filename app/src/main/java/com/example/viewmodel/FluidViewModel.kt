@@ -64,8 +64,12 @@ data class ActiveFocusSession(
     val projectId: String,
     val elapsedSeconds: Long,
     val mode: FocusMode = FocusMode.POMODORO,
-    val targetSeconds: Long = 25L * 60L
+    val targetSeconds: Long = 25L * 60L,
+    val projectName: String = "",
+    val completedDuringSession: Int = 0
 ) {
+    val isProjectSession: Boolean
+        get() = ideaId.isBlank() && projectId.isNotBlank()
     val displaySeconds: Long
         get() = if (mode == FocusMode.POMODORO && targetSeconds > 0L) {
             (targetSeconds - elapsedSeconds).coerceAtLeast(0L)
@@ -774,7 +778,8 @@ class FluidViewModel(
                             projectName = finalProjectName,
                             triggerAtMillis = triggerAt,
                             projectId = finalProjectId,
-                            userId = currentUserId
+                            userId = currentUserId,
+                            isAutoScheduled = true
                         )
                     }
                     _statusBannerMessage.value = when {
@@ -1055,7 +1060,7 @@ class FluidViewModel(
             if (nextState && _activeFocus.value?.ideaId == idea.id) {
                 stopAndSaveFocusSession()
             }
-            if (nextState && idea.reminderEnabled) {
+            if (nextState) {
                 reminderScheduler.cancelReminder(idea.id)
             }
             repository.toggleIdeaCompletion(
@@ -1064,6 +1069,14 @@ class FluidViewModel(
                 completed = nextState,
                 projectId = idea.projectId
             ).onSuccess {
+                if (nextState) {
+                    val active = _activeFocus.value
+                    if (active != null && active.isProjectSession && active.projectId == idea.projectId) {
+                        _activeFocus.value = active.copy(
+                            completedDuringSession = active.completedDuringSession + 1
+                        )
+                    }
+                }
                 if (emitUndo) {
                     _undoEvent.value = UndoEvent.IdeaToggled(
                         idea = idea,
@@ -1325,6 +1338,39 @@ class FluidViewModel(
         mode: FocusMode = FocusMode.POMODORO,
         durationMinutes: Int = 25
     ) {
+        startFocusSessionInternal(
+            ideaId = idea.id,
+            title = idea.title.ifBlank { idea.rawText.take(60) },
+            projectId = idea.projectId,
+            projectName = idea.projectName,
+            mode = mode,
+            durationMinutes = durationMinutes
+        )
+    }
+
+    fun startProjectFocusSession(
+        project: ProjectCategory,
+        mode: FocusMode = FocusMode.POMODORO,
+        durationMinutes: Int = 25
+    ) {
+        startFocusSessionInternal(
+            ideaId = "",
+            title = project.name,
+            projectId = project.id,
+            projectName = project.name,
+            mode = mode,
+            durationMinutes = durationMinutes
+        )
+    }
+
+    private fun startFocusSessionInternal(
+        ideaId: String,
+        title: String,
+        projectId: String,
+        projectName: String,
+        mode: FocusMode,
+        durationMinutes: Int
+    ) {
         val current = _activeFocus.value
         if (current != null) {
             stopAndSaveFocusSession()
@@ -1332,17 +1378,20 @@ class FluidViewModel(
         val safeMinutes = durationMinutes.coerceIn(1, 180)
         val targetSeconds = if (mode == FocusMode.POMODORO) safeMinutes * 60L else 0L
         _activeFocus.value = ActiveFocusSession(
-            ideaId = idea.id,
-            ideaTitle = idea.title.ifBlank { idea.rawText.take(60) },
-            projectId = idea.projectId,
+            ideaId = ideaId,
+            ideaTitle = title,
+            projectId = projectId,
             elapsedSeconds = 0L,
             mode = mode,
-            targetSeconds = targetSeconds
+            targetSeconds = targetSeconds,
+            projectName = projectName,
+            completedDuringSession = 0
         )
+        val scopePrefix = if (ideaId.isBlank() && projectName.isNotBlank()) "Proyecto «$projectName» · " else ""
         _statusBannerMessage.value = if (mode == FocusMode.POMODORO) {
-            "Pomodoro de $safeMinutes min iniciado."
+            "${scopePrefix}Pomodoro de $safeMinutes min iniciado."
         } else {
-            "Cronómetro de enfoque iniciado."
+            "${scopePrefix}Cronómetro de enfoque iniciado."
         }
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
@@ -1376,7 +1425,12 @@ class FluidViewModel(
                 projectId = session.projectId,
                 minutesToAdd = minutesToLog
             ).onSuccess {
-                _statusBannerMessage.value = "¡Pomodoro completado! +$minutesToLog min registrados."
+                val doneSuffix = if (session.isProjectSession && session.completedDuringSession > 0) {
+                    " · ${session.completedDuringSession} completadas"
+                } else {
+                    ""
+                }
+                _statusBannerMessage.value = "¡Pomodoro completado! +$minutesToLog min registrados$doneSuffix."
             }
         }
     }
@@ -1396,7 +1450,12 @@ class FluidViewModel(
                 minutesToAdd = minutesToLog
             ).onSuccess {
                 val label = if (session.mode == FocusMode.POMODORO) "Pomodoro detenido" else "Sesión guardada"
-                _statusBannerMessage.value = "$label · +$minutesToLog min registrados."
+                val doneSuffix = if (session.isProjectSession && session.completedDuringSession > 0) {
+                    " · ${session.completedDuringSession} completadas"
+                } else {
+                    ""
+                }
+                _statusBannerMessage.value = "$label · +$minutesToLog min registrados$doneSuffix."
             }
         }
     }

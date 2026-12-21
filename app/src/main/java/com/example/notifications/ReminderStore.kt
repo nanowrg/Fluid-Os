@@ -11,15 +11,17 @@ data class StoredReminder(
     val projectName: String,
     val projectId: String,
     val userId: String,
-    val triggerAtMillis: Long
+    val triggerAtMillis: Long,
+    val isAutoScheduled: Boolean = false
 )
 
 /**
- * Persists scheduled local reminder metadata so alarms survive device reboots.
- * Contains only display text and opaque IDs — never credentials or tokens.
+ * Persists scheduled local reminder metadata and recent delivery timestamps so alarms survive
+ * device reboots and never spam duplicate notifications for the same idea.
  */
 object ReminderStore {
     private const val FILE_NAME = "scheduled_reminders.json"
+    private const val DELIVERED_FILE_NAME = "delivered_reminders.json"
 
     @Synchronized
     fun save(context: Context, reminder: StoredReminder) {
@@ -35,6 +37,7 @@ object ReminderStore {
                     .put("projectId", reminder.projectId.take(100))
                     .put("userId", reminder.userId.take(128))
                     .put("triggerAtMillis", reminder.triggerAtMillis)
+                    .put("isAutoScheduled", reminder.isAutoScheduled)
             )
             file.writeText(root.toString())
         }
@@ -72,12 +75,58 @@ object ReminderStore {
                                 projectName = obj.optString("projectName", ""),
                                 projectId = obj.optString("projectId", ""),
                                 userId = obj.optString("userId", ""),
-                                triggerAtMillis = trigger
+                                triggerAtMillis = trigger,
+                                isAutoScheduled = obj.optBoolean("isAutoScheduled", false)
                             )
                         )
                     }
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun wasRecentlyDelivered(context: Context, ideaId: String, windowMillis: Long): Boolean {
+        if (ideaId.isBlank()) return false
+        val file = File(context.applicationContext.filesDir, DELIVERED_FILE_NAME)
+        if (!file.exists()) return false
+        val now = System.currentTimeMillis()
+        return runCatching {
+            val root = JSONObject(file.readText())
+            val lastMillis = root.optLong(ideaId, 0L)
+            lastMillis > 0L && (now - lastMillis) < windowMillis
+        }.getOrDefault(false)
+    }
+
+    @Synchronized
+    fun recordDelivered(context: Context, ideaId: String, timestampMillis: Long = System.currentTimeMillis()) {
+        if (ideaId.isBlank()) return
+        val file = File(context.applicationContext.filesDir, DELIVERED_FILE_NAME)
+        runCatching {
+            val root = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+            val cutoff = timestampMillis - 7L * 24L * 60L * 60_000L
+            val keys = root.keys().asSequence().toList()
+            keys.forEach { key ->
+                if (root.optLong(key, 0L) < cutoff) {
+                    root.remove(key)
+                }
+            }
+            root.put(ideaId, timestampMillis)
+            file.writeText(root.toString())
+        }
+    }
+
+    @Synchronized
+    fun clearDelivered(context: Context, ideaId: String) {
+        if (ideaId.isBlank()) return
+        val file = File(context.applicationContext.filesDir, DELIVERED_FILE_NAME)
+        if (!file.exists()) return
+        runCatching {
+            val root = JSONObject(file.readText())
+            if (root.has(ideaId)) {
+                root.remove(ideaId)
+                file.writeText(root.toString())
+            }
+        }
     }
 }
