@@ -31,7 +31,7 @@ object WidgetSnapshotCache {
         val top = active.take(3).map {
             WidgetIdeaSnapshot(
                 id = it.id,
-                title = it.title.take(64),
+                title = it.title.take(1200),
                 projectName = it.projectName.ifBlank { "Bandeja" }.take(24),
                 priorityScore = it.priorityScore.toInt()
             )

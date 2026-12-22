@@ -289,7 +289,7 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance ONLY: Claro, Oscuro, Adaptativo (all 6 color palettes removed)
+        // Appearance: Claro, Oscuro, Dinámico (native Material You on Android 12+)
         item(key = "section_appearance") {
             Text(
                 text = "Apariencia",
@@ -313,73 +313,88 @@ fun SettingsScreen(
             )
         }
 
-        // 4 Curated Palettes (each adapting to Claro & Oscuro modes)
+        // 4 Curated Palettes (each adapting to Claro & Oscuro modes; Dinámico uses native Android colors)
         item(key = "palette_selector") {
+            val isDynamicActive = preferences.appearanceMode == ThemeAppearanceMode.AUTO &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val paletteRows = remember { FluidThemeStyle.entries.chunked(2) }
             Column(
                 modifier = Modifier.padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (tokens.isDark) "Paletas · Modo oscuro" else "Paletas · Modo claro",
+                    text = when {
+                        isDynamicActive -> "Color dinámico de Android activo"
+                        tokens.isDark -> "Paletas · Modo oscuro"
+                        else -> "Paletas · Modo claro"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = tokens.heroSubTextColor,
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
-                paletteRows.forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rowItems.forEach { style ->
-                            val selected = preferences.themeStyle == style
-                            val swatch = if (tokens.isDark) style.darkSwatch else style.lightSwatch
-                            val onSwatch = if (tokens.isDark) Color(0xFF0B1416) else Color.White
-                            Surface(
-                                onClick = { onSelectThemeStyle(style) },
-                                shape = CircleShape,
-                                color = if (selected) {
-                                    swatch.copy(alpha = if (tokens.isDark) 0.22f else 0.13f)
-                                } else {
-                                    tokens.glassFill
-                                },
-                                border = androidx.compose.foundation.BorderStroke(
-                                    width = if (selected) 1.5.dp else 0.9.dp,
-                                    color = if (selected) swatch else tokens.borderColor
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("theme_palette_${style.id}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                if (isDynamicActive) {
+                    Text(
+                        text = "Se adapta al fondo de pantalla de tu dispositivo. Elige Claro u Oscuro para usar una paleta personalizada.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.heroSubTextColor.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                } else {
+                    paletteRows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowItems.forEach { style ->
+                                val selected = preferences.themeStyle == style
+                                val swatch = if (tokens.isDark) style.darkSwatch else style.lightSwatch
+                                val onSwatch = if (tokens.isDark) Color(0xFF0B1416) else Color.White
+                                Surface(
+                                    onClick = { onSelectThemeStyle(style) },
+                                    shape = CircleShape,
+                                    color = if (selected) {
+                                        swatch.copy(alpha = if (tokens.isDark) 0.22f else 0.13f)
+                                    } else {
+                                        tokens.glassFill
+                                    },
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        width = if (selected) 1.5.dp else 0.9.dp,
+                                        color = if (selected) swatch else tokens.borderColor
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("theme_palette_${style.id}")
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(CircleShape)
-                                            .background(swatch),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Paleta activa",
-                                                tint = onSwatch,
-                                                modifier = Modifier.size(16.dp)
-                                            )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Paleta activa",
+                                                    tint = onSwatch,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                         }
+                                        Text(
+                                            text = style.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                    Text(
-                                        text = style.title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
                             }
                         }
@@ -554,8 +569,8 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SagePillRow(
                     icon = Icons.Outlined.NotificationsActive,
-                    title = "Recordatorios contextuales",
-                    subtitle = "Con calma, sin ráfagas repetidas",
+                    title = "Recordatorios automáticos",
+                    subtitle = "Ideas sin hora: solo 8:00 AM y 3:00 PM",
                     checked = preferences.smartRemindersAutoSchedule,
                     onCheckedChange = { enabled ->
                         if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

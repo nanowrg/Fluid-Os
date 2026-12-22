@@ -533,9 +533,7 @@ fun BioneuralPulseCard(
                                     Text(
                                         text = "${pulse.suggestedFocusMinutes}m · ${recommendedIdea.title}",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = tokens.onAccentSolid,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = tokens.onAccentSolid
                                     )
                                 }
                             }

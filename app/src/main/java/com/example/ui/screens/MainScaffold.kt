@@ -123,6 +123,8 @@ import com.example.ai.GeminiApiKeyStore
 import com.example.ai.GeminiIdeaClassifier
 import com.example.auth.signOut
 import com.example.data.attachments.IdeaAttachmentStore
+import com.example.data.model.ExecutiveGuidanceSignal
+import com.example.data.model.GuidanceActionType
 import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaItem
 import com.example.data.model.ProjectCategory
@@ -253,6 +255,7 @@ fun MainScaffold(
     val hasShownEnergyCheckIn by viewModel.hasShownEnergyCheckIn.collectAsStateWithLifecycle()
     val neuralUiState by viewModel.neuralUiState.collectAsStateWithLifecycle()
     val currentNeuralPulse by viewModel.currentNeuralPulse.collectAsStateWithLifecycle()
+    val executiveBrief by viewModel.executiveBrief.collectAsStateWithLifecycle()
     val isCleaningDraft by viewModel.isCleaningDraft.collectAsStateWithLifecycle()
     val attachmentAnalysisState by viewModel.attachmentAnalysisState.collectAsStateWithLifecycle()
     val attachmentsByIdea by viewModel.attachmentsByIdea.collectAsStateWithLifecycle()
@@ -406,6 +409,63 @@ fun MainScaffold(
 
     val allProjects = (projectsState as? UiState.Success)?.data ?: emptyList()
     val allIdeas = (ideasState as? UiState.Success)?.data ?: emptyList()
+
+    LaunchedEffect(reminderScheduler) {
+        reminderScheduler.rescheduleAllFromStore()
+    }
+
+    LaunchedEffect(ideasState, preferences.smartRemindersAutoSchedule, sessionKey) {
+        val loadedIdeas = (ideasState as? UiState.Success)?.data ?: return@LaunchedEffect
+        reminderScheduler.syncDailyAutoDigest(
+            ideas = loadedIdeas,
+            enabled = preferences.smartRemindersAutoSchedule,
+            userId = sessionKey
+        )
+    }
+
+    LaunchedEffect(ideasState, isOnline, geminiConfigState.isConfigured) {
+        if (ideasState is UiState.Success && isOnline && geminiConfigState.isConfigured) {
+            viewModel.maybeAutoRefreshIntelligence()
+        }
+    }
+
+    val handleGuidanceAction: (ExecutiveGuidanceSignal) -> Unit = { signal ->
+        when (signal.actionType) {
+            GuidanceActionType.START_FOCUS -> {
+                val target = allIdeas.firstOrNull { it.id == signal.targetIdeaId }
+                if (target != null) {
+                    viewModel.startFocusSession(
+                        idea = target,
+                        durationMinutes = signal.suggestedMinutes.coerceIn(5, 90)
+                    )
+                }
+            }
+            GuidanceActionType.OPEN_IDEA -> {
+                allIdeas.firstOrNull { it.id == signal.targetIdeaId }?.let { idea ->
+                    deepLinkedIdea = idea
+                }
+            }
+            GuidanceActionType.OPEN_PROJECT -> {
+                if (signal.targetProjectId.isNotBlank()) {
+                    viewModel.setProjectFilter(signal.targetProjectId)
+                    selectedTab = FluidTab.PROJECTS
+                }
+            }
+            GuidanceActionType.BREAKDOWN_IDEA -> {
+                allIdeas.firstOrNull { it.id == signal.targetIdeaId }?.let { idea ->
+                    viewModel.generateSubtasksForIdea(idea)
+                    deepLinkedIdea = idea
+                }
+            }
+            GuidanceActionType.SYNC_OFFLINE_AI -> {
+                viewModel.syncPendingOfflineIdeas()
+            }
+            GuidanceActionType.OPEN_CALENDAR -> {
+                selectedTab = FluidTab.CALENDAR
+            }
+        }
+    }
+
     val pendingOfflineCount = remember(allIdeas) {
         allIdeas.count { it.aiPending && !it.completed }
     }
@@ -567,6 +627,8 @@ fun MainScaffold(
                                         attachmentAnalysisState = attachmentAnalysisState,
                                         onAnalyzeAttachment = viewModel::analyzeAttachmentWithGemini,
                                         onClearAttachmentAnalysis = viewModel::clearAttachmentAnalysisState,
+                                        topGuidanceSignal = executiveBrief.signals.firstOrNull(),
+                                        onGuidanceAction = handleGuidanceAction,
                                         onOpenSettings = { showSettings = true }
                                     )
 
@@ -654,6 +716,7 @@ fun MainScaffold(
                                         bioEnergyLevel = bioEnergyLevel,
                                         neuralUiState = neuralUiState,
                                         neuralPulse = currentNeuralPulse,
+                                        executiveBrief = executiveBrief,
                                         allIdeas = allIdeas,
                                         onSelectEnergy = viewModel::setBioEnergyLevel,
                                         onSyncNeuralPulse = viewModel::syncBioneuralPulse,
@@ -661,6 +724,7 @@ fun MainScaffold(
                                         onOpenIdea = { idea ->
                                             deepLinkedIdea = idea
                                         },
+                                        onGuidanceAction = handleGuidanceAction,
                                         onGenerateDigest = viewModel::generateExecutiveDigest,
                                         onOpenProject = { projectId ->
                                             viewModel.setProjectFilter(projectId)

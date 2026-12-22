@@ -72,8 +72,8 @@ object BioneuralEngine {
                     SynapseLink(
                         sourceId = a.id,
                         targetId = b.id,
-                        sourceTitle = a.title.ifBlank { a.rawText.take(40) },
-                        targetTitle = b.title.ifBlank { b.rawText.take(40) },
+                        sourceTitle = a.title.ifBlank { a.rawText },
+                        targetTitle = b.title.ifBlank { b.rawText },
                         reason = reason,
                         strength = rawScore.coerceIn(0.32f, 0.98f),
                         isAiGenerated = false
@@ -181,8 +181,8 @@ object BioneuralEngine {
         val insight = when {
             pending.isEmpty() -> "Captura una idea o pulsa Sincronizar sinapsis cuando tengas nuevas tareas."
             unassignedCount >= 2 -> "Tienes $unassignedCount ideas sin categoría que pueden enlazarse con tus proyectos mediante Gemini."
-            localLinks.isNotEmpty() -> "Detectamos afinidad directa entre «${localLinks.first().sourceTitle.take(28)}» y «${localLinks.first().targetTitle.take(28)}»."
-            recommended != null -> "Para energía ${energy.labelEs.lowercase()}, te conviene atacar «${recommended.title.take(36)}» (~${recommended.estimatedMinutes} min)."
+            localLinks.isNotEmpty() -> "Detectamos afinidad directa entre «${localLinks.first().sourceTitle}» y «${localLinks.first().targetTitle}»."
+            recommended != null -> "Para energía ${energy.labelEs.lowercase()}, te conviene atacar «${recommended.title}» (~${recommended.estimatedMinutes} min)."
             else -> "Pulsa Sincronizar sinapsis para que Gemini analice relaciones ocultas entre tus ideas."
         }
 
@@ -220,7 +220,7 @@ object BioneuralEngine {
         return active.joinToString("\n") { idea ->
             val area = idea.projectName.ifBlank { "Bandeja sin categoría" }
             val tagPart = if (idea.tags.isNotEmpty()) " tags=${idea.tags.joinToString(",")}" else ""
-            "- id=\"${idea.id}\" | área=\"$area\" | título=\"${idea.title.take(65)}\" | prio=${idea.priorityScore} | est=${idea.estimatedMinutes}m$tagPart"
+            "- id=\"${idea.id}\" | área=\"$area\" | título=\"${idea.title.take(1200)}\" | prio=${idea.priorityScore} | est=${idea.estimatedMinutes}m$tagPart"
         }
     }
 }
@@ -280,8 +280,8 @@ class BioneuralCacheStore(context: Context) {
                 JSONObject()
                     .put("sourceId", link.sourceId)
                     .put("targetId", link.targetId)
-                    .put("sourceTitle", link.sourceTitle.take(60))
-                    .put("targetTitle", link.targetTitle.take(60))
+                    .put("sourceTitle", link.sourceTitle.take(1200))
+                    .put("targetTitle", link.targetTitle.take(1200))
                     .put("reason", link.reason.take(120))
                     .put("strength", link.strength.toDouble())
                     .put("isAiGenerated", link.isAiGenerated)
@@ -291,7 +291,7 @@ class BioneuralCacheStore(context: Context) {
             .put("headline", pulse.headline.take(90))
             .put("insight", pulse.insight.take(260))
             .put("recommendedIdeaId", pulse.recommendedIdeaId)
-            .put("recommendedIdeaTitle", pulse.recommendedIdeaTitle.take(90))
+            .put("recommendedIdeaTitle", pulse.recommendedIdeaTitle.take(1200))
             .put("suggestedEnergy", pulse.suggestedEnergy.raw)
             .put("suggestedFocusMinutes", pulse.suggestedFocusMinutes)
             .put("synapseLinks", linksArr)

@@ -55,7 +55,7 @@ enum class ThemeAppearanceMode(
 ) {
     LIGHT("light", "Claro"),
     DARK("dark", "Oscuro"),
-    AUTO("auto", "Adaptativo");
+    AUTO("auto", "Dinámico");
 
     companion object {
         fun fromId(raw: String?): ThemeAppearanceMode =

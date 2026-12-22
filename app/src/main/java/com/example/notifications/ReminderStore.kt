@@ -31,8 +31,8 @@ object ReminderStore {
             root.put(
                 reminder.ideaId,
                 JSONObject()
-                    .put("title", reminder.title.take(140))
-                    .put("body", reminder.body.take(240))
+                    .put("title", reminder.title.take(1200))
+                    .put("body", reminder.body.take(2000))
                     .put("projectName", reminder.projectName.take(60))
                     .put("projectId", reminder.projectId.take(100))
                     .put("userId", reminder.userId.take(128))

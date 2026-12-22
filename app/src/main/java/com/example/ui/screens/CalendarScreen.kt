@@ -74,6 +74,7 @@ import com.example.calendar.GoogleCalendarEvent
 import com.example.data.model.IdeaItem
 import com.example.ui.components.CalendarDayKey
 import com.example.ui.components.CalendarThreeDayTimeline
+import com.example.ui.components.FluidCard
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.components.TimelineBlockEntry
@@ -369,30 +370,41 @@ fun CalendarScreen(
             }
         }
 
-        // Weekday letters header
-        Row(
+        // Month card container (weekday letters + grid with 3-day focus capsule band)
+        FluidCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 2.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            accentTintColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.12f else 0.06f)
         ) {
-            WEEKDAY_LETTERS_ES.forEach { letter ->
-                Text(
-                    text = letter,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = tokens.heroSubTextColor.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // Weekday letters header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp)
+                ) {
+                    WEEKDAY_LETTERS_ES.forEach { letter ->
+                        Text(
+                            text = letter,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = tokens.heroSubTextColor.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
 
-        // Month grid with translucent 3-day focus capsule band (exact clone of reference photo!)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+                // Month grid with translucent 3-day focus capsule band
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
             monthWeeks.forEach { week ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -491,6 +503,8 @@ fun CalendarScreen(
                 }
             }
         }
+        }
+        }
 
         // Compact connect / error pill banner when Google Calendar is not yet connected
         if (!calendarState.isConnected || calendarState.errorMessage != null) {
@@ -550,13 +564,21 @@ fun CalendarScreen(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        // 3-Day Column Header Row + All-day pills (matching SUN 9 | MON 10 | TUE [11])
-        Row(
+        // 3-Day Timeline Card
+        FluidCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 46.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 3-Day Column Header Row + All-day pills (matching SUN 9 | MON 10 | TUE [11])
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 46.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
             focusDays.forEach { day ->
                 val isSelected = day == selectedDay
                 val allDayList = allDayEventsByDay[day].orEmpty()
@@ -642,15 +664,17 @@ fun CalendarScreen(
                 )
         )
 
-        // Scrollable 3-day hourly time-block timeline
-        CalendarThreeDayTimeline(
-            days = focusDays,
-            timedEntriesByDay = timedEntriesByDay,
-            onEventClick = { ev -> inspectedEvent = ev },
-            onIdeaClick = onOpenIdea,
-            bottomPadding = shellPadding.calculateBottomPadding() + 20.dp,
-            modifier = Modifier.weight(1f)
-        )
+                // Scrollable 3-day hourly time-block timeline
+                CalendarThreeDayTimeline(
+                    days = focusDays,
+                    timedEntriesByDay = timedEntriesByDay,
+                    onEventClick = { ev -> inspectedEvent = ev },
+                    onIdeaClick = onOpenIdea,
+                    bottomPadding = shellPadding.calculateBottomPadding() + 20.dp,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 
     inspectedEvent?.let { ev ->

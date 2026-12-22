@@ -132,7 +132,7 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         val idea = IdeaItem(
             id = id,
             userId = userId,
-            title = title.trim().ifEmpty { rawText.trim() }.take(140),
+            title = title.trim().ifEmpty { rawText.trim() }.take(1200),
             rawText = rawText.trim().take(1200),
             aiSummary = aiSummary.trim().take(400),
             projectId = projectId.trim(),
@@ -208,7 +208,7 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         _ideas.value = _ideas.value.map { idea ->
             if (idea.id == ideaId) {
                 idea.copy(
-                    title = title.trim().ifEmpty { idea.title }.take(140),
+                    title = title.trim().ifEmpty { idea.title }.take(1200),
                     aiSummary = aiSummary.trim().take(400),
                     projectId = projectId.trim(),
                     projectName = projectName.trim().take(60),
@@ -251,7 +251,7 @@ class LocalGuestRepository(context: Context) : FluidDataSource {
         _ideas.value = _ideas.value.map { idea ->
             if (idea.id == ideaId) {
                 idea.copy(
-                    title = title.trim().ifEmpty { rawText.trim() }.take(140),
+                    title = title.trim().ifEmpty { rawText.trim() }.take(1200),
                     rawText = rawText.trim().ifEmpty { title.trim() }.take(1200),
                     aiSummary = aiSummary.trim().take(400),
                     projectId = projectId.trim(),

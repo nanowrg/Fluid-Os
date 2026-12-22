@@ -35,9 +35,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -84,10 +86,12 @@ import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.ProjectCategory
 import com.example.data.model.SubtaskItem
 import com.example.data.model.SuggestedProject
+import com.example.ui.components.BentoMetricCard
+import com.example.ui.components.CardMetaChip
+import com.example.ui.components.CardProgressTrack
 import com.example.ui.components.FluidCard
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.ProjectIconOptions
-import com.example.ui.components.SageCircularProgressRing
 import com.example.ui.components.projectIconForKey
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ProjectAccentColors
@@ -260,10 +264,42 @@ fun ProjectsScreen(
                                 color = tokens.heroTextColor
                             )
                             Text(
-                                text = "Toca un proyecto para abrir su espacio de trabajo y foco.",
+                                text = "Ordenados por ideas pendientes. Toca uno para abrir su foco.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = tokens.heroSubTextColor
                             )
+                        }
+                    }
+
+                    if (stats.projectBreakdown.isNotEmpty()) {
+                        item(key = "projects_bento_summary") {
+                            val totalProjPending = stats.projectBreakdown.sumOf { it.pendingIdeas }
+                            val totalProjDone = stats.projectBreakdown.sumOf { it.completedIdeas }
+                            val totalProjIdeas = (totalProjPending + totalProjDone).coerceAtLeast(1)
+                            val totalProjMinutes = stats.projectBreakdown.sumOf { it.totalMinutes }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                BentoMetricCard(
+                                    label = "Pendientes",
+                                    value = "$totalProjPending",
+                                    badgeText = "${stats.projectBreakdown.size} proy.",
+                                    progress = totalProjPending.toFloat() / totalProjIdeas.toFloat(),
+                                    accentColor = tokens.ringAccentWarm,
+                                    icon = Icons.Outlined.Lightbulb,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BentoMetricCard(
+                                    label = "Avance global",
+                                    value = "${stats.completionRatePercent}%",
+                                    badgeText = "$totalProjMinutes min",
+                                    progress = stats.completionRatePercent / 100f,
+                                    accentColor = tokens.successColor,
+                                    icon = Icons.Outlined.CheckCircleOutline,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
 
@@ -491,16 +527,21 @@ private fun ProjectItemCard(
     val tokens = LocalFluidTokens.current
     val project = item.project
     val swatch = ProjectAccentColors[project.colorIndex.toInt().coerceIn(0, ProjectAccentColors.lastIndex)]
+    val completionRatio = if (item.totalIdeas > 0) {
+        item.completedIdeas.toFloat() / item.totalIdeas.toFloat()
+    } else 0f
+    val emblemShape = RoundedCornerShape(15.dp)
 
     FluidCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("project_card_${project.id}"),
+        accentTintColor = swatch.copy(alpha = if (tokens.isDark) 0.16f else 0.10f),
         onClick = onOpen
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -514,12 +555,13 @@ private fun ProjectItemCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .background(swatch.copy(alpha = if (tokens.isDark) 0.18f else 0.12f), CircleShape)
+                            .size(48.dp)
+                            .clip(emblemShape)
+                            .background(swatch.copy(alpha = if (tokens.isDark) 0.20f else 0.13f))
                             .border(
                                 width = 1.dp,
-                                color = swatch.copy(alpha = 0.6f),
-                                shape = CircleShape
+                                color = swatch.copy(alpha = if (tokens.isDark) 0.45f else 0.35f),
+                                shape = emblemShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -527,22 +569,45 @@ private fun ProjectItemCard(
                             imageVector = projectIconForKey(project.iconKey),
                             contentDescription = null,
                             tint = swatch,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(23.dp)
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = project.name,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "${item.pendingIdeas} pendientes · ${item.completedIdeas} hechas",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CardMetaChip(
+                                text = "${item.pendingIdeas} pendientes",
+                                tint = if (item.pendingIdeas > 0) {
+                                    if (tokens.isDark) Color.White else swatch
+                                } else {
+                                    tokens.successColor
+                                },
+                                containerColor = if (item.pendingIdeas > 0) {
+                                    swatch.copy(alpha = if (tokens.isDark) 0.22f else 0.12f)
+                                } else {
+                                    tokens.successColor.copy(alpha = 0.14f)
+                                },
+                                borderColor = if (item.pendingIdeas > 0) {
+                                    swatch.copy(alpha = 0.32f)
+                                } else {
+                                    tokens.successColor.copy(alpha = 0.28f)
+                                }
+                            )
+                            Text(
+                                text = "${item.completedIdeas} hechas",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -552,7 +617,7 @@ private fun ProjectItemCard(
                             imageVector = Icons.Outlined.Edit,
                             contentDescription = "Editar proyecto",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     IconButton(onClick = onDelete) {
@@ -560,7 +625,7 @@ private fun ProjectItemCard(
                             imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = "Eliminar proyecto",
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -569,10 +634,34 @@ private fun ProjectItemCard(
             if (project.description.isNotBlank()) {
                 Text(
                     text = project.description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Progreso",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${(completionRatio * 100).toInt()}%  ·  ${item.completedIdeas}/${item.totalIdeas}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                CardProgressTrack(
+                    progress = completionRatio,
+                    accentColor = swatch,
+                    heightDp = 7
                 )
             }
 
@@ -581,73 +670,28 @@ private fun ProjectItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val completionRatio = if (item.totalIdeas > 0) {
-                    item.completedIdeas.toFloat() / item.totalIdeas.toFloat()
-                } else 0f
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (tokens.isDark) Color.White.copy(alpha = 0.12f) else tokens.accentSolid)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Schedule,
-                            contentDescription = null,
-                            tint = if (tokens.isDark) Color.White else tokens.onAccentSolid,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${item.totalMinutes} min",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (tokens.isDark) Color.White else tokens.onAccentSolid
-                        )
-                    }
-                    SageCircularProgressRing(
-                        progress = completionRatio,
-                        size = 32.dp,
-                        strokeWidth = 3.5.dp,
-                        accentColor = swatch
-                    ) {
-                        Text(
-                            text = "${(completionRatio * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+                CardMetaChip(
+                    text = "${item.totalMinutes} min foco",
+                    icon = Icons.Outlined.Schedule,
+                    tint = if (tokens.isDark) Color.White else tokens.onAccentSolid,
+                    containerColor = if (tokens.isDark) Color.White.copy(alpha = 0.11f) else tokens.accentSolid,
+                    borderColor = Color.Transparent
+                )
 
                 if (item.isAbandoned) {
-                    Row(
-                        modifier = Modifier
-                            .background(tokens.warningColor.copy(alpha = 0.16f), tokens.chipShape)
-                            .border(1.dp, tokens.warningColor.copy(alpha = 0.7f), tokens.chipShape)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = tokens.warningColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Inactivo ${item.daysSinceActivity}d",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    CardMetaChip(
+                        text = "Inactivo ${item.daysSinceActivity}d",
+                        icon = Icons.Outlined.WarningAmber,
+                        tint = tokens.warningColor,
+                        containerColor = tokens.warningColor.copy(alpha = 0.15f),
+                        borderColor = tokens.warningColor.copy(alpha = 0.45f)
+                    )
                 } else {
-                    Text(
+                    CardMetaChip(
                         text = if (item.daysSinceActivity == 0L) "Activo hoy" else "Hace ${item.daysSinceActivity}d",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.successColor
+                        tint = tokens.successColor,
+                        containerColor = tokens.successColor.copy(alpha = if (tokens.isDark) 0.16f else 0.10f),
+                        borderColor = tokens.successColor.copy(alpha = 0.25f)
                     )
                 }
             }

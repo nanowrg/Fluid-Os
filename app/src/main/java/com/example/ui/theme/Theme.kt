@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
@@ -9,12 +10,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -25,6 +29,7 @@ fun FluidOsTheme(
     appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val isDark = when (appearanceMode) {
         ThemeAppearanceMode.AUTO -> systemDark
@@ -32,8 +37,28 @@ fun FluidOsTheme(
         ThemeAppearanceMode.DARK -> true
     }
 
-    val targetScheme: ColorScheme = remember(themeStyle, isDark) {
-        colorSchemeForPalette(themeStyle, isDark)
+    val useDynamicColors = appearanceMode == ThemeAppearanceMode.AUTO &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val targetScheme: ColorScheme = remember(themeStyle, isDark, useDynamicColors, context) {
+        if (useDynamicColors) {
+            if (isDark) {
+                // Keep native Material You accent tokens while enforcing true OLED dark surfaces
+                dynamicDarkColorScheme(context).copy(
+                    background = Color(0xFF000000),
+                    surface = Color(0xFF0E0E11),
+                    surfaceContainerLowest = Color(0xFF000000),
+                    surfaceContainerLow = Color(0xFF08080A),
+                    surfaceContainer = Color(0xFF101013),
+                    surfaceContainerHigh = Color(0xFF17171B),
+                    surfaceContainerHighest = Color(0xFF212126)
+                )
+            } else {
+                dynamicLightColorScheme(context)
+            }
+        } else {
+            colorSchemeForPalette(themeStyle, isDark)
+        }
     }
 
     val animSpec = remember { tween<Color>(durationMillis = 220) }
@@ -99,8 +124,32 @@ fun FluidOsTheme(
         onErrorContainer = onErrorContainer
     )
 
-    val backdropPalette = remember(themeStyle, isDark) {
-        paletteBackdropColors(themeStyle, isDark)
+    val backdropPalette = remember(themeStyle, isDark, useDynamicColors, targetScheme) {
+        if (useDynamicColors) {
+            if (isDark) {
+                PaletteBackdropColors(
+                    base = Color(0xFF000000),
+                    topRight = Color(0xFF0A0A0D),
+                    bottomLeft = Color(0xFF050507),
+                    deepCorner = Color(0xFF000000),
+                    accentSolid = targetScheme.primary,
+                    onAccentSolid = targetScheme.onPrimary,
+                    ringAccent = targetScheme.tertiary
+                )
+            } else {
+                PaletteBackdropColors(
+                    base = targetScheme.background,
+                    topRight = Color.White,
+                    bottomLeft = targetScheme.surfaceContainerHigh,
+                    deepCorner = targetScheme.surfaceContainerHighest,
+                    accentSolid = targetScheme.primary,
+                    onAccentSolid = targetScheme.onPrimary,
+                    ringAccent = targetScheme.tertiary
+                )
+            }
+        } else {
+            paletteBackdropColors(themeStyle, isDark)
+        }
     }
 
     val tokens = remember(themeStyle, isDark, primary, onSurfaceVariant, backdropPalette) {
@@ -111,7 +160,7 @@ fun FluidOsTheme(
             chipCornerRadius = 50.dp,
             buttonCornerRadius = 50.dp,
             borderWidth = 0.9.dp,
-            borderColor = if (isDark) Color.White.copy(alpha = 0.14f) else backdropPalette.accentSolid.copy(alpha = 0.10f),
+            borderColor = if (isDark) Color.White.copy(alpha = 0.10f) else backdropPalette.accentSolid.copy(alpha = 0.10f),
             accentSolid = backdropPalette.accentSolid,
             onAccentSolid = backdropPalette.onAccentSolid,
             petrolAccent = backdropPalette.accentSolid,
@@ -120,11 +169,11 @@ fun FluidOsTheme(
             backdropTopRight = backdropPalette.topRight,
             backdropBottomLeft = backdropPalette.bottomLeft,
             backdropDeepCorner = backdropPalette.deepCorner,
-            glassFill = if (isDark) Color(0xFF141B1E).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.86f),
-            glassFillStrong = if (isDark) Color(0xFF1C2428).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.95f),
-            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.08f) else backdropPalette.accentSolid.copy(alpha = 0.055f),
-            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.98f),
-            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.05f) else backdropPalette.accentSolid.copy(alpha = 0.09f),
+            glassFill = if (isDark) Color(0xFF101013).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.86f),
+            glassFillStrong = if (isDark) Color(0xFF18181C).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.95f),
+            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.06f) else backdropPalette.accentSolid.copy(alpha = 0.055f),
+            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.98f),
+            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.04f) else backdropPalette.accentSolid.copy(alpha = 0.09f),
             heroTextColor = targetScheme.onBackground,
             heroSubTextColor = targetScheme.onSurfaceVariant,
             priorityUrgentColor = if (isDark) Color(0xFFFF6B7A) else Color(0xFFD13242),

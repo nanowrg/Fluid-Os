@@ -92,10 +92,10 @@ fun FluidBackdrop(
     val bgDeepCorner = tokens.backdropDeepCorner
 
     val bioTintTarget = when {
-        isFocusActive -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.34f else 0.24f)
-        bioEnergyLevel == BioEnergyLevel.HIGH -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.26f else 0.18f)
-        bioEnergyLevel == BioEnergyLevel.LOW -> tokens.backdropBottomLeft
-        else -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.20f else 0.13f)
+        isFocusActive -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.14f else 0.24f)
+        bioEnergyLevel == BioEnergyLevel.HIGH -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.09f else 0.18f)
+        bioEnergyLevel == BioEnergyLevel.LOW -> if (tokens.isDark) Color.Transparent else tokens.backdropBottomLeft
+        else -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.06f else 0.13f)
     }
     val animBioTint by animateColorAsState(
         targetValue = bioTintTarget,
@@ -141,35 +141,35 @@ fun FluidBackdrop(
                 )
                 val mistTopRight = Brush.radialGradient(
                     colors = listOf(
-                        bgTopRight.copy(alpha = if (tokens.isDark) 0.42f else 0.90f),
+                        bgTopRight.copy(alpha = if (tokens.isDark) 0.22f else 0.90f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.88f, size.height * 0.14f),
-                    radius = size.maxDimension * 0.72f
+                    radius = size.maxDimension * 0.65f
                 )
                 val mistBottomLeft = Brush.radialGradient(
                     colors = listOf(
-                        bgBottomLeft.copy(alpha = if (tokens.isDark) 0.34f else 0.72f),
+                        bgBottomLeft.copy(alpha = if (tokens.isDark) 0.16f else 0.72f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.16f, size.height * 0.78f),
-                    radius = size.maxDimension * 0.68f
+                    radius = size.maxDimension * 0.60f
                 )
                 val petrolAnchor = Brush.radialGradient(
                     colors = listOf(
-                        animBioTint.copy(alpha = if (tokens.isDark) 0.46f else 0.50f),
+                        animBioTint.copy(alpha = if (tokens.isDark) 0.20f else 0.50f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.14f, size.height * 0.22f),
-                    radius = size.maxDimension * 0.62f
+                    radius = size.maxDimension * 0.56f
                 )
                 val bottomRightAnchor = Brush.radialGradient(
                     colors = listOf(
-                        bgDeepCorner.copy(alpha = if (tokens.isDark) 0.65f else 0.44f),
+                        bgDeepCorner.copy(alpha = if (tokens.isDark) 0.45f else 0.44f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.88f, size.height * 0.86f),
-                    radius = size.maxDimension * 0.56f
+                    radius = size.maxDimension * 0.52f
                 )
                 onDrawBehind {
                     val dx = size.width * drift
@@ -196,6 +196,7 @@ fun FluidCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     accentBorderColor: Color? = null,
+    accentTintColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -211,24 +212,24 @@ fun FluidCard(
         if (useCustomTint) {
             Brush.verticalGradient(
                 colors = listOf(
-                    containerColor.copy(alpha = if (tokens.isDark) 0.86f else 0.82f),
-                    containerColor.copy(alpha = if (tokens.isDark) 0.72f else 0.68f)
+                    containerColor.copy(alpha = if (tokens.isDark) 0.90f else 0.88f),
+                    containerColor.copy(alpha = if (tokens.isDark) 0.78f else 0.76f)
                 )
             )
         } else if (tokens.isDark) {
             Brush.verticalGradient(
                 colors = listOf(
-                    surfaceHigh.copy(alpha = 0.84f),
-                    surfaceMid.copy(alpha = 0.88f),
-                    surfaceLow.copy(alpha = 0.92f)
+                    surfaceHigh.copy(alpha = 0.92f),
+                    surfaceMid.copy(alpha = 0.95f),
+                    surfaceLow.copy(alpha = 0.98f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.94f),
-                    Color.White.copy(alpha = 0.86f),
-                    surfaceLow.copy(alpha = 0.84f)
+                    Color.White.copy(alpha = 0.97f),
+                    Color.White.copy(alpha = 0.90f),
+                    surfaceLow.copy(alpha = 0.88f)
                 )
             )
         }
@@ -236,18 +237,33 @@ fun FluidCard(
 
     val borderBrush = remember(accentBorderColor, tokens.glassBorderTop, tokens.glassBorderBottom) {
         if (accentBorderColor != null) {
-            Brush.verticalGradient(listOf(accentBorderColor, accentBorderColor.copy(alpha = 0.55f)))
+            Brush.verticalGradient(listOf(accentBorderColor, accentBorderColor.copy(alpha = 0.45f)))
         } else {
             Brush.verticalGradient(listOf(tokens.glassBorderTop, tokens.glassBorderBottom))
         }
     }
-    val borderWidth = if (accentBorderColor != null) 1.4.dp else tokens.borderWidth
+    val borderWidth = if (accentBorderColor != null) 1.35.dp else tokens.borderWidth
+
+    val washModifier = if (accentTintColor != null) {
+        Modifier.drawWithCache {
+            val wash = Brush.radialGradient(
+                colors = listOf(accentTintColor, Color.Transparent),
+                center = Offset(size.width * 0.92f, 0f),
+                radius = size.maxDimension * 0.85f
+            )
+            onDrawBehind {
+                drawRect(brush = wash)
+            }
+        }
+    } else {
+        Modifier
+    }
 
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
         val pressScale by animateFloatAsState(
-            targetValue = if (isPressed) 0.980f else 1f,
+            targetValue = if (isPressed) 0.978f else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium
@@ -264,11 +280,12 @@ fun FluidCard(
                 }
                 .clip(shape)
                 .background(brush = glassBrush)
+                .then(washModifier)
                 .border(width = borderWidth, brush = borderBrush, shape = shape),
             shape = shape,
             color = Color.Transparent,
             tonalElevation = 0.dp,
-            shadowElevation = 0.dp
+            shadowElevation = if (tokens.isDark) 0.dp else 2.dp
         ) {
             Box(content = content)
         }
@@ -277,6 +294,7 @@ fun FluidCard(
             modifier = modifier
                 .clip(shape)
                 .background(brush = glassBrush)
+                .then(washModifier)
                 .border(width = borderWidth, brush = borderBrush, shape = shape),
             content = content
         )

@@ -52,7 +52,9 @@ class GeminiIdeaClassifier(
                 JSONObject()
                     .put(
                         "title",
-                        schemaString("Título claro, breve y accionable en español (máx 90 caracteres).")
+                        schemaString(
+                            "Título completo, claro y accionable en español. OBLIGATORIO: conserva el nombre completo de la idea sin recortarlo, sin abreviarlo, sin omitir detalles clave y sin usar puntos suspensivos (...)."
+                        )
                     )
                     .put(
                         "aiSummary",
@@ -181,7 +183,12 @@ class GeminiIdeaClassifier(
             .put(
                 "properties",
                 JSONObject()
-                    .put("title", schemaString("Título limpio, conciso y accionable en español (máx 90 caracteres)."))
+                    .put(
+                        "title",
+                        schemaString(
+                            "Título limpio y completo en español. No lo recortes, no omitas partes importantes ni agregues puntos suspensivos (...)."
+                        )
+                    )
                     .put("summary", schemaString("Notas ordenadas o siguiente paso claro en español (máx 320 caracteres)."))
             )
             .put("required", JSONArray(listOf("title", "summary")))
@@ -302,7 +309,10 @@ class GeminiIdeaClassifier(
         }
 
         return AiClassificationResult(
-            title = json.optString("title", rawText.take(80)).ifBlank { rawText.take(80) },
+            title = ensureCompleteTitle(
+                aiTitle = json.optString("title", ""),
+                rawText = rawText
+            ),
             aiSummary = json.optString("aiSummary", ""),
             matchedProjectId = validProject?.id ?: "",
             matchedProjectName = validProject?.name ?: json.optString("matchedProjectName", "General").ifBlank { "General" },
@@ -571,7 +581,10 @@ class GeminiIdeaClassifier(
             throw IllegalStateException("Gemini devolvió una respuesta vacía.")
         }
         val obj = JSONObject(jsonString)
-        val title = obj.optString("title", cleanedInput.take(80)).trim().ifBlank { cleanedInput.take(80) }.take(95)
+        val title = ensureCompleteTitle(
+            aiTitle = obj.optString("title", ""),
+            rawText = cleanedInput
+        )
         val summary = obj.optString("summary", "").trim().take(360)
         return CleanedIdeaResult(title = title, summary = summary)
     }
@@ -805,7 +818,7 @@ class GeminiIdeaClassifier(
             else -> Triple(PriorityLevel.MEDIUM, 54, 360)
         }
 
-        val cleanTitle = rawText.trim().lineSequence().firstOrNull().orEmpty().take(85).ifBlank { "Nueva idea" }
+        val cleanTitle = ensureCompleteTitle(aiTitle = "", rawText = rawText)
 
         return AiClassificationResult(
             title = cleanTitle,
@@ -828,13 +841,59 @@ class GeminiIdeaClassifier(
     private fun schemaInteger(description: String): JSONObject =
         JSONObject().put("type", "INTEGER").put("description", description)
 
-    private companion object {
+    internal companion object {
+        /**
+         * Preserves the full idea title even if Gemini attempts to abbreviate,
+         * clip mid-sentence, or append trailing ellipsis ("..." / "…").
+         */
+        fun ensureCompleteTitle(aiTitle: String, rawText: String): String {
+            val normalizedRaw = rawText.trim().replace(Regex("\\s+"), " ").take(MAX_TITLE_CHARS)
+            val firstLine = rawText.trim().lineSequence()
+                .map { it.trim().replace(Regex("\\s+"), " ") }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
+                .take(MAX_TITLE_CHARS)
+            val fallback = firstLine.ifBlank { normalizedRaw }.ifBlank { "Nueva idea" }
+
+            val cleanedAi = aiTitle.trim().replace(Regex("\\s+"), " ").take(MAX_TITLE_CHARS)
+            if (cleanedAi.isBlank()) return fallback
+
+            val hasEllipsis = cleanedAi.endsWith("...") || cleanedAi.endsWith("…")
+            if (hasEllipsis) {
+                val stem = cleanedAi.removeSuffix("...").removeSuffix("…").trimEnd()
+                return when {
+                    fallback.length > stem.length -> fallback
+                    normalizedRaw.length > stem.length -> normalizedRaw
+                    else -> stem.ifBlank { fallback }
+                }
+            }
+
+            // Catch silent prefix truncation (e.g. model drops the tail of a long sentence)
+            val looksClipped = fallback.length >= 60 &&
+                cleanedAi.length < fallback.length &&
+                fallback.startsWith(cleanedAi, ignoreCase = true)
+            if (looksClipped) return fallback
+
+            // Catch overly aggressive compression on single-line long ideas
+            val rawIsSingleLongLine = rawText.trim().lines().count { it.isNotBlank() } == 1 &&
+                fallback.length >= 75
+            if (rawIsSingleLongLine && cleanedAi.length < (fallback.length * 0.60).toInt()) {
+                return fallback
+            }
+
+            return cleanedAi
+        }
+
+        const val MAX_TITLE_CHARS = 1200
+
         const val CLASSIFIER_SYSTEM_PROMPT =
             "Eres el motor inteligente de clasificación y prioridad de Fluid OS. " +
                 "Analizas ideas y tareas en bruto del usuario, las asignas al proyecto correcto " +
                 "comparando el contenido de la idea con el nombre y la descripción de cada proyecto, " +
                 "calculas su prioridad del 1 al 100 (URGENT 88-100, HIGH 68-87, MEDIUM 40-67, LOW 1-39) " +
-                "y sugieres un recordatorio contextual práctico en español."
+                "y sugieres un recordatorio contextual práctico en español. " +
+                "REGLA ESTRICTA DE TÍTULO: Nunca cortes, acortes ni pongas '...' en el campo title. " +
+                "Mantén el nombre completo de la idea tal como la expresó el usuario (solo corrige ortografía o puntuación menor si hace falta)."
 
         const val INSIGHT_SYSTEM_PROMPT =
             "Eres el estratega de enfoque personal de Fluid OS. Responde siempre en español claro, " +
@@ -851,7 +910,8 @@ class GeminiIdeaClassifier(
                 "Responde siempre en español natural, breve, preciso y sin relleno. Usa únicamente los IDs exactos proporcionados."
 
         const val CLEAN_IDEA_SYSTEM_PROMPT =
-            "Eres un editor minimalista de notas en español. Conviertes texto rápido o dictado por voz en un título claro y notas ordenadas con el siguiente paso concreto, sin inventar hechos."
+            "Eres un editor minimalista de notas en español. Conviertes texto rápido o dictado por voz en un título completo y notas ordenadas con el siguiente paso concreto, sin inventar hechos. " +
+                "Nunca recortes el título ni agregues puntos suspensivos; conserva todos los detalles clave."
 
         const val ATTACHMENT_SYSTEM_PROMPT =
             "Eres el analista de documentos, imágenes y código de Fluid OS. Lees adjuntos (PDF, notas Markdown, código Pine Script, texto o imágenes) y devuelves un resumen breve y tareas concretas en español."

@@ -11,9 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Icon
@@ -31,11 +38,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaItem
@@ -44,9 +48,10 @@ import com.example.ui.theme.ProjectAccentColors
 import java.io.File
 
 /**
- * Calm, streamlined card for ideas inside a project workspace.
- * Shows the idea title cleanly with a compact status/date/reminder/duration/attachments line underneath.
+ * Visual card for ideas inside a project workspace with accent rail, full untruncated title,
+ * icon metadata chips, and an inline subtask progress bar.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProjectIdeaCard(
     idea: IdeaItem,
@@ -66,6 +71,7 @@ fun ProjectIdeaCard(
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
     val swatch = ProjectAccentColors[projectColorIndex.coerceIn(0, ProjectAccentColors.lastIndex)]
+    val accent = if (idea.completed) tokens.successColor else swatch
     val cardBg by animateColorAsState(
         targetValue = when {
             isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -80,92 +86,36 @@ fun ProjectIdeaCard(
     )
 
     val parsedSubtasks = remember(idea.subtasks) { idea.parsedSubtasks }
-    val statusColor = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val doneSubtasks = remember(parsedSubtasks) { parsedSubtasks.count { it.done } }
     val isOverdue = !idea.completed && idea.dueAtMillis > 0L && idea.dueAtMillis < System.currentTimeMillis()
-    val errorColor = MaterialTheme.colorScheme.error
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-
-    val metadataLine = remember(
-        idea.completed,
-        idea.dueAtMillis,
-        idea.reminderEnabled,
-        idea.reminderAtMillis,
-        idea.focusMinutesLogged,
-        idea.estimatedMinutes,
-        parsedSubtasks,
-        attachments.size,
-        statusColor,
-        isOverdue,
-        errorColor,
-        mutedColor
-    ) {
-        buildAnnotatedString {
-            withStyle(SpanStyle(color = statusColor)) {
-                append(if (idea.completed) "Hecha" else "Pendiente")
-            }
-
-            if (idea.dueAtMillis > 0L) {
-                append("  ·  ")
-                withStyle(SpanStyle(color = if (isOverdue) errorColor else mutedColor)) {
-                    append(if (isOverdue) "Venció " else "Vence ")
-                    append(formatShortDateEs(idea.dueAtMillis))
-                }
-            }
-
-            if (idea.reminderEnabled && idea.reminderAtMillis > 0L) {
-                append("  ·  ")
-                withStyle(SpanStyle(color = mutedColor)) {
-                    append("Rec. ")
-                    append(formatShortDateEs(idea.reminderAtMillis))
-                }
-            }
-
-            val durationText = if (idea.focusMinutesLogged > 0L) {
-                "${idea.focusMinutesLogged}/${idea.estimatedMinutes} min"
-            } else {
-                "${idea.estimatedMinutes} min"
-            }
-            append("  ·  ")
-            withStyle(SpanStyle(color = mutedColor)) {
-                append(durationText)
-            }
-
-            if (parsedSubtasks.isNotEmpty()) {
-                val done = parsedSubtasks.count { it.done }
-                append("  ·  ")
-                withStyle(SpanStyle(color = mutedColor)) {
-                    append("$done/${parsedSubtasks.size} pasos")
-                }
-            }
-
-            if (attachments.isNotEmpty()) {
-                append("  ·  ")
-                withStyle(SpanStyle(color = mutedColor)) {
-                    append("${attachments.size} ${if (attachments.size == 1) "adjunto" else "adjuntos"}")
-                }
-            }
-        }
+    val durationText = if (idea.focusMinutesLogged > 0L) {
+        "${idea.focusMinutesLogged}/${idea.estimatedMinutes} min"
+    } else {
+        "${idea.estimatedMinutes} min"
     }
 
     FluidCard(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (idea.completed) 0.7f else 1f)
+            .alpha(if (idea.completed) 0.72f else 1f)
             .testTag("project_idea_card_${idea.id}"),
         containerColor = cardBg,
         accentBorderColor = if (isFocusActive) MaterialTheme.colorScheme.primary else null,
+        accentTintColor = if (!idea.completed) swatch.copy(alpha = if (tokens.isDark) 0.11f else 0.06f) else null,
         onClick = onClick
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(start = 10.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                CardLeadingAccentBar(color = accent)
+
                 IconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -176,7 +126,7 @@ fun ProjectIdeaCard(
                     Icon(
                         imageVector = if (idea.completed) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                         contentDescription = if (idea.completed) "Marcar pendiente" else "Completar idea",
-                        tint = if (idea.completed) tokens.successColor else swatch,
+                        tint = accent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -184,23 +134,77 @@ fun ProjectIdeaCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                        .padding(end = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Text(
                         text = idea.title.ifBlank { idea.rawText },
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
-                        textDecoration = if (idea.completed) TextDecoration.LineThrough else TextDecoration.None,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        textDecoration = if (idea.completed) TextDecoration.LineThrough else TextDecoration.None
                     )
-                    Text(
-                        text = metadataLine,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (idea.completed) {
+                            CardMetaChip(
+                                text = "Hecha",
+                                icon = Icons.Rounded.CheckCircle,
+                                tint = tokens.successColor,
+                                containerColor = tokens.successColor.copy(alpha = 0.12f),
+                                borderColor = tokens.successColor.copy(alpha = 0.28f)
+                            )
+                        }
+
+                        if (idea.dueAtMillis > 0L) {
+                            val dueTint = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            CardMetaChip(
+                                text = (if (isOverdue) "Venció " else "") + formatShortDateEs(idea.dueAtMillis),
+                                icon = Icons.Outlined.CalendarToday,
+                                tint = dueTint,
+                                containerColor = if (isOverdue) MaterialTheme.colorScheme.error.copy(alpha = 0.12f) else null,
+                                borderColor = if (isOverdue) MaterialTheme.colorScheme.error.copy(alpha = 0.30f) else null
+                            )
+                        }
+
+                        if (idea.reminderEnabled && idea.reminderAtMillis > 0L) {
+                            CardMetaChip(
+                                text = formatShortDateEs(idea.reminderAtMillis),
+                                icon = Icons.Outlined.NotificationsActive,
+                                tint = tokens.accentSolid
+                            )
+                        }
+
+                        CardMetaChip(
+                            text = durationText,
+                            icon = Icons.Outlined.Schedule
+                        )
+
+                        if (parsedSubtasks.isNotEmpty()) {
+                            CardMetaChip(
+                                text = "$doneSubtasks/${parsedSubtasks.size}",
+                                icon = Icons.Outlined.CheckCircleOutline,
+                                tint = if (doneSubtasks == parsedSubtasks.size) tokens.successColor else swatch
+                            )
+                        }
+
+                        if (attachments.isNotEmpty()) {
+                            CardMetaChip(
+                                text = "${attachments.size}",
+                                icon = Icons.Outlined.AttachFile
+                            )
+                        }
+                    }
+
+                    if (parsedSubtasks.isNotEmpty()) {
+                        CardProgressTrack(
+                            progress = doneSubtasks.toFloat() / parsedSubtasks.size.toFloat(),
+                            accentColor = if (doneSubtasks == parsedSubtasks.size) tokens.successColor else swatch,
+                            heightDp = 4
+                        )
+                    }
                 }
 
                 if (!idea.completed) {
@@ -244,9 +248,9 @@ fun ProjectIdeaCard(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(32.dp)
                                     .background(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                                        swatch.copy(alpha = if (tokens.isDark) 0.18f else 0.11f),
                                         CircleShape
                                     ),
                                 contentAlignment = Alignment.Center
@@ -254,8 +258,8 @@ fun ProjectIdeaCard(
                                 Icon(
                                     imageVector = Icons.Outlined.PlayArrow,
                                     contentDescription = "Iniciar foco",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(17.dp)
+                                    tint = swatch,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -268,7 +272,7 @@ fun ProjectIdeaCard(
                     attachments = attachments,
                     resolveAttachmentFile = resolveAttachmentFile,
                     onOpenAttachment = onOpenAttachment,
-                    modifier = Modifier.padding(start = 48.dp, end = 4.dp)
+                    modifier = Modifier.padding(start = 52.dp, end = 4.dp)
                 )
             }
         }

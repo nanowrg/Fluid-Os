@@ -210,7 +210,7 @@ class FluidRepository(
             val uid = requireUserId(userId)
             val cleanRaw = rawText.trim().take(1200)
             require(cleanRaw.isNotEmpty()) { "La idea no puede estar vacía." }
-            val cleanTitle = title.trim().ifEmpty { cleanRaw }.take(140)
+            val cleanTitle = title.trim().ifEmpty { cleanRaw }.take(1200)
             val cleanSummary = aiSummary.trim().take(400)
             val cleanProjectId = projectId.trim().take(128)
             val cleanProjectName = projectName.trim().take(60)
@@ -319,7 +319,7 @@ class FluidRepository(
 
             docRef.update(
                 mapOf(
-                    "title" to title.trim().ifEmpty { "Idea" }.take(140),
+                    "title" to title.trim().ifEmpty { "Idea" }.take(1200),
                     "aiSummary" to aiSummary.trim().take(400),
                     "projectId" to projectId.trim().take(128),
                     "projectName" to projectName.trim().take(60),
@@ -367,7 +367,7 @@ class FluidRepository(
 
             docRef.update(
                 mapOf(
-                    "title" to title.trim().ifEmpty { rawText.trim() }.take(140),
+                    "title" to title.trim().ifEmpty { rawText.trim() }.take(1200),
                     "rawText" to rawText.trim().ifEmpty { title.trim() }.take(1200),
                     "aiSummary" to aiSummary.trim().take(400),
                     "projectId" to projectId.trim().take(128),

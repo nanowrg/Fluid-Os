@@ -125,7 +125,7 @@ class GoogleTasksApiClient {
         runCatching {
             val encodedListId = encodeSegment(taskListId)
             val body = JSONObject().apply {
-                put("title", title.trim().take(140))
+                put("title", title.trim().take(1024))
                 if (notes.isNotBlank()) put("notes", notes.take(2000))
                 put("status", if (completed) "completed" else "needsAction")
                 if (dueMillis > 0L) put("due", formatRfc3339(dueMillis))
@@ -163,7 +163,7 @@ class GoogleTasksApiClient {
             val encodedTaskId = encodeSegment(taskId)
             val body = JSONObject().apply {
                 put("id", taskId)
-                put("title", title.trim().take(140))
+                put("title", title.trim().take(1024))
                 put("notes", notes.take(2000))
                 put("status", if (completed) "completed" else "needsAction")
                 if (dueMillis > 0L) put("due", formatRfc3339(dueMillis))

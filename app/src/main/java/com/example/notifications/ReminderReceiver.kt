@@ -33,7 +33,7 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_SNOOZE -> {
                 NotificationManagerCompat.from(context).cancel(ideaId.hashCode())
-                if (ideaId.isNotBlank() && !ideaId.startsWith("preview_")) {
+                if (ideaId.isNotBlank() && !ideaId.startsWith("preview_") && !ReminderScheduler.isAutoDigestId(ideaId)) {
                     val scheduler = ReminderScheduler(context)
                     scheduler.scheduleReminder(
                         ideaId = ideaId,
@@ -42,7 +42,8 @@ class ReminderReceiver : BroadcastReceiver() {
                         projectName = projectName,
                         triggerAtMillis = System.currentTimeMillis() + 60L * 60_000L,
                         projectId = projectId,
-                        userId = userId
+                        userId = userId,
+                        isAutoScheduled = false
                     )
                 }
                 return
@@ -50,7 +51,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
             ACTION_COMPLETE -> {
                 NotificationManagerCompat.from(context).cancel(ideaId.hashCode())
-                if (ideaId.isBlank() || ideaId.startsWith("preview_")) return
+                if (ideaId.isBlank() || ideaId.startsWith("preview_") || ReminderScheduler.isAutoDigestId(ideaId)) return
                 ReminderScheduler(context).cancelReminder(ideaId)
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -82,18 +83,38 @@ class ReminderReceiver : BroadcastReceiver() {
 
         ensureChannel(context)
         val isPreview = ideaId.startsWith("preview_")
-        if (!isPreview) {
+        val isAutoDigest = ReminderScheduler.isAutoDigestId(ideaId)
+        val nowMillis = System.currentTimeMillis()
+
+        if (isAutoDigest) {
+            ReminderStore.remove(context, ideaId)
+            // Always schedule the next 08:00 AM / 03:00 PM slot so the 2x/day rhythm stays alive
+            ReminderScheduler(context).scheduleNextAutoDigestCarryOver(
+                title = title,
+                body = body,
+                userId = userId,
+                referenceMillis = nowMillis + 60_000L
+            )
+            // Strictly enforce that automatic alerts only show in the 8:00 AM or 3:00 PM windows
+            if (!ReminderScheduler.isWithinAutoDeliveryWindow(nowMillis)) {
+                return
+            }
+            if (ReminderStore.wasRecentlyDelivered(context, ideaId, DEDUP_WINDOW_MILLIS)) {
+                return
+            }
+            ReminderStore.recordDelivered(context, ideaId, nowMillis)
+        } else if (!isPreview) {
             if (ReminderStore.wasRecentlyDelivered(context, ideaId, DEDUP_WINDOW_MILLIS)) {
                 ReminderStore.remove(context, ideaId)
                 return
             }
-            ReminderStore.recordDelivered(context, ideaId)
+            ReminderStore.recordDelivered(context, ideaId, nowMillis)
             ReminderStore.remove(context, ideaId)
         }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (ideaId.isNotBlank() && !isPreview) {
+            if (ideaId.isNotBlank() && !isPreview && !isAutoDigest) {
                 putExtra(MainActivity.EXTRA_OPEN_IDEA_ID, ideaId)
                 if (projectId.isNotBlank()) {
                     putExtra(MainActivity.EXTRA_OPEN_PROJECT_ID, projectId)
@@ -113,14 +134,18 @@ class ReminderReceiver : BroadcastReceiver() {
             .setSmallIcon(R.drawable.img_fluid_os_icon)
             .setContentTitle(displayTitle)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(displayTitle)
+                    .bigText(body)
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setGroup(NOTIFICATION_GROUP_KEY)
             .setContentIntent(contentPendingIntent)
 
-        if (!isPreview && ideaId.isNotBlank()) {
+        if (!isPreview && !isAutoDigest && ideaId.isNotBlank()) {
             val completeIntent = Intent(context, ReminderReceiver::class.java).apply {
                 action = ACTION_COMPLETE
                 putExtra(EXTRA_IDEA_ID, ideaId)

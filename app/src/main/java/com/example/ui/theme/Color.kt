@@ -28,12 +28,12 @@ data class PaletteBackdropColors(
 fun paletteBackdropColors(style: FluidThemeStyle, isDark: Boolean): PaletteBackdropColors = when (style) {
     FluidThemeStyle.PETROL -> if (isDark) {
         PaletteBackdropColors(
-            base = Color(0xFF070B0D),
-            topRight = Color(0xFF142428),
-            bottomLeft = Color(0xFF0D1B1F),
-            deepCorner = Color(0xFF030506),
+            base = Color(0xFF000000),
+            topRight = Color(0xFF091214),
+            bottomLeft = Color(0xFF050A0B),
+            deepCorner = Color(0xFF000000),
             accentSolid = Color(0xFF8CD0CC),
-            onAccentSolid = Color(0xFF061B1E),
+            onAccentSolid = Color(0xFF041416),
             ringAccent = WarmRingAmber
         )
     } else {
@@ -50,12 +50,12 @@ fun paletteBackdropColors(style: FluidThemeStyle, isDark: Boolean): PaletteBackd
 
     FluidThemeStyle.OCEAN -> if (isDark) {
         PaletteBackdropColors(
-            base = Color(0xFF070A10),
-            topRight = Color(0xFF121F34),
-            bottomLeft = Color(0xFF0C1524),
-            deepCorner = Color(0xFF04060B),
+            base = Color(0xFF000000),
+            topRight = Color(0xFF080E18),
+            bottomLeft = Color(0xFF04070D),
+            deepCorner = Color(0xFF000000),
             accentSolid = Color(0xFF8EB8FF),
-            onAccentSolid = Color(0xFF0A1D42),
+            onAccentSolid = Color(0xFF071633),
             ringAccent = Color(0xFFFF8F6B)
         )
     } else {
@@ -72,12 +72,12 @@ fun paletteBackdropColors(style: FluidThemeStyle, isDark: Boolean): PaletteBackd
 
     FluidThemeStyle.LAVENDER -> if (isDark) {
         PaletteBackdropColors(
-            base = Color(0xFF09070F),
-            topRight = Color(0xFF1F1633),
-            bottomLeft = Color(0xFF140F22),
-            deepCorner = Color(0xFF05040A),
+            base = Color(0xFF000000),
+            topRight = Color(0xFF0E0A17),
+            bottomLeft = Color(0xFF07050C),
+            deepCorner = Color(0xFF000000),
             accentSolid = Color(0xFFC5B1FF),
-            onAccentSolid = Color(0xFF21114D),
+            onAccentSolid = Color(0xFF180C38),
             ringAccent = Color(0xFFF5B851)
         )
     } else {
@@ -94,12 +94,12 @@ fun paletteBackdropColors(style: FluidThemeStyle, isDark: Boolean): PaletteBackd
 
     FluidThemeStyle.TERRACOTTA -> if (isDark) {
         PaletteBackdropColors(
-            base = Color(0xFF0F0807),
-            topRight = Color(0xFF2B1814),
-            bottomLeft = Color(0xFF1C100D),
-            deepCorner = Color(0xFF090404),
+            base = Color(0xFF000000),
+            topRight = Color(0xFF140B09),
+            bottomLeft = Color(0xFF0A0605),
+            deepCorner = Color(0xFF000000),
             accentSolid = Color(0xFFFFB099),
-            onAccentSolid = Color(0xFF3E140B),
+            onAccentSolid = Color(0xFF2D0E07),
             ringAccent = Color(0xFF6DD3C3)
         )
     } else {
@@ -168,22 +168,22 @@ private val PetrolDarkScheme = darkColorScheme(
     onTertiary = Color(0xFF3F1A00),
     tertiaryContainer = Color(0xFF4F2B0D),
     onTertiaryContainer = Color(0xFFFFE3C8),
-    background = Color(0xFF070B0D),
-    onBackground = Color(0xFFF3F7F7),
-    surface = Color(0xFF12191C),
-    onSurface = Color(0xFFF3F7F7),
-    surfaceVariant = Color(0xFF1C262A),
-    onSurfaceVariant = Color(0xFF9FB2B5),
-    surfaceContainerLowest = Color(0xFF040708),
-    surfaceContainerLow = Color(0xFF0E1417),
-    surfaceContainer = Color(0xFF141C20),
-    surfaceContainerHigh = Color(0xFF1B252A),
-    surfaceContainerHighest = Color(0xFF243036),
-    outline = Color(0xFF4B5F63),
-    outlineVariant = Color(0xFF253237),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF5F7F7),
+    surface = Color(0xFF0E0E11),
+    onSurface = Color(0xFFF5F7F7),
+    surfaceVariant = Color(0xFF17181B),
+    onSurfaceVariant = Color(0xFF9EA6AA),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF08080A),
+    surfaceContainer = Color(0xFF101013),
+    surfaceContainerHigh = Color(0xFF17171B),
+    surfaceContainerHighest = Color(0xFF212126),
+    outline = Color(0xFF42484C),
+    outlineVariant = Color(0xFF1F2326),
     error = Color(0xFFFF6B7A),
     onError = Color(0xFF46000A),
-    errorContainer = Color(0xFF5D141F),
+    errorContainer = Color(0xFF4B1019),
     onErrorContainer = Color(0xFFFFDCE0)
 )
 
@@ -233,22 +233,22 @@ private val OceanDarkScheme = darkColorScheme(
     onTertiary = Color(0xFF451606),
     tertiaryContainer = Color(0xFF562516),
     onTertiaryContainer = Color(0xFFFFE0D5),
-    background = Color(0xFF070A10),
-    onBackground = Color(0xFFF1F5FC),
-    surface = Color(0xFF121822),
-    onSurface = Color(0xFFF1F5FC),
-    surfaceVariant = Color(0xFF1C2533),
-    onSurfaceVariant = Color(0xFF9FB0CA),
-    surfaceContainerLowest = Color(0xFF04060A),
-    surfaceContainerLow = Color(0xFF0D131D),
-    surfaceContainer = Color(0xFF141C29),
-    surfaceContainerHigh = Color(0xFF1B2536),
-    surfaceContainerHighest = Color(0xFF243146),
-    outline = Color(0xFF4A5B75),
-    outlineVariant = Color(0xFF253247),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF4F6FA),
+    surface = Color(0xFF0E0E11),
+    onSurface = Color(0xFFF4F6FA),
+    surfaceVariant = Color(0xFF17181D),
+    onSurfaceVariant = Color(0xFF9DA5B4),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF08080B),
+    surfaceContainer = Color(0xFF101014),
+    surfaceContainerHigh = Color(0xFF17181D),
+    surfaceContainerHighest = Color(0xFF212228),
+    outline = Color(0xFF414754),
+    outlineVariant = Color(0xFF1E222B),
     error = Color(0xFFFF6B7A),
     onError = Color(0xFF46000A),
-    errorContainer = Color(0xFF5D141F),
+    errorContainer = Color(0xFF4B1019),
     onErrorContainer = Color(0xFFFFDCE0)
 )
 
@@ -298,22 +298,22 @@ private val LavenderDarkScheme = darkColorScheme(
     onTertiary = Color(0xFF422700),
     tertiaryContainer = Color(0xFF52350B),
     onTertiaryContainer = Color(0xFFFFEAC9),
-    background = Color(0xFF09070F),
-    onBackground = Color(0xFFF4F1FA),
-    surface = Color(0xFF15121F),
-    onSurface = Color(0xFFF4F1FA),
-    surfaceVariant = Color(0xFF201C2E),
-    onSurfaceVariant = Color(0xFFAEA2C4),
-    surfaceContainerLowest = Color(0xFF05040A),
-    surfaceContainerLow = Color(0xFF100D19),
-    surfaceContainer = Color(0xFF181424),
-    surfaceContainerHigh = Color(0xFF201B30),
-    surfaceContainerHighest = Color(0xFF2A243D),
-    outline = Color(0xFF574C6E),
-    outlineVariant = Color(0xFF2D263E),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF6F4FA),
+    surface = Color(0xFF0E0E11),
+    onSurface = Color(0xFFF6F4FA),
+    surfaceVariant = Color(0xFF18171D),
+    onSurfaceVariant = Color(0xFFA7A1B3),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF08080A),
+    surfaceContainer = Color(0xFF101014),
+    surfaceContainerHigh = Color(0xFF18171D),
+    surfaceContainerHighest = Color(0xFF222029),
+    outline = Color(0xFF474352),
+    outlineVariant = Color(0xFF211E28),
     error = Color(0xFFFF6B7A),
     onError = Color(0xFF46000A),
-    errorContainer = Color(0xFF5D141F),
+    errorContainer = Color(0xFF4B1019),
     onErrorContainer = Color(0xFFFFDCE0)
 )
 
@@ -363,22 +363,22 @@ private val TerracottaDarkScheme = darkColorScheme(
     onTertiary = Color(0xFF003730),
     tertiaryContainer = Color(0xFF124D45),
     onTertiaryContainer = Color(0xFFD0F4EE),
-    background = Color(0xFF0F0807),
-    onBackground = Color(0xFFF9F1EF),
-    surface = Color(0xFF1B1210),
-    onSurface = Color(0xFFF9F1EF),
-    surfaceVariant = Color(0xFF291C19),
-    onSurfaceVariant = Color(0xFFC4A7A0),
-    surfaceContainerLowest = Color(0xFF090404),
-    surfaceContainerLow = Color(0xFF150E0C),
-    surfaceContainer = Color(0xFF1E1412),
-    surfaceContainerHigh = Color(0xFF271B18),
-    surfaceContainerHighest = Color(0xFF332420),
-    outline = Color(0xFF6B524C),
-    outlineVariant = Color(0xFF3A2925),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF8F4F3),
+    surface = Color(0xFF0E0E11),
+    onSurface = Color(0xFFF8F4F3),
+    surfaceVariant = Color(0xFF191716),
+    onSurfaceVariant = Color(0xFFB1A5A2),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF080809),
+    surfaceContainer = Color(0xFF111010),
+    surfaceContainerHigh = Color(0xFF191717),
+    surfaceContainerHighest = Color(0xFF232020),
+    outline = Color(0xFF4E4543),
+    outlineVariant = Color(0xFF26201F),
     error = Color(0xFFFF7A88),
     onError = Color(0xFF46000A),
-    errorContainer = Color(0xFF5D141F),
+    errorContainer = Color(0xFF4B1019),
     onErrorContainer = Color(0xFFFFDCE0)
 )
 

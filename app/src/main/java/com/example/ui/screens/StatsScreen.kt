@@ -59,12 +59,15 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.AiInsightState
 import com.example.data.model.BioEnergyLevel
 import com.example.data.model.DashboardStats
+import com.example.data.model.ExecutiveBrief
+import com.example.data.model.ExecutiveGuidanceSignal
 import com.example.data.model.IdeaItem
 import com.example.data.model.NeuralPulse
 import com.example.data.model.NeuralUiState
 import com.example.data.model.PriorityLevel
 import com.example.ui.components.BioneuralPulseCard
 import com.example.ui.components.DonutSegment
+import com.example.ui.components.ExecutiveGuidancePanel
 import com.example.ui.components.FluidCard
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageCapsuleBarChart
@@ -88,11 +91,13 @@ fun StatsScreen(
     bioEnergyLevel: BioEnergyLevel = BioEnergyLevel.BALANCED,
     neuralUiState: NeuralUiState = NeuralUiState.Idle,
     neuralPulse: NeuralPulse? = null,
+    executiveBrief: ExecutiveBrief = ExecutiveBrief(),
     allIdeas: List<IdeaItem> = emptyList(),
     onSelectEnergy: (BioEnergyLevel) -> Unit = {},
     onSyncNeuralPulse: () -> Unit = {},
     onStartFocusIdea: (IdeaItem) -> Unit = {},
     onOpenIdea: (IdeaItem) -> Unit = {},
+    onGuidanceAction: (ExecutiveGuidanceSignal) -> Unit = {},
     onGenerateDigest: () -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenSettings: () -> Unit = {}
@@ -574,8 +579,6 @@ fun StatsScreen(
                                                     text = done.title.ifBlank { done.rawText },
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -782,6 +785,14 @@ fun StatsScreen(
                     }
 
                     else -> {
+                        item(key = "executive_guidance") {
+                            ExecutiveGuidancePanel(
+                                brief = executiveBrief,
+                                isAiFresh = neuralPulse?.isAiGenerated == true,
+                                onAction = onGuidanceAction
+                            )
+                        }
+
                         if (neuralPulse != null) {
                             item(key = "bioneural_pulse") {
                                 BioneuralPulseCard(

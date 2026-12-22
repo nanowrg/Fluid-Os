@@ -499,11 +499,9 @@ fun IdeaPreviewContent(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = related.title.ifBlank { related.rawText.take(48) },
+                                    text = related.title.ifBlank { related.rawText },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "${related.projectName.ifBlank { "Ideas" }} · $reason",

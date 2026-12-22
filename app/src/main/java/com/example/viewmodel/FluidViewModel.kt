@@ -8,6 +8,7 @@ import com.example.data.attachments.IdeaAttachmentStore
 import com.example.data.model.IdeaAttachment
 import com.example.ai.BioneuralCacheStore
 import com.example.ai.BioneuralEngine
+import com.example.ai.ExecutiveGuidanceEngine
 import com.example.ai.GeminiApiException
 import com.example.ai.GeminiApiKeyMissingException
 import com.example.ai.GeminiApiKeyStore
@@ -17,6 +18,7 @@ import com.example.ai.GeminiRestClient
 import com.example.data.model.AiInsightState
 import com.example.data.model.BioEnergyLevel
 import com.example.data.model.DashboardStats
+import com.example.data.model.ExecutiveBrief
 import com.example.data.model.IdeaFilterMode
 import com.example.data.model.IdeaItem
 import com.example.data.model.IdeaSortMode
@@ -340,6 +342,66 @@ class FluidViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = BioneuralEngine.buildLocalPulse(emptyList(), emptyList(), _bioEnergyLevel.value)
     )
+
+    val executiveBrief: StateFlow<ExecutiveBrief> = combine(
+        ideasState,
+        dashboardStats,
+        _googleCalendarState,
+        bioEnergyLevel
+    ) { ideasUi, stats, calState, energy ->
+        val ideas = (ideasUi as? UiState.Success)?.data ?: emptyList()
+        ExecutiveGuidanceEngine.evaluate(
+            ideas = ideas,
+            projectBreakdown = stats.projectBreakdown,
+            calendarEvents = calState.events,
+            energy = energy
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = ExecutiveBrief()
+    )
+
+    @Volatile
+    private var lastAutoBioneuralAttemptMillis: Long = 0L
+
+    /**
+     * Silently refreshes Gemini Bioneural synthesis in the background when the user has
+     * an API key configured, is online, and the cached pulse is missing or older than 6 hours.
+     * Rate-limited so it never spams API calls during normal navigation.
+     */
+    fun maybeAutoRefreshIntelligence() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoBioneuralAttemptMillis < AUTO_BIONEURAL_COOLDOWN_MILLIS) return
+        if (_neuralUiState.value is NeuralUiState.Loading) return
+        if (!classifier.hasApiKey() || !isOnline.value) return
+        val ideas = (ideasState.value as? UiState.Success)?.data ?: return
+        if (ideas.none { !it.completed }) return
+
+        val cached = _cachedAiPulse.value
+        val isFresh = cached != null &&
+            cached.isAiGenerated &&
+            (now - cached.generatedAtMillis) < AUTO_BIONEURAL_STALE_MILLIS
+        if (isFresh) return
+
+        lastAutoBioneuralAttemptMillis = now
+        val analytics = dashboardStats.value.projectBreakdown
+        val energy = _bioEnergyLevel.value
+        viewModelScope.launch {
+            runCatching {
+                classifier.analyzeBioneuralEcosystem(
+                    ideas = ideas,
+                    analytics = analytics,
+                    energy = energy,
+                    currentTimeContext = formatNowEs()
+                )
+            }.onSuccess { pulse ->
+                _cachedAiPulse.value = pulse
+                bioneuralCacheStore?.savePulse(pulse)
+                _neuralUiState.value = NeuralUiState.Ready(pulse)
+            }
+        }
+    }
 
     fun setProjectFilter(projectId: String?) {
         _selectedProjectFilterId.value = projectId
@@ -751,7 +813,7 @@ class FluidViewModel(
                     (cleanedManualTags + classification.tags).distinct().take(6)
                 }
                 val finalAiPending = !forceUncategorized && classification.isOfflineFallback
-                val finalTitle = if (forceUncategorized) trimmed.lines().first().take(80) else classification.title
+                val finalTitle = if (forceUncategorized) trimmed.lines().first().take(500) else classification.title
 
                 val hasExplicitReminder = explicitReminderAtMillis > System.currentTimeMillis()
                 val shouldAutoSchedule = !hasExplicitReminder &&
@@ -1377,7 +1439,7 @@ class FluidViewModel(
     ) {
         startFocusSessionInternal(
             ideaId = idea.id,
-            title = idea.title.ifBlank { idea.rawText.take(60) },
+            title = idea.title.ifBlank { idea.rawText.take(500) },
             projectId = idea.projectId,
             projectName = idea.projectName,
             mode = mode,
@@ -1618,7 +1680,11 @@ class FluidViewModel(
             topTimeProject = topTime,
             topVolumeProject = topVolume,
             abandonedProjects = abandoned,
-            projectBreakdown = breakdown.sortedByDescending { it.totalMinutes },
+            projectBreakdown = breakdown.sortedWith(
+                compareByDescending<ProjectAnalyticsItem> { it.pendingIdeas }
+                    .thenByDescending { it.totalMinutes }
+                    .thenByDescending { it.totalIdeas }
+            ),
             urgentCount = activeIdeas.count { it.priority == PriorityLevel.URGENT },
             highCount = activeIdeas.count { it.priority == PriorityLevel.HIGH },
             mediumCount = activeIdeas.count { it.priority == PriorityLevel.MEDIUM },
@@ -1811,6 +1877,8 @@ class FluidViewModel(
 
     private companion object {
         const val TAG = "FluidViewModel"
+        const val AUTO_BIONEURAL_COOLDOWN_MILLIS = 30L * 60_000L
+        const val AUTO_BIONEURAL_STALE_MILLIS = 6L * 60L * 60_000L
         val ES_LOCALE: Locale = Locale.forLanguageTag("es-ES")
         val NOW_ES_FORMATTER = object : ThreadLocal<SimpleDateFormat>() {
             override fun initialValue(): SimpleDateFormat =

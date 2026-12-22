@@ -191,9 +191,7 @@ fun InboxTriageBottomSheet(
                                 Text(
                                     text = idea.title.ifBlank { idea.rawText },
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 if (idea.aiSummary.isNotBlank() && idea.aiSummary != idea.title) {
                                     Text(

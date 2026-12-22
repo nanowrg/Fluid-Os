@@ -229,8 +229,7 @@ fun IdeaEditCardsContent(
                     value = title,
                     onValueChange = onTitleChange,
                     label = { Text("Nombre de la tarea o idea") },
-                    placeholder = { Text("Escribe un título claro y breve…") },
-                    maxLines = 3,
+                    placeholder = { Text("Nombre completo de la tarea o idea…") },
                     shape = tokens.buttonShape,
                     modifier = Modifier
                         .fillMaxWidth()

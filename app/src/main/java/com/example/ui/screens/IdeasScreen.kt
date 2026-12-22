@@ -44,9 +44,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -91,7 +93,11 @@ import com.example.data.model.PriorityLevel
 import com.example.data.model.ProjectCategory
 import com.example.data.model.SubtaskItem
 import com.example.data.model.UiState
+import androidx.compose.foundation.shape.CircleShape
 import com.example.ui.components.AttachmentViewerDialog
+import com.example.ui.components.BentoMetricCard
+import com.example.ui.components.CardLeadingAccentBar
+import com.example.ui.components.CardMetaChip
 import com.example.ui.components.CompactAttachmentChipRow
 import com.example.ui.components.FluidCard
 import com.example.ui.components.IdeaDetailBottomSheet
@@ -105,6 +111,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import com.example.data.model.ExecutiveGuidanceSignal
+import com.example.ui.components.CompactNextActionStrip
 import com.example.ui.components.PostCaptureScheduleSheet
 import com.example.ui.components.SageCircularProgressRing
 import com.example.ui.components.SageGlassCircleButton
@@ -158,6 +166,8 @@ fun IdeasScreen(
     attachmentAnalysisState: AttachmentAnalysisUiState = AttachmentAnalysisUiState.Idle,
     onAnalyzeAttachment: (IdeaItem, IdeaAttachment, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     onClearAttachmentAnalysis: () -> Unit = {},
+    topGuidanceSignal: ExecutiveGuidanceSignal? = null,
+    onGuidanceAction: (ExecutiveGuidanceSignal) -> Unit = {},
     onOpenSettings: () -> Unit = {}
 ) {
     val tokens = LocalFluidTokens.current
@@ -166,6 +176,7 @@ fun IdeasScreen(
     var captureText by remember { mutableStateOf("") }
     var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showTaggingPanel by remember { mutableStateOf(false) }
+    var dismissedGuidanceId by remember { mutableStateOf<String?>(null) }
     // "" = sin categoría (default), null = auto Gemini, non-blank = project id
     var selectedCaptureProjectId by remember { mutableStateOf<String?>(CAPTURE_MODE_UNCATEGORIZED) }
     var captureTags by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -670,9 +681,19 @@ fun IdeasScreen(
             }
         }
 
-        // Horizontal Snapshot Stats Row (mirrors reference Phone #1 orange ring cards)
+        if (topGuidanceSignal != null && topGuidanceSignal.id != dismissedGuidanceId) {
+            item(key = "compact_auto_guidance") {
+                CompactNextActionStrip(
+                    signal = topGuidanceSignal,
+                    onAction = onGuidanceAction,
+                    onDismiss = { dismissedGuidanceId = topGuidanceSignal.id }
+                )
+            }
+        }
+
+        // Horizontal Bento Snapshot Stats Row
         item(key = "today_stats_strip") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Resumen de hoy",
                     style = MaterialTheme.typography.titleMedium,
@@ -684,156 +705,39 @@ fun IdeasScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item(key = "stat_pending") {
-                        FluidCard(modifier = Modifier.width(138.dp)) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Pendientes",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "$pendingCount",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (pendingCount == 0) "Libre" else "Bandeja",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (tokens.isDark) Color.White else tokens.onAccentSolid,
-                                        modifier = Modifier
-                                            .background(
-                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid,
-                                                RoundedCornerShape(50)
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                    SageCircularProgressRing(
-                                        progress = if (totalUncategorized > 0) pendingCount.toFloat() / totalUncategorized.toFloat() else 0f,
-                                        size = 34.dp,
-                                        strokeWidth = 3.8.dp,
-                                        accentColor = tokens.ringAccentWarm
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Lightbulb,
-                                            contentDescription = null,
-                                            tint = tokens.ringAccentWarm,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        BentoMetricCard(
+                            label = "Pendientes",
+                            value = "$pendingCount",
+                            badgeText = if (pendingCount == 0) "Libre" else "Bandeja",
+                            progress = if (totalUncategorized > 0) pendingCount.toFloat() / totalUncategorized.toFloat() else 0f,
+                            accentColor = tokens.ringAccentWarm,
+                            icon = Icons.Outlined.Lightbulb,
+                            modifier = Modifier.width(152.dp)
+                        )
                     }
 
                     item(key = "stat_progress") {
-                        FluidCard(modifier = Modifier.width(138.dp)) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Progreso total",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${(completionRatio * 100).toInt()}%",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "$totalAllCompleted/$totalAllIdeas",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (tokens.isDark) Color.White else tokens.onAccentSolid,
-                                        modifier = Modifier
-                                            .background(
-                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid,
-                                                RoundedCornerShape(50)
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                    SageCircularProgressRing(
-                                        progress = completionRatio,
-                                        size = 34.dp,
-                                        strokeWidth = 3.8.dp,
-                                        accentColor = tokens.successColor
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = tokens.successColor,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        BentoMetricCard(
+                            label = "Progreso total",
+                            value = "${(completionRatio * 100).toInt()}%",
+                            badgeText = "$totalAllCompleted/$totalAllIdeas",
+                            progress = completionRatio,
+                            accentColor = tokens.successColor,
+                            icon = Icons.Rounded.CheckCircle,
+                            modifier = Modifier.width(152.dp)
+                        )
                     }
 
                     item(key = "stat_attachments") {
-                        FluidCard(modifier = Modifier.width(138.dp)) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Con adjuntos",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "$attachmentIdeasCount",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Archivos",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (tokens.isDark) Color.White else tokens.onAccentSolid,
-                                        modifier = Modifier
-                                            .background(
-                                                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid,
-                                                RoundedCornerShape(50)
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                    SageCircularProgressRing(
-                                        progress = inboxProgress,
-                                        size = 34.dp,
-                                        strokeWidth = 3.8.dp,
-                                        accentColor = tokens.ringAccentWarm
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.AttachFile,
-                                            contentDescription = null,
-                                            tint = tokens.ringAccentWarm,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        BentoMetricCard(
+                            label = "Con adjuntos",
+                            value = "$attachmentIdeasCount",
+                            badgeText = "Archivos",
+                            progress = inboxProgress,
+                            accentColor = tokens.accentSolid,
+                            icon = Icons.Outlined.AttachFile,
+                            modifier = Modifier.width(152.dp)
+                        )
                     }
                 }
             }
@@ -1150,6 +1054,7 @@ fun IdeasScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MinimalIdeaCard(
     idea: IdeaItem,
@@ -1166,6 +1071,13 @@ private fun MinimalIdeaCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
+    val priorityAccent = when {
+        idea.completed -> tokens.successColor
+        idea.priority == PriorityLevel.URGENT -> tokens.priorityUrgentColor
+        idea.priority == PriorityLevel.HIGH -> tokens.priorityHighColor
+        idea.priority == PriorityLevel.MEDIUM -> tokens.priorityMediumColor
+        else -> MaterialTheme.colorScheme.outline
+    }
     val cardBg by animateColorAsState(
         targetValue = when {
             isFocusActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -1178,26 +1090,30 @@ private fun MinimalIdeaCard(
         ),
         label = "minimalIdeaCardBg"
     )
+    val isOverdue = !idea.completed && idea.dueAtMillis > 0L && idea.dueAtMillis < nowMillis
 
     FluidCard(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (idea.completed) 0.68f else 1f)
+            .alpha(if (idea.completed) 0.70f else 1f)
             .testTag("idea_card_${idea.id}"),
         containerColor = cardBg,
         accentBorderColor = if (isFocusActive) MaterialTheme.colorScheme.primary else null,
+        accentTintColor = if (!idea.completed) priorityAccent.copy(alpha = if (tokens.isDark) 0.10f else 0.055f) else null,
         onClick = onClick
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                CardLeadingAccentBar(color = priorityAccent)
+
                 IconButton(
                     onClick = onToggleComplete,
                     modifier = Modifier.testTag("complete_idea_${idea.id}")
@@ -1205,7 +1121,7 @@ private fun MinimalIdeaCard(
                     Icon(
                         imageVector = if (idea.completed) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                         contentDescription = if (idea.completed) "Marcar pendiente" else "Completar idea",
-                        tint = if (idea.completed) tokens.successColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (idea.completed) tokens.successColor else priorityAccent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1213,40 +1129,70 @@ private fun MinimalIdeaCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(vertical = 2.dp, horizontal = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Text(
                         text = idea.title.ifBlank { idea.rawText },
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
-                        textDecoration = if (idea.completed) TextDecoration.LineThrough else TextDecoration.None,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        textDecoration = if (idea.completed) TextDecoration.LineThrough else TextDecoration.None
                     )
-                    val metaParts = buildList {
-                        add(if (idea.completed) "Hecha" else "Pendiente")
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (!idea.completed) {
+                            CardMetaChip(
+                                text = idea.priority.labelEs,
+                                tint = if (tokens.isDark) Color.White else priorityAccent,
+                                containerColor = priorityAccent.copy(alpha = if (tokens.isDark) 0.22f else 0.11f),
+                                borderColor = priorityAccent.copy(alpha = 0.28f)
+                            )
+                        } else {
+                            CardMetaChip(
+                                text = "Hecha",
+                                icon = Icons.Rounded.CheckCircle,
+                                tint = tokens.successColor,
+                                containerColor = tokens.successColor.copy(alpha = 0.12f),
+                                borderColor = tokens.successColor.copy(alpha = 0.28f)
+                            )
+                        }
+
                         if (idea.dueAtMillis > 0L) {
-                            val isOverdue = !idea.completed && idea.dueAtMillis < nowMillis
-                            add((if (isOverdue) "Venció " else "Vence ") + formatShortDateEs(idea.dueAtMillis))
+                            val dueTint = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            CardMetaChip(
+                                text = (if (isOverdue) "Venció " else "") + formatShortDateEs(idea.dueAtMillis),
+                                icon = Icons.Outlined.CalendarToday,
+                                tint = dueTint,
+                                containerColor = if (isOverdue) MaterialTheme.colorScheme.error.copy(alpha = 0.12f) else null,
+                                borderColor = if (isOverdue) MaterialTheme.colorScheme.error.copy(alpha = 0.30f) else null
+                            )
                         }
+
                         if (idea.reminderEnabled && idea.reminderAtMillis > 0L) {
-                            add("Rec. ${formatShortDateEs(idea.reminderAtMillis)}")
+                            CardMetaChip(
+                                text = formatShortDateEs(idea.reminderAtMillis),
+                                icon = Icons.Outlined.NotificationsActive,
+                                tint = tokens.accentSolid
+                            )
                         }
+
                         if (idea.focusMinutesLogged > 0L) {
-                            add("${idea.focusMinutesLogged} min")
+                            CardMetaChip(
+                                text = "${idea.focusMinutesLogged} min",
+                                icon = Icons.Outlined.Schedule
+                            )
                         }
+
                         if (attachments.isNotEmpty()) {
-                            add("${attachments.size} ${if (attachments.size == 1) "adjunto" else "adjuntos"}")
+                            CardMetaChip(
+                                text = "${attachments.size} ${if (attachments.size == 1) "adj." else "adj."}",
+                                icon = Icons.Outlined.AttachFile
+                            )
                         }
                     }
-                    Text(
-                        text = metaParts.joinToString("  ·  "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1283,12 +1229,22 @@ private fun MinimalIdeaCard(
                                 onClick = onToggleFocus,
                                 modifier = Modifier.testTag("focus_idea_${idea.id}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PlayArrow,
-                                    contentDescription = "Iniciar foco",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(
+                                            tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.20f else 0.10f),
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayArrow,
+                                        contentDescription = "Iniciar foco",
+                                        tint = tokens.accentSolid,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1312,7 +1268,7 @@ private fun MinimalIdeaCard(
                     attachments = attachments,
                     resolveAttachmentFile = resolveAttachmentFile,
                     onOpenAttachment = onOpenAttachment,
-                    modifier = Modifier.padding(start = 48.dp, end = 8.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(start = 52.dp, end = 6.dp)
                 )
             }
         }
