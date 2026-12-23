@@ -10,45 +10,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * 4 curated iOS-glass palettes, each providing tailored Light and Dark variants.
+ * 3 clean Material You appearance modes — all adapt automatically to the user's
+ * wallpaper on Android 12+ via dynamic color schemes.
  */
-enum class FluidThemeStyle(
-    val id: String,
-    val title: String,
-    val lightSwatch: Color,
-    val darkSwatch: Color
-) {
-    PETROL(
-        id = "petrol",
-        title = "Salvia",
-        lightSwatch = Color(0xFF04292E),
-        darkSwatch = Color(0xFF8CD0CC)
-    ),
-    OCEAN(
-        id = "ocean",
-        title = "Zafiro",
-        lightSwatch = Color(0xFF1D4ED8),
-        darkSwatch = Color(0xFF8EB8FF)
-    ),
-    LAVENDER(
-        id = "lavender",
-        title = "Lavanda",
-        lightSwatch = Color(0xFF5B3FC4),
-        darkSwatch = Color(0xFFC5B1FF)
-    ),
-    TERRACOTTA(
-        id = "terracotta",
-        title = "Terracota",
-        lightSwatch = Color(0xFFB54835),
-        darkSwatch = Color(0xFFFFB099)
-    );
-
-    companion object {
-        fun fromId(raw: String?): FluidThemeStyle =
-            entries.firstOrNull { it.id == raw } ?: PETROL
-    }
-}
-
 enum class ThemeAppearanceMode(
     val id: String,
     val label: String
@@ -65,8 +29,8 @@ enum class ThemeAppearanceMode(
 
 @Immutable
 data class FluidDesignTokens(
-    val style: FluidThemeStyle,
     val isDark: Boolean,
+    val isDynamicColorActive: Boolean,
     val cardCornerRadius: Dp,
     val chipCornerRadius: Dp,
     val buttonCornerRadius: Dp,
@@ -103,36 +67,36 @@ data class FluidDesignTokens(
 
 val LocalFluidTokens = staticCompositionLocalOf {
     FluidDesignTokens(
-        style = FluidThemeStyle.PETROL,
         isDark = false,
-        cardCornerRadius = 26.dp,
+        isDynamicColorActive = false,
+        cardCornerRadius = 28.dp,
         chipCornerRadius = 50.dp,
         buttonCornerRadius = 50.dp,
-        borderWidth = 0.9.dp,
-        borderColor = Color(0xFF04292E).copy(alpha = 0.08f),
-        accentSolid = PetrolDeep,
+        borderWidth = 0.85.dp,
+        borderColor = Color(0xFF0A84FF).copy(alpha = 0.12f),
+        accentSolid = IosSystemBlueLight,
         onAccentSolid = Color.White,
-        petrolAccent = PetrolDeep,
+        petrolAccent = IosSystemBlueLight,
         ringAccentWarm = WarmRingOrange,
-        backdropBase = Color(0xFFEEF3F2),
+        backdropBase = Color(0xFFF2F2F7),
         backdropTopRight = Color(0xFFFFFFFF),
-        backdropBottomLeft = Color(0xFFE0EAE8),
-        backdropDeepCorner = Color(0xFFD3E1DF),
-        glassFill = Color.White.copy(alpha = 0.84f),
-        glassFillStrong = Color.White.copy(alpha = 0.94f),
-        glassFillSubtle = Color(0xFF04292E).copy(alpha = 0.05f),
-        glassBorderTop = Color.White,
-        glassBorderBottom = Color(0xFF04292E).copy(alpha = 0.09f),
-        heroTextColor = Color(0xFF0B1F22),
-        heroSubTextColor = Color(0xFF4A6063),
-        priorityUrgentColor = Color(0xFFD13242),
-        priorityHighColor = Color(0xFFE67822),
-        priorityMediumColor = PetrolDeep,
-        priorityLowColor = Color(0xFF536A6E),
-        successColor = Color(0xFF158A68),
-        warningColor = Color(0xFFD97706),
+        backdropBottomLeft = Color(0xFFE5E5EA),
+        backdropDeepCorner = Color(0xFFDCDCE2),
+        glassFill = Color.White.copy(alpha = 0.78f),
+        glassFillStrong = Color.White.copy(alpha = 0.90f),
+        glassFillSubtle = Color.Black.copy(alpha = 0.04f),
+        glassBorderTop = Color.White.copy(alpha = 0.95f),
+        glassBorderBottom = Color.Black.copy(alpha = 0.08f),
+        heroTextColor = Color(0xFF111114),
+        heroSubTextColor = Color(0xFF63636B),
+        priorityUrgentColor = Color(0xFFFF3B30),
+        priorityHighColor = Color(0xFFFF9500),
+        priorityMediumColor = IosSystemBlueLight,
+        priorityLowColor = Color(0xFF8E8E93),
+        successColor = Color(0xFF34C759),
+        warningColor = Color(0xFFFF9F0A),
         animationDurationMs = 200,
         springDamping = Spring.DampingRatioLowBouncy,
-        springStiffness = Spring.StiffnessMedium
+        springStiffness = Spring.StiffnessMediumLow
     )
 }

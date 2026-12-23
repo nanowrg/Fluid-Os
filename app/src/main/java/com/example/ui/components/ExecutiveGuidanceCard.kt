@@ -123,11 +123,11 @@ fun ExecutiveGuidancePanel(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(healthColor)
+                                PulsingHaloDot(
+                                    color = healthColor,
+                                    dotSize = 6.dp,
+                                    haloSize = 14.dp,
+                                    durationMillis = 2000
                                 )
                                 Text(
                                     text = if (isAiFresh) "${brief.healthLabel} · IA" else brief.healthLabel,

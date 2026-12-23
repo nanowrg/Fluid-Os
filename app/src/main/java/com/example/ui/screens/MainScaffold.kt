@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
@@ -145,7 +146,8 @@ import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.components.formatTimer
-import com.example.ui.theme.FluidThemeStyle
+import com.example.ui.components.PulsingHaloDot
+import com.example.ui.components.rememberSubtlePulse
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.ActiveFocusSession
@@ -749,9 +751,6 @@ fun MainScaffold(
                                         pendingOfflineIdeasCount = pendingOfflineCount,
                                         totalIdeasCount = allIdeas.size,
                                         totalProjectsCount = allProjects.size,
-                                        onSelectThemeStyle = { style: FluidThemeStyle ->
-                                            scope.launch { preferencesRepository.setThemeStyle(style) }
-                                        },
                                         onSelectAppearanceMode = { mode: ThemeAppearanceMode ->
                                             scope.launch { preferencesRepository.setAppearanceMode(mode) }
                                         },
@@ -1121,26 +1120,27 @@ private fun ExpressiveBottomBar(
 ) {
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
-    val outerShape = remember { RoundedCornerShape(42.dp) }
+    val outerShape = remember { RoundedCornerShape(50) }
     val activePillShape = remember { RoundedCornerShape(50) }
+    val pulseGlow = rememberSubtlePulse(minScale = 0.85f, maxScale = 1.0f, durationMillis = 2200, label = "tabDockPulse")
 
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
 
-    // Translucent frosted iOS glass capsule allowing background content to subtly show through
+    // Sleek translucent Liquid Glass dock with diagonal sheen & vibrancy
     val dockBrush = remember(tokens.isDark, surfaceHigh, surfaceLow) {
         if (tokens.isDark) {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    surfaceHigh.copy(alpha = 0.56f),
-                    surfaceLow.copy(alpha = 0.38f)
+                    surfaceHigh.copy(alpha = 0.62f),
+                    surfaceLow.copy(alpha = 0.44f)
                 )
             )
         } else {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.62f),
-                    Color.White.copy(alpha = 0.42f)
+                    Color.White.copy(alpha = 0.72f),
+                    Color.White.copy(alpha = 0.50f)
                 )
             )
         }
@@ -1148,17 +1148,19 @@ private fun ExpressiveBottomBar(
 
     val dockBorderBrush = remember(tokens.isDark, tokens.accentSolid) {
         if (tokens.isDark) {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.28f),
-                    Color.White.copy(alpha = 0.08f)
+                    Color.White.copy(alpha = 0.34f),
+                    Color.White.copy(alpha = 0.06f),
+                    Color.White.copy(alpha = 0.16f)
                 )
             )
         } else {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.90f),
-                    tokens.accentSolid.copy(alpha = 0.16f)
+                    Color.White.copy(alpha = 0.96f),
+                    Color.White.copy(alpha = 0.45f),
+                    tokens.accentSolid.copy(alpha = 0.18f)
                 )
             )
         }
@@ -1167,30 +1169,29 @@ private fun ExpressiveBottomBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
+                .widthIn(max = 384.dp)
                 .shadow(
-                    elevation = if (tokens.isDark) 14.dp else 16.dp,
+                    elevation = if (tokens.isDark) 10.dp else 14.dp,
                     shape = outerShape,
                     ambientColor = if (tokens.isDark) Color.Black.copy(alpha = 0.45f) else tokens.accentSolid.copy(alpha = 0.14f),
-                    spotColor = if (tokens.isDark) Color.Black.copy(alpha = 0.50f) else tokens.accentSolid.copy(alpha = 0.12f)
+                    spotColor = if (tokens.isDark) tokens.accentSolid.copy(alpha = 0.16f) else tokens.accentSolid.copy(alpha = 0.14f)
                 )
                 .clip(outerShape)
                 .background(dockBrush)
-                .border(width = 1.dp, brush = dockBorderBrush, shape = outerShape)
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .border(width = 0.9.dp, brush = dockBorderBrush, shape = outerShape)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
                 .animateContentSize(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+                        stiffness = Spring.StiffnessMedium
                     )
                 ),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FluidTab.entries.forEach { tab ->
@@ -1198,7 +1199,7 @@ private fun ExpressiveBottomBar(
                 val interactionSource = remember { MutableInteractionSource() }
                 val isPressed by interactionSource.collectIsPressedAsState()
                 val pressScale by animateFloatAsState(
-                    targetValue = if (isPressed) 0.90f else 1f,
+                    targetValue = if (isPressed) 0.88f else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMedium
@@ -1208,8 +1209,8 @@ private fun ExpressiveBottomBar(
                 val pillBg by animateColorAsState(
                     targetValue = when {
                         isSelected -> tokens.accentSolid.copy(alpha = 0.94f)
-                        tokens.isDark -> Color.White.copy(alpha = 0.10f)
-                        else -> tokens.accentSolid.copy(alpha = 0.08f)
+                        tokens.isDark -> Color.White.copy(alpha = 0.08f)
+                        else -> tokens.accentSolid.copy(alpha = 0.06f)
                     },
                     animationSpec = tween(durationMillis = 160),
                     label = "navTabBg_${tab.name}"
@@ -1217,8 +1218,8 @@ private fun ExpressiveBottomBar(
                 val fgTint by animateColorAsState(
                     targetValue = when {
                         isSelected -> tokens.onAccentSolid
-                        tokens.isDark -> MaterialTheme.colorScheme.onSurface
-                        else -> tokens.accentSolid
+                        tokens.isDark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        else -> tokens.accentSolid.copy(alpha = 0.88f)
                     },
                     animationSpec = tween(durationMillis = 160),
                     label = "navTabFg_${tab.name}"
@@ -1234,9 +1235,14 @@ private fun ExpressiveBottomBar(
                         .then(
                             if (isSelected) {
                                 Modifier
-                                    .heightIn(min = 48.dp)
+                                    .height(40.dp)
                                     .clip(activePillShape)
                                     .background(pillBg)
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = Color.White.copy(alpha = (if (tokens.isDark) 0.30f else 0.45f) * pulseGlow),
+                                        shape = activePillShape
+                                    )
                                     .clickable(
                                         interactionSource = interactionSource,
                                         indication = null
@@ -1244,10 +1250,10 @@ private fun ExpressiveBottomBar(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onSelectTab(tab)
                                     }
-                                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                                    .padding(horizontal = 14.dp)
                             } else {
                                 Modifier
-                                    .size(48.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .background(pillBg)
                                     .clickable(
@@ -1263,23 +1269,29 @@ private fun ExpressiveBottomBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = stringResource(tab.labelRes),
                             tint = fgTint,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                         if (isSelected) {
                             Text(
                                 text = stringResource(tab.labelRes),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = fgTint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                            PulsingHaloDot(
+                                color = tokens.onAccentSolid.copy(alpha = 0.90f),
+                                dotSize = 4.dp,
+                                haloSize = 11.dp,
+                                durationMillis = 2000
                             )
                         }
                     }

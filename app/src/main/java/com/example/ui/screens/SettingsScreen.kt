@@ -79,9 +79,8 @@ import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageMiniStatBox
 import com.example.ui.components.SagePillRow
 import com.example.ui.components.SagePillSegmentRow
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Surface
-import com.example.ui.theme.FluidThemeStyle
+import com.example.ui.components.FluidCard
+import com.example.ui.components.PulsingHaloDot
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.GeminiTestState
@@ -97,7 +96,6 @@ fun SettingsScreen(
     pendingOfflineIdeasCount: Int,
     totalIdeasCount: Int = 0,
     totalProjectsCount: Int = 0,
-    onSelectThemeStyle: (FluidThemeStyle) -> Unit = {},
     onSelectAppearanceMode: (ThemeAppearanceMode) -> Unit,
     onToggleAutoReminders: (Boolean) -> Unit,
     onTestNotification: () -> Unit,
@@ -313,91 +311,55 @@ fun SettingsScreen(
             )
         }
 
-        // 4 Curated Palettes (each adapting to Claro & Oscuro modes; Dinámico uses native Android colors)
-        item(key = "palette_selector") {
-            val isDynamicActive = preferences.appearanceMode == ThemeAppearanceMode.AUTO &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val paletteRows = remember { FluidThemeStyle.entries.chunked(2) }
-            Column(
-                modifier = Modifier.padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        // Material You automatic wallpaper palette card (all 3 modes adapt natively)
+        item(key = "material_you_info") {
+            val isDynamic = tokens.isDynamicColorActive
+            FluidCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("material_you_status_card"),
+                accentTintColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.14f else 0.08f)
             ) {
-                Text(
-                    text = when {
-                        isDynamicActive -> "Color dinámico de Android activo"
-                        tokens.isDark -> "Paletas · Modo oscuro"
-                        else -> "Paletas · Modo claro"
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = tokens.heroSubTextColor,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
-                if (isDynamicActive) {
-                    Text(
-                        text = "Se adapta al fondo de pantalla de tu dispositivo. Elige Claro u Oscuro para usar una paleta personalizada.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.heroSubTextColor.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(horizontal = 2.dp)
-                    )
-                } else {
-                    paletteRows.forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            rowItems.forEach { style ->
-                                val selected = preferences.themeStyle == style
-                                val swatch = if (tokens.isDark) style.darkSwatch else style.lightSwatch
-                                val onSwatch = if (tokens.isDark) Color(0xFF0B1416) else Color.White
-                                Surface(
-                                    onClick = { onSelectThemeStyle(style) },
-                                    shape = CircleShape,
-                                    color = if (selected) {
-                                        swatch.copy(alpha = if (tokens.isDark) 0.22f else 0.13f)
-                                    } else {
-                                        tokens.glassFill
-                                    },
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        width = if (selected) 1.5.dp else 0.9.dp,
-                                        color = if (selected) swatch else tokens.borderColor
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("theme_palette_${style.id}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .background(swatch),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (selected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = "Paleta activa",
-                                                    tint = onSwatch,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = style.title,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.18f else 0.10f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PulsingHaloDot(
+                            color = tokens.accentSolid,
+                            dotSize = 11.dp,
+                            haloSize = 26.dp,
+                            durationMillis = 2200
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = if (isDynamic) "Material You activo" else "Paleta neutra del sistema",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isDynamic) {
+                                "Los colores se adaptan automáticamente a tu fondo de pantalla en Claro, Oscuro y Dinámico."
+                            } else {
+                                "En Android 12+ los colores se adaptan automáticamente a tu fondo de pantalla."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

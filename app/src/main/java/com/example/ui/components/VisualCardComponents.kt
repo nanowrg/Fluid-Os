@@ -250,12 +250,21 @@ fun BentoMetricCard(
                         strokeWidth = 3.6.dp,
                         accentColor = accentColor
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.85f))
-                        )
+                        if (progress > 0.01f) {
+                            PulsingHaloDot(
+                                color = accentColor,
+                                dotSize = 6.dp,
+                                haloSize = 16.dp,
+                                durationMillis = 2400
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.65f))
+                            )
+                        }
                     }
                 }
             }

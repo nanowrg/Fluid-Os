@@ -87,14 +87,14 @@ fun SageGlassCircleButton(
         label = "sageCircleScale"
     )
     val resolvedBg = containerColor ?: if (tokens.isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.64f)
     } else {
-        Color.White.copy(alpha = 0.88f)
+        Color.White.copy(alpha = 0.72f)
     }
     val resolvedBorder = borderColor ?: if (tokens.isDark) {
-        Color.White.copy(alpha = 0.16f)
+        Color.White.copy(alpha = 0.22f)
     } else {
-        tokens.accentSolid.copy(alpha = 0.11f)
+        Color.White.copy(alpha = 0.90f)
     }
 
     Box(
@@ -279,38 +279,45 @@ fun SagePillRow(
     testTag: String? = null
 ) {
     val tokens = LocalFluidTokens.current
+    val haptic = LocalHapticFeedback.current
     val pillShape = remember { RoundedCornerShape(50) }
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val surfaceMid = MaterialTheme.colorScheme.surfaceContainer
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
     val bgBrush = remember(tokens.isDark, surfaceHigh, surfaceMid, surfaceLow) {
         if (tokens.isDark) {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 listOf(
-                    surfaceHigh.copy(alpha = 0.86f),
-                    surfaceMid.copy(alpha = 0.90f)
+                    surfaceHigh.copy(alpha = 0.70f),
+                    surfaceMid.copy(alpha = 0.64f)
                 )
             )
         } else {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.95f),
-                    surfaceLow.copy(alpha = 0.88f)
+                    Color.White.copy(alpha = 0.84f),
+                    surfaceLow.copy(alpha = 0.68f)
                 )
             )
         }
     }
     val borderBrush = remember(tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom) {
-        Brush.verticalGradient(
+        Brush.linearGradient(
             listOf(
                 tokens.glassBorderTop,
+                if (tokens.isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.36f),
                 tokens.glassBorderBottom
             )
         )
     }
-    val clickAction = when {
-        onClick != null -> onClick
-        checked != null && onCheckedChange != null -> { { onCheckedChange(!checked) } }
+    val clickAction: (() -> Unit)? = when {
+        onClick != null -> { { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() } }
+        checked != null && onCheckedChange != null -> {
+            {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
+        }
         else -> null
     }
 
@@ -321,7 +328,7 @@ fun SagePillRow(
             .heightIn(min = 56.dp)
             .clip(pillShape)
             .background(bgBrush)
-            .border(width = 0.9.dp, brush = borderBrush, shape = pillShape)
+            .border(width = 0.85.dp, brush = borderBrush, shape = pillShape)
             .then(
                 if (clickAction != null) Modifier.clickable(onClick = clickAction) else Modifier
             )

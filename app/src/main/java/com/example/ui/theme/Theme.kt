@@ -25,7 +25,6 @@ import androidx.core.view.WindowCompat
 
 @Composable
 fun FluidOsTheme(
-    themeStyle: FluidThemeStyle = FluidThemeStyle.PETROL,
     appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     content: @Composable () -> Unit
 ) {
@@ -37,31 +36,39 @@ fun FluidOsTheme(
         ThemeAppearanceMode.DARK -> true
     }
 
-    val useDynamicColors = appearanceMode == ThemeAppearanceMode.AUTO &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isDynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val targetScheme: ColorScheme = remember(themeStyle, isDark, useDynamicColors, context) {
-        if (useDynamicColors) {
+    // ALL 3 modes (Claro, Oscuro, Dinámico) adapt automatically to the user's wallpaper on Android 12+.
+    // Oscuro enforces true OLED black base surfaces while keeping dynamic wallpaper accent tokens.
+    val targetScheme: ColorScheme = remember(isDark, isDynamicSupported, context) {
+        if (isDynamicSupported) {
             if (isDark) {
-                // Keep native Material You accent tokens while enforcing true OLED dark surfaces
                 dynamicDarkColorScheme(context).copy(
                     background = Color(0xFF000000),
-                    surface = Color(0xFF0E0E11),
+                    surface = Color(0xFF0D0D10),
                     surfaceContainerLowest = Color(0xFF000000),
-                    surfaceContainerLow = Color(0xFF08080A),
-                    surfaceContainer = Color(0xFF101013),
-                    surfaceContainerHigh = Color(0xFF17171B),
-                    surfaceContainerHighest = Color(0xFF212126)
+                    surfaceContainerLow = Color(0xFF09090C),
+                    surfaceContainer = Color(0xFF121216),
+                    surfaceContainerHigh = Color(0xFF1A1A1F),
+                    surfaceContainerHighest = Color(0xFF24242B)
                 )
             } else {
-                dynamicLightColorScheme(context)
+                dynamicLightColorScheme(context).copy(
+                    background = Color(0xFFF3F3F7),
+                    surface = Color(0xFFFFFFFF),
+                    surfaceContainerLowest = Color(0xFFFFFFFF),
+                    surfaceContainerLow = Color(0xFFF8F8FC),
+                    surfaceContainer = Color(0xFFF1F1F6),
+                    surfaceContainerHigh = Color(0xFFE9E9F0),
+                    surfaceContainerHighest = Color(0xFFDFDFE8)
+                )
             }
         } else {
-            colorSchemeForPalette(themeStyle, isDark)
+            if (isDark) NeutralIosDarkScheme else NeutralIosLightScheme
         }
     }
 
-    val animSpec = remember { tween<Color>(durationMillis = 220) }
+    val animSpec = remember { tween<Color>(durationMillis = 240) }
     val primary by animateColorAsState(targetScheme.primary, animSpec, label = "primary")
     val onPrimary by animateColorAsState(targetScheme.onPrimary, animSpec, label = "onPrimary")
     val primaryContainer by animateColorAsState(targetScheme.primaryContainer, animSpec, label = "primaryContainer")
@@ -124,43 +131,39 @@ fun FluidOsTheme(
         onErrorContainer = onErrorContainer
     )
 
-    val backdropPalette = remember(themeStyle, isDark, useDynamicColors, targetScheme) {
-        if (useDynamicColors) {
-            if (isDark) {
-                PaletteBackdropColors(
-                    base = Color(0xFF000000),
-                    topRight = Color(0xFF0A0A0D),
-                    bottomLeft = Color(0xFF050507),
-                    deepCorner = Color(0xFF000000),
-                    accentSolid = targetScheme.primary,
-                    onAccentSolid = targetScheme.onPrimary,
-                    ringAccent = targetScheme.tertiary
-                )
-            } else {
-                PaletteBackdropColors(
-                    base = targetScheme.background,
-                    topRight = Color.White,
-                    bottomLeft = targetScheme.surfaceContainerHigh,
-                    deepCorner = targetScheme.surfaceContainerHighest,
-                    accentSolid = targetScheme.primary,
-                    onAccentSolid = targetScheme.onPrimary,
-                    ringAccent = targetScheme.tertiary
-                )
-            }
+    val backdropPalette = remember(isDark, targetScheme) {
+        if (isDark) {
+            PaletteBackdropColors(
+                base = Color(0xFF000000),
+                topRight = targetScheme.primary.copy(alpha = 0.24f),
+                bottomLeft = targetScheme.secondary.copy(alpha = 0.18f),
+                deepCorner = Color(0xFF000000),
+                accentSolid = targetScheme.primary,
+                onAccentSolid = targetScheme.onPrimary,
+                ringAccent = targetScheme.tertiary
+            )
         } else {
-            paletteBackdropColors(themeStyle, isDark)
+            PaletteBackdropColors(
+                base = targetScheme.background,
+                topRight = Color.White,
+                bottomLeft = targetScheme.primaryContainer.copy(alpha = 0.65f),
+                deepCorner = targetScheme.secondaryContainer.copy(alpha = 0.55f),
+                accentSolid = targetScheme.primary,
+                onAccentSolid = targetScheme.onPrimary,
+                ringAccent = targetScheme.tertiary
+            )
         }
     }
 
-    val tokens = remember(themeStyle, isDark, primary, onSurfaceVariant, backdropPalette) {
+    val tokens = remember(isDark, isDynamicSupported, primary, onSurfaceVariant, backdropPalette) {
         FluidDesignTokens(
-            style = themeStyle,
             isDark = isDark,
-            cardCornerRadius = 26.dp,
+            isDynamicColorActive = isDynamicSupported,
+            cardCornerRadius = 28.dp,
             chipCornerRadius = 50.dp,
             buttonCornerRadius = 50.dp,
-            borderWidth = 0.9.dp,
-            borderColor = if (isDark) Color.White.copy(alpha = 0.10f) else backdropPalette.accentSolid.copy(alpha = 0.10f),
+            borderWidth = 0.85.dp,
+            borderColor = if (isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.08f),
             accentSolid = backdropPalette.accentSolid,
             onAccentSolid = backdropPalette.onAccentSolid,
             petrolAccent = backdropPalette.accentSolid,
@@ -169,22 +172,22 @@ fun FluidOsTheme(
             backdropTopRight = backdropPalette.topRight,
             backdropBottomLeft = backdropPalette.bottomLeft,
             backdropDeepCorner = backdropPalette.deepCorner,
-            glassFill = if (isDark) Color(0xFF101013).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.86f),
-            glassFillStrong = if (isDark) Color(0xFF18181C).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.95f),
-            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.06f) else backdropPalette.accentSolid.copy(alpha = 0.055f),
-            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.98f),
-            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.04f) else backdropPalette.accentSolid.copy(alpha = 0.09f),
+            glassFill = if (isDark) Color(0xFF141418).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.74f),
+            glassFillStrong = if (isDark) Color(0xFF1C1C22).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.88f),
+            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.04f),
+            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.96f),
+            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.07f),
             heroTextColor = targetScheme.onBackground,
             heroSubTextColor = targetScheme.onSurfaceVariant,
-            priorityUrgentColor = if (isDark) Color(0xFFFF6B7A) else Color(0xFFD13242),
-            priorityHighColor = if (isDark) WarmRingAmber else Color(0xFFE67822),
+            priorityUrgentColor = if (isDark) Color(0xFFFF453A) else Color(0xFFFF3B30),
+            priorityHighColor = if (isDark) WarmRingAmber else WarmRingOrange,
             priorityMediumColor = primary,
             priorityLowColor = onSurfaceVariant,
-            successColor = if (isDark) Color(0xFF4BD4A5) else Color(0xFF158A68),
-            warningColor = if (isDark) WarmRingAmber else Color(0xFFD97706),
-            animationDurationMs = 200,
+            successColor = if (isDark) Color(0xFF30D158) else Color(0xFF28A745),
+            warningColor = if (isDark) WarmRingAmber else WarmRingOrange,
+            animationDurationMs = 220,
             springDamping = Spring.DampingRatioLowBouncy,
-            springStiffness = Spring.StiffnessMedium
+            springStiffness = Spring.StiffnessMediumLow
         )
     }
 

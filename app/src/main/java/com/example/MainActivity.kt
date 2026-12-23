@@ -193,7 +193,6 @@ fun FluidOsAppRoot(
     }
 
     FluidOsTheme(
-        themeStyle = preferences.themeStyle,
         appearanceMode = preferences.appearanceMode
     ) {
         val user = currentUser

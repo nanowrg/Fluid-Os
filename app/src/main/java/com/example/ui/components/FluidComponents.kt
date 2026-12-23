@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -54,6 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BioEnergyLevel
 import com.example.data.model.PriorityLevel
@@ -129,6 +134,13 @@ fun FluidBackdrop(
         label = "auraDrift"
     )
 
+    val orbBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.blur(88.dp)
+    } else {
+        Modifier
+    }
+    val secondaryOrbColor = MaterialTheme.colorScheme.secondary
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -141,7 +153,7 @@ fun FluidBackdrop(
                 )
                 val mistTopRight = Brush.radialGradient(
                     colors = listOf(
-                        bgTopRight.copy(alpha = if (tokens.isDark) 0.22f else 0.90f),
+                        bgTopRight.copy(alpha = if (tokens.isDark) 0.24f else 0.90f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.88f, size.height * 0.14f),
@@ -149,7 +161,7 @@ fun FluidBackdrop(
                 )
                 val mistBottomLeft = Brush.radialGradient(
                     colors = listOf(
-                        bgBottomLeft.copy(alpha = if (tokens.isDark) 0.16f else 0.72f),
+                        bgBottomLeft.copy(alpha = if (tokens.isDark) 0.18f else 0.72f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.16f, size.height * 0.78f),
@@ -157,7 +169,7 @@ fun FluidBackdrop(
                 )
                 val petrolAnchor = Brush.radialGradient(
                     colors = listOf(
-                        animBioTint.copy(alpha = if (tokens.isDark) 0.20f else 0.50f),
+                        animBioTint.copy(alpha = if (tokens.isDark) 0.22f else 0.50f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.14f, size.height * 0.22f),
@@ -165,7 +177,7 @@ fun FluidBackdrop(
                 )
                 val bottomRightAnchor = Brush.radialGradient(
                     colors = listOf(
-                        bgDeepCorner.copy(alpha = if (tokens.isDark) 0.45f else 0.44f),
+                        bgDeepCorner.copy(alpha = if (tokens.isDark) 0.40f else 0.42f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.88f, size.height * 0.86f),
@@ -188,7 +200,29 @@ fun FluidBackdrop(
                     drawRect(brush = bottomRightAnchor)
                 }
             }
-    )
+    ) {
+        // Soft blurred Material You refraction orbs sitting purely behind glass cards (never blurs text)
+        Box(
+            modifier = Modifier
+                .size(260.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = 70.dp, y = (-60).dp)
+                .graphicsLayer { alpha = (if (tokens.isDark) 0.16f else 0.24f) * breatheAlpha }
+                .then(orbBlurModifier)
+                .clip(CircleShape)
+                .background(tokens.accentSolid)
+        )
+        Box(
+            modifier = Modifier
+                .size(240.dp)
+                .align(Alignment.BottomStart)
+                .offset(x = (-70).dp, y = 40.dp)
+                .graphicsLayer { alpha = (if (tokens.isDark) 0.12f else 0.18f) * breatheAlpha }
+                .then(orbBlurModifier)
+                .clip(CircleShape)
+                .background(secondaryOrbColor)
+        )
+    }
 }
 
 @Composable
@@ -201,6 +235,7 @@ fun FluidCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalFluidTokens.current
+    val haptic = LocalHapticFeedback.current
     val shape = tokens.cardShape
     val useCustomTint = containerColor != MaterialTheme.colorScheme.surface
 
@@ -208,62 +243,86 @@ fun FluidCard(
     val surfaceMid = MaterialTheme.colorScheme.surfaceContainer
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
 
+    // Translucent Liquid Glass frosted gradient allowing blurred wallpaper aura vibrancy through
     val glassBrush = remember(tokens.isDark, useCustomTint, containerColor, surfaceHigh, surfaceMid, surfaceLow) {
         if (useCustomTint) {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    containerColor.copy(alpha = if (tokens.isDark) 0.90f else 0.88f),
-                    containerColor.copy(alpha = if (tokens.isDark) 0.78f else 0.76f)
+                    containerColor.copy(alpha = if (tokens.isDark) 0.78f else 0.80f),
+                    containerColor.copy(alpha = if (tokens.isDark) 0.62f else 0.64f)
                 )
             )
         } else if (tokens.isDark) {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    surfaceHigh.copy(alpha = 0.92f),
-                    surfaceMid.copy(alpha = 0.95f),
-                    surfaceLow.copy(alpha = 0.98f)
+                    surfaceHigh.copy(alpha = 0.72f),
+                    surfaceMid.copy(alpha = 0.66f),
+                    surfaceLow.copy(alpha = 0.78f)
                 )
             )
         } else {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.97f),
-                    Color.White.copy(alpha = 0.90f),
-                    surfaceLow.copy(alpha = 0.88f)
+                    Color.White.copy(alpha = 0.86f),
+                    Color.White.copy(alpha = 0.70f),
+                    surfaceLow.copy(alpha = 0.68f)
                 )
             )
         }
     }
 
-    val borderBrush = remember(accentBorderColor, tokens.glassBorderTop, tokens.glassBorderBottom) {
+    // Diagonal specular rim highlight inspired by iOS Liquid Glass refraction edges
+    val borderBrush = remember(accentBorderColor, tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom) {
         if (accentBorderColor != null) {
-            Brush.verticalGradient(listOf(accentBorderColor, accentBorderColor.copy(alpha = 0.45f)))
+            Brush.linearGradient(
+                colors = listOf(
+                    accentBorderColor,
+                    accentBorderColor.copy(alpha = 0.35f),
+                    accentBorderColor.copy(alpha = 0.65f)
+                )
+            )
         } else {
-            Brush.verticalGradient(listOf(tokens.glassBorderTop, tokens.glassBorderBottom))
+            Brush.linearGradient(
+                colors = listOf(
+                    tokens.glassBorderTop,
+                    if (tokens.isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.38f),
+                    tokens.glassBorderBottom
+                )
+            )
         }
     }
-    val borderWidth = if (accentBorderColor != null) 1.35.dp else tokens.borderWidth
+    val borderWidth = if (accentBorderColor != null) 1.3.dp else tokens.borderWidth
 
-    val washModifier = if (accentTintColor != null) {
-        Modifier.drawWithCache {
-            val wash = Brush.radialGradient(
-                colors = listOf(accentTintColor, Color.Transparent),
-                center = Offset(size.width * 0.92f, 0f),
-                radius = size.maxDimension * 0.85f
+    // Subtle internal specular sheen across the upper edge + optional semantic corner wash
+    val glassSheenModifier = Modifier.drawWithCache {
+        val topSheen = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (tokens.isDark) 0.075f else 0.42f),
+                Color.Transparent
+            ),
+            startY = 0f,
+            endY = size.height * 0.34f
+        )
+        val wash = accentTintColor?.let {
+            Brush.radialGradient(
+                colors = listOf(it, Color.Transparent),
+                center = Offset(size.width * 0.90f, 0f),
+                radius = size.maxDimension * 0.88f
             )
-            onDrawBehind {
+        }
+        onDrawBehind {
+            drawRect(brush = topSheen)
+            if (wash != null) {
                 drawRect(brush = wash)
             }
         }
-    } else {
-        Modifier
     }
 
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
         val pressScale by animateFloatAsState(
-            targetValue = if (isPressed) 0.978f else 1f,
+            targetValue = if (isPressed) 0.974f else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium
@@ -271,7 +330,10 @@ fun FluidCard(
             label = "cardPressScale"
         )
         Surface(
-            onClick = onClick,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
             interactionSource = interactionSource,
             modifier = modifier
                 .graphicsLayer {
@@ -280,12 +342,12 @@ fun FluidCard(
                 }
                 .clip(shape)
                 .background(brush = glassBrush)
-                .then(washModifier)
+                .then(glassSheenModifier)
                 .border(width = borderWidth, brush = borderBrush, shape = shape),
             shape = shape,
             color = Color.Transparent,
             tonalElevation = 0.dp,
-            shadowElevation = if (tokens.isDark) 0.dp else 2.dp
+            shadowElevation = if (tokens.isDark) 0.dp else 3.dp
         ) {
             Box(content = content)
         }
@@ -294,7 +356,7 @@ fun FluidCard(
             modifier = modifier
                 .clip(shape)
                 .background(brush = glassBrush)
-                .then(washModifier)
+                .then(glassSheenModifier)
                 .border(width = borderWidth, brush = borderBrush, shape = shape),
             content = content
         )
