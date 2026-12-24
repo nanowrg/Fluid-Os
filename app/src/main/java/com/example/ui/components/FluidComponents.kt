@@ -173,7 +173,7 @@ fun FluidCard(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "cardPulseValue"
@@ -211,11 +211,11 @@ fun FluidCard(
         }
     }
 
-    // Diagonal specular rim highlight — gently pulses when pulseAccent = true
+    // Diagonal specular rim highlight — visibly pulses when pulseAccent = true
     val borderBrush = if (pulseAccent) {
-        val rimAlphaTop = 0.24f + 0.68f * pulseProgress
-        val rimAlphaMid = 0.08f + 0.28f * pulseProgress
-        val rimAlphaBottom = 0.16f + 0.44f * pulseProgress
+        val rimAlphaTop = 0.20f + 0.76f * pulseProgress
+        val rimAlphaMid = 0.06f + 0.34f * pulseProgress
+        val rimAlphaBottom = 0.14f + 0.52f * pulseProgress
         Brush.linearGradient(
             colors = listOf(
                 resolvedPulseColor.copy(alpha = rimAlphaTop),
@@ -243,7 +243,7 @@ fun FluidCard(
         }
     }
     val borderWidth = when {
-        pulseAccent -> (1.0f + 0.45f * pulseProgress).dp
+        pulseAccent -> (1.0f + 0.6f * pulseProgress).dp
         accentBorderColor != null -> 1.3.dp
         else -> tokens.borderWidth
     }
@@ -280,7 +280,7 @@ fun FluidCard(
             if (pulseWash != null) {
                 drawRect(
                     brush = pulseWash,
-                    alpha = (if (tokens.isDark) 0.14f else 0.10f) * pulseProgress
+                    alpha = (if (tokens.isDark) 0.18f else 0.12f) * pulseProgress
                 )
             }
         }

@@ -172,6 +172,8 @@ fun BentoMetricCard(
     FluidCard(
         modifier = modifier,
         accentTintColor = accentColor.copy(alpha = if (tokens.isDark) 0.11f else 0.06f),
+        pulseAccent = true,
+        pulseColor = accentColor,
         onClick = onClick
     ) {
         Box(
@@ -250,21 +252,12 @@ fun BentoMetricCard(
                         strokeWidth = 3.6.dp,
                         accentColor = accentColor
                     ) {
-                        if (progress > 0.01f) {
-                            PulsingHaloDot(
-                                color = accentColor,
-                                dotSize = 6.dp,
-                                haloSize = 16.dp,
-                                durationMillis = 2400
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor.copy(alpha = 0.65f))
-                            )
-                        }
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = if (progress > 0.01f) 0.95f else 0.55f))
+                        )
                     }
                 }
             }

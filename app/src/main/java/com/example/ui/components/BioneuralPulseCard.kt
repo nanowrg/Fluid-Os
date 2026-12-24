@@ -229,7 +229,8 @@ fun BioneuralPulseCard(
         // 1. Minimal header + Energy pill bar
         FluidCard(
             modifier = Modifier.fillMaxWidth(),
-            accentBorderColor = if (pulse.isAiGenerated) accent.copy(alpha = 0.45f) else null
+            pulseAccent = true,
+            pulseColor = accent
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),

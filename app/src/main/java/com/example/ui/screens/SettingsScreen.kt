@@ -79,8 +79,6 @@ import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageMiniStatBox
 import com.example.ui.components.SagePillRow
 import com.example.ui.components.SagePillSegmentRow
-import com.example.ui.components.FluidCard
-import com.example.ui.components.PulsingHaloDot
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.GeminiTestState
@@ -318,7 +316,9 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("material_you_status_card"),
-                accentTintColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.14f else 0.08f)
+                accentTintColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.14f else 0.08f),
+                pulseAccent = true,
+                pulseColor = tokens.accentSolid
             ) {
                 Row(
                     modifier = Modifier
@@ -334,11 +334,11 @@ fun SettingsScreen(
                             .background(tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.18f else 0.10f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        PulsingHaloDot(
-                            color = tokens.accentSolid,
-                            dotSize = 11.dp,
-                            haloSize = 26.dp,
-                            durationMillis = 2200
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(tokens.accentSolid)
                         )
                     }
                     Column(

@@ -70,7 +70,8 @@ fun ExecutiveGuidancePanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("executive_guidance_panel"),
-        accentBorderColor = healthColor.copy(alpha = 0.36f)
+        pulseAccent = true,
+        pulseColor = healthColor
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -123,11 +124,11 @@ fun ExecutiveGuidancePanel(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                PulsingHaloDot(
-                                    color = healthColor,
-                                    dotSize = 6.dp,
-                                    haloSize = 14.dp,
-                                    durationMillis = 2000
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(healthColor)
                                 )
                                 Text(
                                     text = if (isAiFresh) "${brief.healthLabel} · IA" else brief.healthLabel,
@@ -311,7 +312,8 @@ fun CompactNextActionStrip(
         modifier = modifier
             .fillMaxWidth()
             .testTag("compact_guidance_strip"),
-        accentBorderColor = signalColor.copy(alpha = 0.34f)
+        pulseAccent = true,
+        pulseColor = signalColor
     ) {
         Row(
             modifier = Modifier

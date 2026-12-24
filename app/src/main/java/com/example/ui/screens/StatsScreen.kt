@@ -605,7 +605,11 @@ fun StatsScreen(
                                         valueText = if (useMinutes) "${item.totalMinutes}m" else "${item.totalIdeas}"
                                     )
                                 }
-                                FluidCard(modifier = Modifier.fillMaxWidth()) {
+                                FluidCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    pulseAccent = true,
+                                    pulseColor = accent
+                                ) {
                                     Column(
                                         modifier = Modifier.padding(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -673,7 +677,11 @@ fun StatsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(item.project.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                            Text(
+                                                text = item.project.name,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
                                             Text(
                                                 text = "${item.daysSinceActivity}d · ${item.pendingIdeas} pend.",
                                                 style = MaterialTheme.typography.labelSmall,

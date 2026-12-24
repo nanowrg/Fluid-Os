@@ -104,10 +104,8 @@ import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.InboxTriageBottomSheet
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.PendingAttachmentsRow
-import com.example.ui.components.PulsingHaloDot
 import com.example.ui.components.formatShortDateEs
 import com.example.ui.components.formatTimer
-import com.example.ui.components.rememberSubtlePulse
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -1093,9 +1091,6 @@ private fun MinimalIdeaCard(
         label = "minimalIdeaCardBg"
     )
     val isOverdue = !idea.completed && idea.dueAtMillis > 0L && idea.dueAtMillis < nowMillis
-    val focusPulse = if (isFocusActive) {
-        rememberSubtlePulse(minScale = 0.45f, maxScale = 1.0f, durationMillis = 1500, label = "ideaFocusPulse")
-    } else 1f
 
     FluidCard(
         modifier = modifier
@@ -1103,7 +1098,8 @@ private fun MinimalIdeaCard(
             .alpha(if (idea.completed) 0.70f else 1f)
             .testTag("idea_card_${idea.id}"),
         containerColor = cardBg,
-        accentBorderColor = if (isFocusActive) MaterialTheme.colorScheme.primary.copy(alpha = focusPulse) else null,
+        pulseAccent = isFocusActive,
+        pulseColor = MaterialTheme.colorScheme.primary,
         accentTintColor = if (!idea.completed) priorityAccent.copy(alpha = if (tokens.isDark) 0.10f else 0.055f) else null,
         onClick = onClick
     ) {
@@ -1216,11 +1212,10 @@ private fun MinimalIdeaCard(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    PulsingHaloDot(
-                                        color = MaterialTheme.colorScheme.onError,
-                                        dotSize = 5.dp,
-                                        haloSize = 11.dp,
-                                        durationMillis = 1200
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .background(MaterialTheme.colorScheme.onError, CircleShape)
                                     )
                                     Icon(
                                         imageVector = Icons.Outlined.Stop,

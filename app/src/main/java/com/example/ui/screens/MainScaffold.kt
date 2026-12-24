@@ -91,7 +91,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -145,9 +147,8 @@ import com.example.ui.components.FocusTarget
 import com.example.ui.components.IdeaDetailBottomSheet
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageGlassCircleButton
-import com.example.ui.components.formatTimer
 import com.example.ui.components.PulsingHaloDot
-import com.example.ui.components.rememberSubtlePulse
+import com.example.ui.components.formatTimer
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.viewmodel.ActiveFocusSession
@@ -1010,20 +1011,9 @@ private fun ExpressiveTopBar(
                             color = tokens.heroTextColor
                         )
                         if (isSymbiosisActive) {
-                            val pulseTransition = rememberInfiniteTransition(label = "topBarBioPulse")
-                            val pulseAlpha by pulseTransition.animateFloat(
-                                initialValue = 0.35f,
-                                targetValue = 1f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "topBarDotAlpha"
-                            )
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
-                                    .graphicsLayer { alpha = pulseAlpha }
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary)
                             )
@@ -1122,7 +1112,17 @@ private fun ExpressiveBottomBar(
     val haptic = LocalHapticFeedback.current
     val outerShape = remember { RoundedCornerShape(50) }
     val activePillShape = remember { RoundedCornerShape(50) }
-    val pulseGlow = rememberSubtlePulse(minScale = 0.85f, maxScale = 1.0f, durationMillis = 2200, label = "tabDockPulse")
+
+    val pulseTransition = rememberInfiniteTransition(label = "iosDockPulse")
+    val dockPulse by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "iosDockPulseValue"
+    )
 
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
@@ -1132,39 +1132,28 @@ private fun ExpressiveBottomBar(
         if (tokens.isDark) {
             Brush.linearGradient(
                 colors = listOf(
-                    surfaceHigh.copy(alpha = 0.62f),
-                    surfaceLow.copy(alpha = 0.44f)
+                    surfaceHigh.copy(alpha = 0.68f),
+                    surfaceLow.copy(alpha = 0.48f)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.72f),
-                    Color.White.copy(alpha = 0.50f)
+                    Color.White.copy(alpha = 0.76f),
+                    Color.White.copy(alpha = 0.54f)
                 )
             )
         }
     }
 
-    val dockBorderBrush = remember(tokens.isDark, tokens.accentSolid) {
-        if (tokens.isDark) {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.34f),
-                    Color.White.copy(alpha = 0.06f),
-                    Color.White.copy(alpha = 0.16f)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.96f),
-                    Color.White.copy(alpha = 0.45f),
-                    tokens.accentSolid.copy(alpha = 0.18f)
-                )
-            )
-        }
-    }
+    val dockBorderBrush = Brush.linearGradient(
+        colors = listOf(
+            tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.24f + 0.68f * dockPulse else 0.18f + 0.58f * dockPulse),
+            Color.White.copy(alpha = if (tokens.isDark) 0.08f + 0.34f * dockPulse else 0.45f + 0.45f * dockPulse),
+            tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.16f + 0.46f * dockPulse else 0.14f + 0.40f * dockPulse)
+        )
+    )
+    val dockBorderWidth = (0.95f + 0.55f * dockPulse).dp
 
     Box(
         modifier = Modifier
@@ -1176,14 +1165,27 @@ private fun ExpressiveBottomBar(
             modifier = Modifier
                 .widthIn(max = 384.dp)
                 .shadow(
-                    elevation = if (tokens.isDark) 10.dp else 14.dp,
+                    elevation = (if (tokens.isDark) 10f else 14f).dp,
                     shape = outerShape,
-                    ambientColor = if (tokens.isDark) Color.Black.copy(alpha = 0.45f) else tokens.accentSolid.copy(alpha = 0.14f),
-                    spotColor = if (tokens.isDark) tokens.accentSolid.copy(alpha = 0.16f) else tokens.accentSolid.copy(alpha = 0.14f)
+                    ambientColor = if (tokens.isDark) Color.Black.copy(alpha = 0.45f) else tokens.accentSolid.copy(alpha = 0.14f + 0.16f * dockPulse),
+                    spotColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.22f + 0.34f * dockPulse else 0.18f + 0.22f * dockPulse)
                 )
                 .clip(outerShape)
                 .background(dockBrush)
-                .border(width = 0.9.dp, brush = dockBorderBrush, shape = outerShape)
+                .drawWithCache {
+                    val dockGlow = Brush.radialGradient(
+                        colors = listOf(tokens.accentSolid, Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.15f),
+                        radius = size.width * 0.62f
+                    )
+                    onDrawBehind {
+                        drawRect(
+                            brush = dockGlow,
+                            alpha = (if (tokens.isDark) 0.18f else 0.12f) * dockPulse
+                        )
+                    }
+                }
+                .border(width = dockBorderWidth, brush = dockBorderBrush, shape = outerShape)
                 .padding(horizontal = 6.dp, vertical = 4.dp)
                 .animateContentSize(
                     animationSpec = spring(
@@ -1224,13 +1226,14 @@ private fun ExpressiveBottomBar(
                     animationSpec = tween(durationMillis = 160),
                     label = "navTabFg_${tab.name}"
                 )
+                val activeBreathingScale = if (isSelected && !isPressed) 1f + 0.032f * dockPulse else 1f
 
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .graphicsLayer {
-                            scaleX = pressScale
-                            scaleY = pressScale
+                            scaleX = pressScale * activeBreathingScale
+                            scaleY = pressScale * activeBreathingScale
                         }
                         .then(
                             if (isSelected) {
@@ -1238,9 +1241,25 @@ private fun ExpressiveBottomBar(
                                     .height(40.dp)
                                     .clip(activePillShape)
                                     .background(pillBg)
+                                    .drawWithCache {
+                                        val pillSheen = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = if (tokens.isDark) 0.34f else 0.45f),
+                                                Color.Transparent
+                                            ),
+                                            startY = 0f,
+                                            endY = size.height * 0.65f
+                                        )
+                                        onDrawBehind {
+                                            drawRect(
+                                                brush = pillSheen,
+                                                alpha = 0.35f + 0.65f * dockPulse
+                                            )
+                                        }
+                                    }
                                     .border(
-                                        width = 0.8.dp,
-                                        color = Color.White.copy(alpha = (if (tokens.isDark) 0.30f else 0.45f) * pulseGlow),
+                                        width = (0.85f + 0.55f * dockPulse).dp,
+                                        color = Color.White.copy(alpha = 0.28f + 0.64f * dockPulse),
                                         shape = activePillShape
                                     )
                                     .clickable(
@@ -1288,10 +1307,10 @@ private fun ExpressiveBottomBar(
                                 overflow = TextOverflow.Ellipsis
                             )
                             PulsingHaloDot(
-                                color = tokens.onAccentSolid.copy(alpha = 0.90f),
-                                dotSize = 4.dp,
-                                haloSize = 11.dp,
-                                durationMillis = 2000
+                                color = tokens.onAccentSolid.copy(alpha = 0.94f),
+                                dotSize = 5.dp,
+                                haloSize = 13.dp,
+                                durationMillis = 1500
                             )
                         }
                     }

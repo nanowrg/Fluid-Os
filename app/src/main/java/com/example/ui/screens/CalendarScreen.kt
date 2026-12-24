@@ -375,7 +375,9 @@ fun CalendarScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp),
-            accentTintColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.12f else 0.06f)
+            accentTintColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.12f else 0.06f),
+            pulseAccent = true,
+            pulseColor = tokens.accentSolid
         ) {
             Column(
                 modifier = Modifier

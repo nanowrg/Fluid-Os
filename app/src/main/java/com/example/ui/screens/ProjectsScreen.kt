@@ -308,7 +308,8 @@ fun ProjectsScreen(
                             FluidCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                                accentBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                pulseAccent = true,
+                                pulseColor = MaterialTheme.colorScheme.primary
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),

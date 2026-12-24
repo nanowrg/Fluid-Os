@@ -88,9 +88,6 @@ fun ProjectIdeaCard(
     val parsedSubtasks = remember(idea.subtasks) { idea.parsedSubtasks }
     val doneSubtasks = remember(parsedSubtasks) { parsedSubtasks.count { it.done } }
     val isOverdue = !idea.completed && idea.dueAtMillis > 0L && idea.dueAtMillis < System.currentTimeMillis()
-    val focusPulse = if (isFocusActive) {
-        rememberSubtlePulse(minScale = 0.45f, maxScale = 1.0f, durationMillis = 1500, label = "projFocusPulse")
-    } else 1f
     val durationText = if (idea.focusMinutesLogged > 0L) {
         "${idea.focusMinutesLogged}/${idea.estimatedMinutes} min"
     } else {
@@ -103,7 +100,8 @@ fun ProjectIdeaCard(
             .alpha(if (idea.completed) 0.72f else 1f)
             .testTag("project_idea_card_${idea.id}"),
         containerColor = cardBg,
-        accentBorderColor = if (isFocusActive) MaterialTheme.colorScheme.primary.copy(alpha = focusPulse) else null,
+        pulseAccent = isFocusActive,
+        pulseColor = MaterialTheme.colorScheme.primary,
         accentTintColor = if (!idea.completed) swatch.copy(alpha = if (tokens.isDark) 0.11f else 0.06f) else null,
         onClick = onClick
     ) {
@@ -228,11 +226,10 @@ fun ProjectIdeaCard(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                PulsingHaloDot(
-                                    color = MaterialTheme.colorScheme.onError,
-                                    dotSize = 5.dp,
-                                    haloSize = 11.dp,
-                                    durationMillis = 1200
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(MaterialTheme.colorScheme.onError, CircleShape)
                                 )
                                 Icon(
                                     imageVector = Icons.Outlined.Stop,
