@@ -733,7 +733,8 @@ fun MainScaffold(
                                             viewModel.setProjectFilter(projectId)
                                             selectedTab = FluidTab.PROJECTS
                                         },
-                                        onOpenSettings = { showSettings = true }
+                                        onOpenSettings = { showSettings = true },
+                                        onAutoTagUntagged = viewModel::autoTagUntaggedIdeasWithGemini
                                     )
                                 }
                             }

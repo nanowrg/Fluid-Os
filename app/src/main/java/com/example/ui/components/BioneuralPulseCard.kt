@@ -34,7 +34,10 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Waves
@@ -75,6 +78,8 @@ import com.example.data.model.BioEnergyLevel
 import com.example.data.model.IdeaItem
 import com.example.data.model.NeuralPulse
 import com.example.data.model.NeuralUiState
+import com.example.data.model.ProactiveNudge
+import com.example.data.model.ProactiveNudgeAction
 import com.example.data.model.ProjectAnalyticsItem
 import com.example.data.model.SynapseLink
 import com.example.ui.theme.LocalFluidTokens
@@ -108,6 +113,7 @@ fun BioneuralPulseCard(
     onOpenIdea: (IdeaItem) -> Unit = {},
     onOpenProject: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onAutoTagUntagged: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
@@ -435,6 +441,206 @@ fun BioneuralPulseCard(
             }
         }
 
+        // 2b. Rhythm & Signals pill strip (peak hour, untagged radar, batch synergy)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (pulse.peakHourWindow.isNotBlank()) {
+                val activePeak = pulse.isPeakHourNow
+                Surface(
+                    shape = tokens.chipShape,
+                    color = if (activePeak) {
+                        accent.copy(alpha = if (tokens.isDark) 0.24f else 0.14f)
+                    } else {
+                        if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.75f)
+                    },
+                    border = BorderStroke(
+                        width = 0.8.dp,
+                        color = if (activePeak) accent.copy(alpha = 0.55f) else tokens.borderColor
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            tint = if (activePeak) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (activePeak) "Pico activo · ${pulse.peakHourWindow}" else "Pico: ${pulse.peakHourWindow}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (activePeak) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (activePeak) accent else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            val hasUntagged = pulse.untaggedCount > 0
+            Surface(
+                onClick = {
+                    if (hasUntagged) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onAutoTagUntagged()
+                    }
+                },
+                enabled = hasUntagged,
+                shape = tokens.chipShape,
+                color = if (hasUntagged) {
+                    tokens.warningColor.copy(alpha = if (tokens.isDark) 0.18f else 0.12f)
+                } else {
+                    tokens.successColor.copy(alpha = if (tokens.isDark) 0.16f else 0.10f)
+                },
+                border = BorderStroke(
+                    width = 0.8.dp,
+                    color = if (hasUntagged) tokens.warningColor.copy(alpha = 0.45f) else tokens.successColor.copy(alpha = 0.40f)
+                ),
+                modifier = if (hasUntagged) {
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("bioneural_untagged_pill")
+                } else {
+                    Modifier
+                }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Label,
+                        contentDescription = null,
+                        tint = if (hasUntagged) tokens.warningColor else tokens.successColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (hasUntagged) "${pulse.untaggedCount} sin etiq." else "Etiquetas OK",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = if (hasUntagged) tokens.warningColor else tokens.successColor,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            if (pulse.batchHint.isNotBlank()) {
+                Surface(
+                    shape = tokens.chipShape,
+                    color = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.75f),
+                    border = BorderStroke(0.8.dp, tokens.borderColor)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Layers,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = pulse.batchHint,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2c. Radar proactivo (max 3 concise 1-tap nudges)
+        if (pulse.proactiveNudges.isNotEmpty()) {
+            FluidCard(
+                modifier = Modifier.fillMaxWidth(),
+                pulseAccent = true,
+                pulseColor = accent
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Radar proactivo",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Solo etiq. vacías",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    pulse.proactiveNudges.take(3).forEachIndexed { idx, nudge ->
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.5.dp)
+                                    .background(tokens.borderColor.copy(alpha = 0.6f))
+                            )
+                        }
+                        ProactiveNudgeRow(
+                            nudge = nudge,
+                            accent = accent,
+                            onAction = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                when (nudge.actionType) {
+                                    ProactiveNudgeAction.START_FOCUS -> {
+                                        val target = ideasById[nudge.targetIdeaId]
+                                            ?.takeIf { !it.completed }
+                                            ?: recommendedIdea
+                                        if (target != null) {
+                                            onStartFocusIdea(target)
+                                        }
+                                    }
+                                    ProactiveNudgeAction.TAG_UNTAGGED -> onAutoTagUntagged()
+                                    ProactiveNudgeAction.OPEN_IDEA -> {
+                                        ideasById[nudge.targetIdeaId]?.let(onOpenIdea)
+                                    }
+                                    ProactiveNudgeAction.OPEN_PROJECT -> {
+                                        if (nudge.targetProjectId.isNotBlank()) {
+                                            onOpenProject(nudge.targetProjectId)
+                                        }
+                                    }
+                                    ProactiveNudgeAction.SYNC_AI -> onSyncNeuralPulse()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         // 3. Living Neural Constellation Canvas (visual-first, zero text clutter)
         FluidCard(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -690,6 +896,98 @@ private fun MiniDotStat(color: Color, text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun ProactiveNudgeRow(
+    nudge: ProactiveNudge,
+    accent: Color,
+    onAction: () -> Unit
+) {
+    val tokens = LocalFluidTokens.current
+    val tint = if (nudge.isUrgent) tokens.warningColor else accent
+    val icon = when (nudge.actionType) {
+        ProactiveNudgeAction.START_FOCUS -> Icons.Outlined.Bolt
+        ProactiveNudgeAction.TAG_UNTAGGED -> Icons.Outlined.Label
+        ProactiveNudgeAction.OPEN_IDEA -> Icons.AutoMirrored.Outlined.OpenInNew
+        ProactiveNudgeAction.OPEN_PROJECT -> Icons.Outlined.Hub
+        ProactiveNudgeAction.SYNC_AI -> Icons.Outlined.Sync
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = if (tokens.isDark) 0.20f else 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (nudge.badge.isNotBlank()) {
+                    Text(
+                        text = nudge.badge.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = tint,
+                        maxLines = 1
+                    )
+                }
+            }
+            Text(
+                text = nudge.title,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (nudge.metric.isNotBlank()) {
+                Text(
+                    text = nudge.metric,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Surface(
+            onClick = onAction,
+            shape = tokens.chipShape,
+            color = tint.copy(alpha = if (tokens.isDark) 0.22f else 0.12f),
+            border = BorderStroke(0.8.dp, tint.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("proactive_nudge_${nudge.id}")
+        ) {
+            Text(
+                text = nudge.actionLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = tint,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
+            )
+        }
     }
 }
 

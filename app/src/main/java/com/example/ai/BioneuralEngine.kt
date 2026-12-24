@@ -5,6 +5,8 @@ import com.example.data.model.BioEnergyLevel
 import com.example.data.model.IdeaItem
 import com.example.data.model.NeuralPulse
 import com.example.data.model.PriorityLevel
+import com.example.data.model.ProactiveNudge
+import com.example.data.model.ProactiveNudgeAction
 import com.example.data.model.ProjectCategory
 import com.example.data.model.SynapseLink
 import org.json.JSONArray
@@ -143,6 +145,199 @@ object BioneuralEngine {
         return results.values.toList()
     }
 
+    fun hasRealTags(tags: List<String>): Boolean =
+        tags.any { it.trim().isNotEmpty() && !it.trim().equals("offline", ignoreCase = true) }
+
+    fun countUntaggedActive(ideas: List<IdeaItem>): Int =
+        ideas.count { !it.completed && !hasRealTags(it.tags) }
+
+    /**
+     * Learns the user's most productive 3-hour window from completed idea timestamps.
+     * Returns (label, isPeakNow), e.g. ("09–12h", true).
+     */
+    fun computePeakHourWindow(
+        ideas: List<IdeaItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<String, Boolean> {
+        val completed = ideas.filter { it.completed && it.completedAt != null }
+        if (completed.size < 3) {
+            return "Aprendiendo" to false
+        }
+        val buckets = IntArray(8) // 8 blocks of 3 hours: 0-3, 3-6, 6-9, 9-12, 12-15, 15-18, 18-21, 21-24
+        val cal = java.util.Calendar.getInstance()
+        for (idea in completed) {
+            val ms = idea.completedAt?.toDate()?.time ?: continue
+            cal.timeInMillis = ms
+            val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+            buckets[(hour / 3).coerceIn(0, 7)]++
+        }
+        val bestIdx = buckets.indices.maxByOrNull { buckets[it] } ?: 3
+        if (buckets[bestIdx] == 0) return "Aprendiendo" to false
+        val startH = bestIdx * 3
+        val endH = startH + 3
+        cal.timeInMillis = nowMillis
+        val currentHour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val isNow = currentHour in startH until endH
+        val label = String.format(java.util.Locale.US, "%02d–%02dh", startH, endH % 24)
+        return label to isNow
+    }
+
+    /**
+     * Detects the strongest batch cluster (2+ pending ideas sharing a topic word or tag)
+     * so the user can knock them out in one focused sprint.
+     */
+    fun detectBatchCluster(ideas: List<IdeaItem>): Triple<String, Int, List<IdeaItem>>? {
+        val pending = ideas.filter { !it.completed }
+        if (pending.size < 2) return null
+
+        val groups = mutableMapOf<String, MutableList<IdeaItem>>()
+        for (idea in pending) {
+            val tagKeys = idea.tags
+                .map { it.trim().lowercase() }
+                .filter { it.length >= 3 && it != "offline" }
+                .distinct()
+            val keys = if (tagKeys.isNotEmpty()) tagKeys else extractTokens("${idea.title} ${idea.rawText}").take(3)
+            for (k in keys) {
+                groups.getOrPut(k) { mutableListOf() }.add(idea)
+            }
+        }
+        val best = groups.entries
+            .filter { it.value.size >= 2 }
+            .maxByOrNull { (_, list) -> list.size * 100 + list.sumOf { it.priorityScore.toInt() } }
+            ?: return null
+        val totalMin = best.value.sumOf { it.estimatedMinutes.toInt().coerceAtLeast(5) }
+        return Triple(best.key, totalMin, best.value)
+    }
+
+    fun buildProactiveNudges(
+        ideas: List<IdeaItem>,
+        projects: List<ProjectCategory>,
+        energy: BioEnergyLevel,
+        synapses: List<SynapseLink>,
+        isPeakNow: Boolean,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<ProactiveNudge> {
+        val pending = ideas.filter { !it.completed }
+        if (pending.isEmpty()) return emptyList()
+
+        val nudges = mutableListOf<ProactiveNudge>()
+
+        // 1. Overdue rescue nudge
+        val overdue = pending
+            .filter { it.dueAtMillis > 0L && it.dueAtMillis < nowMillis }
+            .sortedWith(compareByDescending<IdeaItem> { it.priorityScore }.thenBy { it.dueAtMillis })
+        if (overdue.isNotEmpty()) {
+            val first = overdue.first()
+            nudges.add(
+                ProactiveNudge(
+                    id = "nudge_overdue_${first.id}",
+                    badge = "Riesgo (${overdue.size})",
+                    title = first.title.ifBlank { first.rawText },
+                    metric = "Vencida · ~${first.estimatedMinutes}m",
+                    actionLabel = "Foco",
+                    actionType = com.example.data.model.ProactiveNudgeAction.START_FOCUS,
+                    targetIdeaId = first.id,
+                    suggestedMinutes = first.estimatedMinutes.toInt().coerceIn(10, 40),
+                    isUrgent = true
+                )
+            )
+        }
+
+        // 2. Untagged ideas auto-tagging opportunity (strictly respects already-tagged ideas!)
+        val untaggedCount = countUntaggedActive(pending)
+        if (untaggedCount >= 2) {
+            nudges.add(
+                ProactiveNudge(
+                    id = "nudge_untagged",
+                    badge = "Etiquetas",
+                    title = "$untaggedCount ideas sin etiqueta",
+                    metric = "Solo asigna a las vacías",
+                    actionLabel = "Etiquetar",
+                    actionType = com.example.data.model.ProactiveNudgeAction.TAG_UNTAGGED
+                )
+            )
+        }
+
+        // 3. Batch sprint synergy cluster
+        val cluster = detectBatchCluster(pending)
+        if (cluster != null) {
+            val (topic, totalMin, items) = cluster
+            val lead = items.maxByOrNull { it.priorityScore } ?: items.first()
+            nudges.add(
+                ProactiveNudge(
+                    id = "nudge_batch_$topic",
+                    badge = "Lote (${items.size})",
+                    title = "Agrupa «$topic» en un bloque",
+                    metric = "~${totalMin.coerceAtMost(90)}m total",
+                    actionLabel = "Foco",
+                    actionType = com.example.data.model.ProactiveNudgeAction.START_FOCUS,
+                    targetIdeaId = lead.id,
+                    suggestedMinutes = totalMin.coerceIn(15, 45)
+                )
+            )
+        }
+
+        // 4. Peak-hour deep work or Low-energy quick-win booster
+        if (nudges.size < 3) {
+            val pick = when {
+                energy == BioEnergyLevel.LOW -> pending
+                    .filter { it.estimatedMinutes <= 20L }
+                    .maxByOrNull { it.priorityScore }
+                isPeakNow -> pending
+                    .filter { it.estimatedMinutes >= 25L }
+                    .maxByOrNull { it.priorityScore }
+                else -> pending.maxByOrNull { it.priorityScore }
+            }
+            if (pick != null && nudges.none { it.targetIdeaId == pick.id }) {
+                nudges.add(
+                    ProactiveNudge(
+                        id = "nudge_momentum_${pick.id}",
+                        badge = when {
+                            isPeakNow -> "Hora pico"
+                            energy == BioEnergyLevel.LOW -> "Victoria rápida"
+                            else -> "Impulso"
+                        },
+                        title = pick.title.ifBlank { pick.rawText },
+                        metric = "Prio ${pick.priorityScore} · ~${pick.estimatedMinutes}m",
+                        actionLabel = "Iniciar",
+                        actionType = com.example.data.model.ProactiveNudgeAction.START_FOCUS,
+                        targetIdeaId = pick.id,
+                        suggestedMinutes = pick.estimatedMinutes.toInt().coerceIn(10, 45)
+                    )
+                )
+            }
+        }
+
+        // 5. Cold project wake-up if slot remains
+        if (nudges.size < 3) {
+            val weekAgo = nowMillis - 7L * 24L * 60L * 60L * 1000L
+            val coldProj = projects.firstOrNull { proj ->
+                val projPending = pending.filter { it.projectId == proj.id }
+                val latestUpdate = ideas
+                    .filter { it.projectId == proj.id }
+                    .maxOfOrNull { it.completedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+                    ?: 0L
+                projPending.isNotEmpty() && latestUpdate in 1L until weekAgo
+            }
+            if (coldProj != null) {
+                val pCount = pending.count { it.projectId == coldProj.id }
+                nudges.add(
+                    ProactiveNudge(
+                        id = "nudge_cold_${coldProj.id}",
+                        badge = "Proyecto frío",
+                        title = coldProj.name,
+                        metric = "$pCount pend. · +7d sin avance",
+                        actionLabel = "Abrir",
+                        actionType = com.example.data.model.ProactiveNudgeAction.OPEN_PROJECT,
+                        targetProjectId = coldProj.id
+                    )
+                )
+            }
+        }
+
+        return nudges.take(3)
+    }
+
     fun buildLocalPulse(
         ideas: List<IdeaItem>,
         projects: List<ProjectCategory>,
@@ -150,6 +345,20 @@ object BioneuralEngine {
     ): NeuralPulse {
         val pending = ideas.filter { !it.completed }
         val localLinks = computeLocalSynapses(pending, maxLinks = 6)
+        val (peakWindow, isPeakNow) = computePeakHourWindow(ideas)
+        val untaggedCount = countUntaggedActive(pending)
+        val batchCluster = detectBatchCluster(pending)
+        val batchHint = batchCluster?.let { (topic, mins, items) ->
+            "${items.size}× «$topic» · ${mins}m"
+        }.orEmpty()
+        val nudges = buildProactiveNudges(
+            ideas = ideas,
+            projects = projects,
+            energy = energy,
+            synapses = localLinks,
+            isPeakNow = isPeakNow
+        )
+
         val recommended = when (energy) {
             BioEnergyLevel.LOW -> pending
                 .sortedWith(compareBy<IdeaItem> { it.estimatedMinutes }.thenByDescending { it.priorityScore })
@@ -172,6 +381,7 @@ object BioneuralEngine {
 
         val headline = when {
             pending.isEmpty() -> "Red despejada y en calma"
+            isPeakNow && recommended != null -> "En tu hora pico ($peakWindow)"
             energy == BioEnergyLevel.HIGH && recommended != null -> "Ventana óptima de enfoque profundo"
             energy == BioEnergyLevel.LOW -> "Modo ligero: pasos cortos sin fricción"
             localLinks.isNotEmpty() -> "${localLinks.size} conexiones activas en tu red"
@@ -179,11 +389,12 @@ object BioneuralEngine {
         }
 
         val insight = when {
-            pending.isEmpty() -> "Captura una idea o pulsa Sincronizar sinapsis cuando tengas nuevas tareas."
-            unassignedCount >= 2 -> "Tienes $unassignedCount ideas sin categoría que pueden enlazarse con tus proyectos mediante Gemini."
-            localLinks.isNotEmpty() -> "Detectamos afinidad directa entre «${localLinks.first().sourceTitle}» y «${localLinks.first().targetTitle}»."
-            recommended != null -> "Para energía ${energy.labelEs.lowercase()}, te conviene atacar «${recommended.title}» (~${recommended.estimatedMinutes} min)."
-            else -> "Pulsa Sincronizar sinapsis para que Gemini analice relaciones ocultas entre tus ideas."
+            pending.isEmpty() -> "Captura una idea o pulsa Sync cuando tengas nuevas tareas."
+            batchCluster != null -> "Agrupa ${batchCluster.third.size} ideas de «${batchCluster.first}» (~${batchCluster.second}m)."
+            unassignedCount >= 2 -> "$unassignedCount ideas sin categoría listas para organizar."
+            localLinks.isNotEmpty() -> "Afinidad entre «${localLinks.first().sourceTitle}» y «${localLinks.first().targetTitle}»."
+            recommended != null -> "Para energía ${energy.labelEs.lowercase()}, avanza «${recommended.title}» (~${recommended.estimatedMinutes}m)."
+            else -> "Pulsa Sync para que Gemini detecte conexiones ocultas."
         }
 
         val suggestedMinutes = when (energy) {
@@ -201,7 +412,12 @@ object BioneuralEngine {
             suggestedFocusMinutes = suggestedMinutes,
             synapseLinks = localLinks,
             generatedAtMillis = System.currentTimeMillis(),
-            isAiGenerated = false
+            isAiGenerated = false,
+            peakHourWindow = peakWindow,
+            isPeakHourNow = isPeakNow,
+            untaggedCount = untaggedCount,
+            batchHint = batchHint,
+            proactiveNudges = nudges
         )
     }
 
@@ -219,7 +435,7 @@ object BioneuralEngine {
         if (active.isEmpty()) return "Sin ideas activas."
         return active.joinToString("\n") { idea ->
             val area = idea.projectName.ifBlank { "Bandeja sin categoría" }
-            val tagPart = if (idea.tags.isNotEmpty()) " tags=${idea.tags.joinToString(",")}" else ""
+            val tagPart = if (idea.tags.isNotEmpty()) " tags=${idea.tags.joinToString(",")}" else " tags=SIN_ETIQUETA"
             "- id=\"${idea.id}\" | área=\"$area\" | título=\"${idea.title.take(1200)}\" | prio=${idea.priorityScore} | est=${idea.estimatedMinutes}m$tagPart"
         }
     }

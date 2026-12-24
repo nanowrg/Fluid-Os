@@ -100,7 +100,8 @@ fun StatsScreen(
     onGuidanceAction: (ExecutiveGuidanceSignal) -> Unit = {},
     onGenerateDigest: () -> Unit,
     onOpenProject: (String) -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onAutoTagUntagged: () -> Unit = {}
 ) {
     val tokens = LocalFluidTokens.current
     val accent = tokens.accentSolid
@@ -832,7 +833,8 @@ fun StatsScreen(
                                     onStartFocusIdea = onStartFocusIdea,
                                     onOpenIdea = onOpenIdea,
                                     onOpenProject = onOpenProject,
-                                    onOpenSettings = onOpenSettings
+                                    onOpenSettings = onOpenSettings,
+                                    onAutoTagUntagged = onAutoTagUntagged
                                 )
                             }
                         }

@@ -332,7 +332,12 @@ class FluidViewModel(
                 synapseLinks = mergedLinks,
                 recommendedIdeaId = validRecId,
                 recommendedIdeaTitle = validRecTitle,
-                suggestedEnergy = energy
+                suggestedEnergy = energy,
+                peakHourWindow = localPulse.peakHourWindow,
+                isPeakHourNow = localPulse.isPeakHourNow,
+                untaggedCount = localPulse.untaggedCount,
+                batchHint = localPulse.batchHint,
+                proactiveNudges = localPulse.proactiveNudges
             )
         } else {
             localPulse
@@ -365,9 +370,19 @@ class FluidViewModel(
     @Volatile
     private var lastAutoBioneuralAttemptMillis: Long = 0L
 
+    @Volatile
+    private var lastAutoIdeaCount: Int = -1
+
+    @Volatile
+    private var lastAutoCompletedCount: Int = -1
+
+    @Volatile
+    private var lastAutoEnergy: BioEnergyLevel? = null
+
     /**
      * Silently refreshes Gemini Bioneural synthesis in the background when the user has
-     * an API key configured, is online, and the cached pulse is missing or older than 6 hours.
+     * an API key configured, is online, and the cached pulse is missing, older than 6 hours,
+     * or when significant ecosystem drift occurs (≥3 new/completed ideas or energy shift).
      * Rate-limited so it never spams API calls during normal navigation.
      */
     fun maybeAutoRefreshIntelligence() {
@@ -378,15 +393,26 @@ class FluidViewModel(
         val ideas = (ideasState.value as? UiState.Success)?.data ?: return
         if (ideas.none { !it.completed }) return
 
+        val energy = _bioEnergyLevel.value
+        val activeCount = ideas.count { !it.completed }
+        val completedCount = ideas.count { it.completed }
+        val hasSignificantDrift = lastAutoIdeaCount >= 0 && (
+            kotlin.math.abs(activeCount - lastAutoIdeaCount) >= 3 ||
+                kotlin.math.abs(completedCount - lastAutoCompletedCount) >= 3 ||
+                (lastAutoEnergy != null && lastAutoEnergy != energy)
+            )
+
         val cached = _cachedAiPulse.value
         val isFresh = cached != null &&
             cached.isAiGenerated &&
             (now - cached.generatedAtMillis) < AUTO_BIONEURAL_STALE_MILLIS
-        if (isFresh) return
+        if (isFresh && !hasSignificantDrift) return
 
         lastAutoBioneuralAttemptMillis = now
+        lastAutoIdeaCount = activeCount
+        lastAutoCompletedCount = completedCount
+        lastAutoEnergy = energy
         val analytics = dashboardStats.value.projectBreakdown
-        val energy = _bioEnergyLevel.value
         viewModelScope.launch {
             runCatching {
                 classifier.analyzeBioneuralEcosystem(
@@ -399,6 +425,83 @@ class FluidViewModel(
                 _cachedAiPulse.value = pulse
                 bioneuralCacheStore?.savePulse(pulse)
                 _neuralUiState.value = NeuralUiState.Ready(pulse)
+            }
+        }
+    }
+
+    /**
+     * Preserves any existing real user tags verbatim (ignoring synthetic "offline" markers).
+     * AI-suggested tags are applied ONLY when the idea has no real tags assigned yet.
+     */
+    private fun resolveAiTags(existingTags: List<String>, aiTags: List<String>): List<String> {
+        val normalizedAi = aiTags
+            .map { it.trim().removePrefix("#").lowercase() }
+            .filter { it.isNotEmpty() && it != "offline" }
+            .distinct()
+            .take(6)
+        return if (BioneuralEngine.hasRealTags(existingTags)) {
+            existingTags
+                .map { it.trim().removePrefix("#").lowercase() }
+                .filter { it.isNotEmpty() && it != "offline" }
+                .distinct()
+        } else {
+            normalizedAi
+        }
+    }
+
+    /**
+     * Assigns Gemini tags strictly to active ideas that currently have NO real tags.
+     * Existing tags, titles, projects, priorities and estimates are left untouched.
+     */
+    fun autoTagUntaggedIdeasWithGemini() {
+        val ideas = (ideasState.value as? UiState.Success)?.data ?: return
+        val untagged = ideas.filter { !it.completed && !BioneuralEngine.hasRealTags(it.tags) }
+        if (untagged.isEmpty()) {
+            _statusBannerMessage.value = "Todas tus ideas activas ya tienen etiquetas."
+            return
+        }
+        if (!classifier.hasApiKey()) {
+            _openSettingsPrompt.value = "Configura tu API Key de Gemini en Ajustes para etiquetar ideas sin etiqueta."
+            return
+        }
+        if (!isOnline.value) {
+            _statusBannerMessage.value = "Conéctate a internet para etiquetar ideas con Gemini."
+            return
+        }
+        val projects = (projectsState.value as? UiState.Success)?.data ?: emptyList()
+        viewModelScope.launch {
+            var taggedCount = 0
+            val nowLabel = formatNowEs()
+            for (idea in untagged.take(12)) {
+                try {
+                    val res = classifier.classifyIdea(idea.rawText.ifBlank { idea.title }, projects, nowLabel)
+                    val newTags = resolveAiTags(idea.tags, res.tags)
+                    if (newTags.isNotEmpty() && !BioneuralEngine.hasRealTags(idea.tags)) {
+                        val write = repository.updateIdeaManual(
+                            userId = currentUserId,
+                            ideaId = idea.id,
+                            title = idea.title,
+                            rawText = idea.rawText,
+                            aiSummary = idea.aiSummary,
+                            projectId = idea.projectId,
+                            projectName = idea.projectName,
+                            priorityLevel = idea.priority,
+                            priorityScore = idea.priorityScore.toInt(),
+                            estimatedMinutes = idea.estimatedMinutes.toInt(),
+                            tags = newTags
+                        )
+                        if (write.isSuccess) taggedCount++
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Auto-tag failed for idea ${idea.id}: ${e.message}")
+                }
+            }
+            _statusBannerMessage.value = if (taggedCount > 0) {
+                "Bioneural etiquetó $taggedCount ${if (taggedCount == 1) "idea sin etiqueta" else "ideas sin etiqueta"}."
+            } else {
+                "No se generaron nuevas etiquetas para las ideas pendientes."
             }
         }
     }
@@ -807,10 +910,10 @@ class FluidViewModel(
                     forcedProject != null -> forcedProject.name
                     else -> classification.matchedProjectName
                 }
-                val finalTags = if (forceUncategorized) {
+                val finalTags = if (forceUncategorized || cleanedManualTags.isNotEmpty()) {
                     cleanedManualTags
                 } else {
-                    (cleanedManualTags + classification.tags).distinct().take(6)
+                    resolveAiTags(emptyList(), classification.tags)
                 }
                 val finalAiPending = !forceUncategorized && classification.isOfflineFallback
                 val finalTitle = if (forceUncategorized) trimmed.lines().first().take(500) else classification.title
@@ -922,7 +1025,7 @@ class FluidViewModel(
                     priorityScore = result.priorityScore,
                     estimatedMinutes = result.estimatedMinutes,
                     aiPending = false,
-                    tags = result.tags,
+                    tags = resolveAiTags(idea.tags, result.tags),
                     reminderText = result.reminderText
                 ).onSuccess {
                     _statusBannerMessage.value = "Reclasificada en «${result.matchedProjectName}» (${result.priorityScore}/100)"
@@ -977,7 +1080,7 @@ class FluidViewModel(
                         priorityScore = res.priorityScore,
                         estimatedMinutes = res.estimatedMinutes,
                         aiPending = false,
-                        tags = res.tags,
+                        tags = resolveAiTags(idea.tags, res.tags),
                         reminderText = res.reminderText
                     )
                     if (write.isSuccess) syncedCount++
@@ -1032,7 +1135,7 @@ class FluidViewModel(
                                 priorityScore = res.priorityScore,
                                 estimatedMinutes = res.estimatedMinutes,
                                 aiPending = false,
-                                tags = res.tags,
+                                tags = resolveAiTags(idea.tags, res.tags),
                                 reminderText = res.reminderText
                             )
                             if (write.isSuccess) moved++

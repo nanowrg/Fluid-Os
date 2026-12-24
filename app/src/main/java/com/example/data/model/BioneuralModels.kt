@@ -26,6 +26,27 @@ data class SynapseLink(
     val isAiGenerated: Boolean = false
 )
 
+enum class ProactiveNudgeAction {
+    START_FOCUS,
+    TAG_UNTAGGED,
+    OPEN_IDEA,
+    OPEN_PROJECT,
+    SYNC_AI
+}
+
+data class ProactiveNudge(
+    val id: String,
+    val badge: String,
+    val title: String,
+    val metric: String,
+    val actionLabel: String,
+    val actionType: ProactiveNudgeAction,
+    val targetIdeaId: String = "",
+    val targetProjectId: String = "",
+    val suggestedMinutes: Int = 25,
+    val isUrgent: Boolean = false
+)
+
 data class NeuralPulse(
     val headline: String,
     val insight: String,
@@ -35,7 +56,12 @@ data class NeuralPulse(
     val suggestedFocusMinutes: Int,
     val synapseLinks: List<SynapseLink>,
     val generatedAtMillis: Long,
-    val isAiGenerated: Boolean
+    val isAiGenerated: Boolean,
+    val peakHourWindow: String = "",
+    val isPeakHourNow: Boolean = false,
+    val untaggedCount: Int = 0,
+    val batchHint: String = "",
+    val proactiveNudges: List<ProactiveNudge> = emptyList()
 )
 
 sealed interface NeuralUiState {

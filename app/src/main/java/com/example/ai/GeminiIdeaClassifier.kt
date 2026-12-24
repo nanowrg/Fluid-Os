@@ -479,10 +479,18 @@ class GeminiIdeaClassifier(
             }
         }
         val ideasBlock = BioneuralEngine.summarizeForPrompt(activeIdeas)
+        val (peakWindow, isPeakNow) = BioneuralEngine.computePeakHourWindow(ideas)
+        val untaggedCount = BioneuralEngine.countUntaggedActive(activeIdeas)
+        val overdueCount = activeIdeas.count { it.dueAtMillis > 0L && it.dueAtMillis < System.currentTimeMillis() }
+        val batchCluster = BioneuralEngine.detectBatchCluster(activeIdeas)
+        val batchLine = batchCluster?.let { "Lote sugerido: ${it.third.size} ideas sobre «${it.first}» (~${it.second}m)." }
+            ?: "Sin lotes dominantes."
 
         val prompt = """
             Hora y contexto actual: $currentTimeContext
             Energía biológica actual del usuario: ${energy.labelEs} (${energy.hintEs})
+            Ventana de productividad pico detectada: $peakWindow (¿ahora mismo en hora pico? ${if (isPeakNow) "SÍ" else "NO"})
+            Ideas vencidas: $overdueCount | Ideas sin etiqueta: $untaggedCount | $batchLine
 
             Proyectos (vitalidad actual):
             $projectLines
@@ -490,9 +498,10 @@ class GeminiIdeaClassifier(
             Ideas y tareas activas (incluye bandeja sin categoría y proyectos):
             $ideasBlock
 
-            Analiza el ecosistema como una red bioneural:
-            1) Resume el estado mental/operativo en un headline muy corto.
-            2) Da un insight breve de simbiosis conectando energía, proyectos activos/fríos y bandeja.
+            Regla estricta: NO sugieras cambiar etiquetas en ideas que ya tienen tags distintos de SIN_ETIQUETA.
+            Analiza el ecosistema de forma proactiva como una red bioneural ejecutiva:
+            1) Resume el estado operativo y el siguiente movimiento clave en un headline muy corto y directo.
+            2) Da un insight breve y accionable conectando hora pico, energía, riesgos vencidos, lotes y proyectos fríos.
             3) Elige recommendedIdeaId usando SOLO un ID exacto de la lista de arriba.
             4) Propón entre 2 y 6 sinapsis (synapses) con relaciones semánticas reales entre pares de IDs distintos de la lista.
         """.trimIndent()
