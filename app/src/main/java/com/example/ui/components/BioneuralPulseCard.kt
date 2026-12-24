@@ -30,11 +30,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Schedule
@@ -519,7 +519,7 @@ fun BioneuralPulseCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Label,
+                        imageVector = Icons.AutoMirrored.Outlined.Label,
                         contentDescription = null,
                         tint = if (hasUntagged) tokens.warningColor else tokens.successColor,
                         modifier = Modifier.size(13.dp)
@@ -909,7 +909,7 @@ private fun ProactiveNudgeRow(
     val tint = if (nudge.isUrgent) tokens.warningColor else accent
     val icon = when (nudge.actionType) {
         ProactiveNudgeAction.START_FOCUS -> Icons.Outlined.Bolt
-        ProactiveNudgeAction.TAG_UNTAGGED -> Icons.Outlined.Label
+        ProactiveNudgeAction.TAG_UNTAGGED -> Icons.AutoMirrored.Outlined.Label
         ProactiveNudgeAction.OPEN_IDEA -> Icons.AutoMirrored.Outlined.OpenInNew
         ProactiveNudgeAction.OPEN_PROJECT -> Icons.Outlined.Hub
         ProactiveNudgeAction.SYNC_AI -> Icons.Outlined.Sync
