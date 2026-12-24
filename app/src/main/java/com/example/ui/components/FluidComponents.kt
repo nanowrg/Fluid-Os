@@ -39,22 +39,22 @@ import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -94,135 +94,57 @@ fun FluidBackdrop(
     val bgBase = tokens.backdropBase
     val bgTopRight = tokens.backdropTopRight
     val bgBottomLeft = tokens.backdropBottomLeft
-    val bgDeepCorner = tokens.backdropDeepCorner
+    val accent = tokens.accentSolid
+    val secondary = MaterialTheme.colorScheme.secondary
 
-    val bioTintTarget = when {
-        isFocusActive -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.14f else 0.24f)
-        bioEnergyLevel == BioEnergyLevel.HIGH -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.09f else 0.18f)
-        bioEnergyLevel == BioEnergyLevel.LOW -> if (tokens.isDark) Color.Transparent else tokens.backdropBottomLeft
-        else -> tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.06f else 0.13f)
-    }
-    val animBioTint by animateColorAsState(
-        targetValue = bioTintTarget,
-        animationSpec = tween(durationMillis = 700),
-        label = "sageBioTint"
-    )
-
-    val transition = rememberInfiniteTransition(label = "bioAuraTransition")
-    val breathDuration = when {
-        isFocusActive -> 3600
-        bioEnergyLevel == BioEnergyLevel.HIGH -> 4800
-        bioEnergyLevel == BioEnergyLevel.BALANCED -> 6800
-        else -> 8600
-    }
-    val breatheAlpha by transition.animateFloat(
-        initialValue = if (isFocusActive) 0.72f else 0.86f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = breathDuration, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "auraBreathFactor"
-    )
-    val drift by transition.animateFloat(
-        initialValue = -0.025f,
-        targetValue = 0.025f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = breathDuration * 2, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "auraDrift"
-    )
-
-    val orbBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Modifier.blur(88.dp)
-    } else {
-        Modifier
-    }
-    val secondaryOrbColor = MaterialTheme.colorScheme.secondary
-
+    // Completely static, seamless edge-to-edge surface gradient (zero clipped blur layers or animated drift).
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(bgBase)
             .drawWithCache {
-                val baseDiag = Brush.linearGradient(
-                    colors = listOf(bgDeepCorner, bgBase, bgTopRight),
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, size.height)
-                )
-                val mistTopRight = Brush.radialGradient(
+                val seamlessWash = if (tokens.isDark) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black,
+                            Color(0xFF050507),
+                            Color.Black
+                        )
+                    )
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            bgTopRight,
+                            bgBase,
+                            bgBottomLeft
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height)
+                    )
+                }
+                val topRightGlow = Brush.radialGradient(
                     colors = listOf(
-                        bgTopRight.copy(alpha = if (tokens.isDark) 0.24f else 0.90f),
+                        accent.copy(alpha = if (tokens.isDark) 0.08f else 0.11f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.14f),
-                    radius = size.maxDimension * 0.65f
+                    center = Offset(size.width * 0.85f, size.height * 0.08f),
+                    radius = size.maxDimension * 0.72f
                 )
-                val mistBottomLeft = Brush.radialGradient(
+                val bottomLeftGlow = Brush.radialGradient(
                     colors = listOf(
-                        bgBottomLeft.copy(alpha = if (tokens.isDark) 0.18f else 0.72f),
+                        secondary.copy(alpha = if (tokens.isDark) 0.05f else 0.08f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.16f, size.height * 0.78f),
-                    radius = size.maxDimension * 0.60f
-                )
-                val petrolAnchor = Brush.radialGradient(
-                    colors = listOf(
-                        animBioTint.copy(alpha = if (tokens.isDark) 0.22f else 0.50f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.14f, size.height * 0.22f),
-                    radius = size.maxDimension * 0.56f
-                )
-                val bottomRightAnchor = Brush.radialGradient(
-                    colors = listOf(
-                        bgDeepCorner.copy(alpha = if (tokens.isDark) 0.40f else 0.42f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.88f, size.height * 0.86f),
-                    radius = size.maxDimension * 0.52f
+                    center = Offset(size.width * 0.12f, size.height * 0.90f),
+                    radius = size.maxDimension * 0.68f
                 )
                 onDrawBehind {
-                    val dx = size.width * drift
-                    val dy = size.height * drift * 0.5f
-                    val alphaNow = breatheAlpha
-                    drawRect(brush = baseDiag)
-                    withTransform({ translate(left = dx, top = -dy) }) {
-                        drawRect(brush = mistTopRight, alpha = 0.90f + 0.10f * alphaNow)
-                    }
-                    withTransform({ translate(left = -dx, top = dy * 0.6f) }) {
-                        drawRect(brush = mistBottomLeft, alpha = 0.90f + 0.10f * alphaNow)
-                    }
-                    withTransform({ translate(left = dx * 0.5f, top = dy * 0.5f) }) {
-                        drawRect(brush = petrolAnchor, alpha = alphaNow)
-                    }
-                    drawRect(brush = bottomRightAnchor)
+                    drawRect(brush = seamlessWash)
+                    drawRect(brush = topRightGlow)
+                    drawRect(brush = bottomLeftGlow)
                 }
             }
-    ) {
-        // Soft blurred Material You refraction orbs sitting purely behind glass cards (never blurs text)
-        Box(
-            modifier = Modifier
-                .size(260.dp)
-                .align(Alignment.TopEnd)
-                .offset(x = 70.dp, y = (-60).dp)
-                .graphicsLayer { alpha = (if (tokens.isDark) 0.16f else 0.24f) * breatheAlpha }
-                .then(orbBlurModifier)
-                .clip(CircleShape)
-                .background(tokens.accentSolid)
-        )
-        Box(
-            modifier = Modifier
-                .size(240.dp)
-                .align(Alignment.BottomStart)
-                .offset(x = (-70).dp, y = 40.dp)
-                .graphicsLayer { alpha = (if (tokens.isDark) 0.12f else 0.18f) * breatheAlpha }
-                .then(orbBlurModifier)
-                .clip(CircleShape)
-                .background(secondaryOrbColor)
-        )
-    }
+    )
 }
 
 @Composable
@@ -231,6 +153,8 @@ fun FluidCard(
     containerColor: Color = MaterialTheme.colorScheme.surface,
     accentBorderColor: Color? = null,
     accentTintColor: Color? = null,
+    pulseAccent: Boolean = false,
+    pulseColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -243,36 +167,63 @@ fun FluidCard(
     val surfaceMid = MaterialTheme.colorScheme.surfaceContainer
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
 
-    // Translucent Liquid Glass frosted gradient allowing blurred wallpaper aura vibrancy through
+    val pulseProgress = if (pulseAccent) {
+        val transition = rememberInfiniteTransition(label = "cardPulseGlow")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "cardPulseValue"
+        )
+        value
+    } else 0f
+
+    val resolvedPulseColor = pulseColor ?: accentBorderColor ?: tokens.accentSolid
+
+    // Translucent Liquid Glass frosted gradient allowing subtle ambient vibrancy through
     val glassBrush = remember(tokens.isDark, useCustomTint, containerColor, surfaceHigh, surfaceMid, surfaceLow) {
         if (useCustomTint) {
             Brush.linearGradient(
                 colors = listOf(
-                    containerColor.copy(alpha = if (tokens.isDark) 0.78f else 0.80f),
-                    containerColor.copy(alpha = if (tokens.isDark) 0.62f else 0.64f)
+                    containerColor.copy(alpha = if (tokens.isDark) 0.84f else 0.84f),
+                    containerColor.copy(alpha = if (tokens.isDark) 0.72f else 0.72f)
                 )
             )
         } else if (tokens.isDark) {
             Brush.linearGradient(
                 colors = listOf(
-                    surfaceHigh.copy(alpha = 0.72f),
-                    surfaceMid.copy(alpha = 0.66f),
-                    surfaceLow.copy(alpha = 0.78f)
+                    surfaceHigh.copy(alpha = 0.80f),
+                    surfaceMid.copy(alpha = 0.76f),
+                    surfaceLow.copy(alpha = 0.86f)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.86f),
-                    Color.White.copy(alpha = 0.70f),
-                    surfaceLow.copy(alpha = 0.68f)
+                    Color.White.copy(alpha = 0.90f),
+                    Color.White.copy(alpha = 0.76f),
+                    surfaceLow.copy(alpha = 0.74f)
                 )
             )
         }
     }
 
-    // Diagonal specular rim highlight inspired by iOS Liquid Glass refraction edges
-    val borderBrush = remember(accentBorderColor, tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom) {
+    // Diagonal specular rim highlight — gently pulses when pulseAccent = true
+    val borderBrush = if (pulseAccent) {
+        val rimAlphaTop = 0.24f + 0.68f * pulseProgress
+        val rimAlphaMid = 0.08f + 0.28f * pulseProgress
+        val rimAlphaBottom = 0.16f + 0.44f * pulseProgress
+        Brush.linearGradient(
+            colors = listOf(
+                resolvedPulseColor.copy(alpha = rimAlphaTop),
+                resolvedPulseColor.copy(alpha = rimAlphaMid),
+                resolvedPulseColor.copy(alpha = rimAlphaBottom)
+            )
+        )
+    } else remember(accentBorderColor, tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom) {
         if (accentBorderColor != null) {
             Brush.linearGradient(
                 colors = listOf(
@@ -291,9 +242,13 @@ fun FluidCard(
             )
         }
     }
-    val borderWidth = if (accentBorderColor != null) 1.3.dp else tokens.borderWidth
+    val borderWidth = when {
+        pulseAccent -> (1.0f + 0.45f * pulseProgress).dp
+        accentBorderColor != null -> 1.3.dp
+        else -> tokens.borderWidth
+    }
 
-    // Subtle internal specular sheen across the upper edge + optional semantic corner wash
+    // Subtle internal specular sheen across the upper edge + optional corner wash + pulsing glow wash
     val glassSheenModifier = Modifier.drawWithCache {
         val topSheen = Brush.verticalGradient(
             colors = listOf(
@@ -310,13 +265,28 @@ fun FluidCard(
                 radius = size.maxDimension * 0.88f
             )
         }
+        val pulseWash = if (pulseAccent) {
+            Brush.radialGradient(
+                colors = listOf(resolvedPulseColor, Color.Transparent),
+                center = Offset(size.width * 0.5f, 0f),
+                radius = size.maxDimension * 0.95f
+            )
+        } else null
         onDrawBehind {
             drawRect(brush = topSheen)
             if (wash != null) {
                 drawRect(brush = wash)
             }
+            if (pulseWash != null) {
+                drawRect(
+                    brush = pulseWash,
+                    alpha = (if (tokens.isDark) 0.14f else 0.10f) * pulseProgress
+                )
+            }
         }
     }
+
+    val defaultTextColor = MaterialTheme.colorScheme.onSurface
 
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
@@ -346,20 +316,23 @@ fun FluidCard(
                 .border(width = borderWidth, brush = borderBrush, shape = shape),
             shape = shape,
             color = Color.Transparent,
+            contentColor = defaultTextColor,
             tonalElevation = 0.dp,
             shadowElevation = if (tokens.isDark) 0.dp else 3.dp
         ) {
             Box(content = content)
         }
     } else {
-        Box(
-            modifier = modifier
-                .clip(shape)
-                .background(brush = glassBrush)
-                .then(glassSheenModifier)
-                .border(width = borderWidth, brush = borderBrush, shape = shape),
-            content = content
-        )
+        CompositionLocalProvider(LocalContentColor provides defaultTextColor) {
+            Box(
+                modifier = modifier
+                    .clip(shape)
+                    .background(brush = glassBrush)
+                    .then(glassSheenModifier)
+                    .border(width = borderWidth, brush = borderBrush, shape = shape),
+                content = content
+            )
+        }
     }
 }
 

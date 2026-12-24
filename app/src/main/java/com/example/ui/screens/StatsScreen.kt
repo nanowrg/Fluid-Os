@@ -750,6 +750,7 @@ fun StatsScreen(
                                                 Text(
                                                     text = item.project.name,
                                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f)
@@ -815,7 +816,8 @@ fun StatsScreen(
                         item(key = "gemini_digest") {
                             FluidCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                accentBorderColor = accent.copy(alpha = 0.42f)
+                                pulseAccent = true,
+                                pulseColor = accent
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
@@ -839,7 +841,8 @@ fun StatsScreen(
                                             )
                                             Text(
                                                 text = "Estrategia IA",
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                         Button(

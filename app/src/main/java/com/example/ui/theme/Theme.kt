@@ -210,7 +210,10 @@ fun FluidOsTheme(
         }
     }
 
-    CompositionLocalProvider(LocalFluidTokens provides tokens) {
+    CompositionLocalProvider(
+        LocalFluidTokens provides tokens,
+        androidx.compose.material3.LocalContentColor provides animatedColorScheme.onBackground
+    ) {
         MaterialTheme(
             colorScheme = animatedColorScheme,
             typography = ExpressiveTypography,
