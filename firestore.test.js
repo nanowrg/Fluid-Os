@@ -152,3 +152,55 @@ test("Rejects ghost fields, @DocumentId id injection, cross-user access, and fut
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("projects").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("ideas").get());
 });
+
+test("Allows full long idea titles up to 1200 chars and rejects > 1200 chars", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+  const longTitle = "implementar orb en el app, que me muestre un gráfico abajo de la pestaña principal completo donde se visualice orb, punto de entrada, stop loss, take profit y pueda con un botón a darle a ejecutar. q este gráfico únicamente este visible cuando el orb se forma y durante las 2 horas posteriores, luego de eso se oculta. Este gráfico es solo para ejecutar entrada más rápida del orb. lo demás sigue igual";
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ideas").doc("idea_long").set({
+      userId: ALICE_UID,
+      title: longTitle,
+      rawText: longTitle,
+      aiSummary: "Resumen de la idea larga",
+      projectId: "proj_1",
+      projectName: "Simplefx App",
+      priorityLevel: "HIGH",
+      priorityScore: 80,
+      estimatedMinutes: 60,
+      focusMinutesLogged: 0,
+      completed: false,
+      aiPending: false,
+      tags: ["orb", "trading"],
+      reminderText: "",
+      reminderAtMillis: 0,
+      reminderEnabled: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("ideas").doc("idea_too_long").set({
+      userId: ALICE_UID,
+      title: "a".repeat(1201),
+      rawText: "texto válido",
+      aiSummary: "",
+      projectId: "",
+      projectName: "General",
+      priorityLevel: "MEDIUM",
+      priorityScore: 50,
+      estimatedMinutes: 25,
+      focusMinutesLogged: 0,
+      completed: false,
+      aiPending: false,
+      tags: [],
+      reminderText: "",
+      reminderAtMillis: 0,
+      reminderEnabled: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});

@@ -438,7 +438,7 @@ class FluidViewModel(
             .map { it.trim().removePrefix("#").lowercase() }
             .filter { it.isNotEmpty() && it != "offline" }
             .distinct()
-            .take(6)
+            .take(5)
         return if (BioneuralEngine.hasRealTags(existingTags)) {
             existingTags
                 .map { it.trim().removePrefix("#").lowercase() }
@@ -866,7 +866,7 @@ class FluidViewModel(
             .map { it.trim().removePrefix("#").lowercase() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .take(6)
+            .take(5)
 
         viewModelScope.launch {
             _isCapturing.value = true
@@ -1307,7 +1307,7 @@ class FluidViewModel(
             .map { it.trim().removePrefix("#").lowercase() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .take(6)
+            .take(5)
         viewModelScope.launch {
             repository.updateIdeaManual(
                 userId = currentUserId,

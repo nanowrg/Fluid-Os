@@ -40,7 +40,7 @@ service cloud.firestore {
 
     function isValidIdea(data, userId) {
       return data.userId is string && data.userId == userId &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 1200 &&
              data.rawText is string && data.rawText.size() >= 1 && data.rawText.size() <= 1200 &&
              data.aiSummary is string && data.aiSummary.size() <= 400 &&
              data.projectId is string && data.projectId.size() <= 128 &&
