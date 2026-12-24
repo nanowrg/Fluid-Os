@@ -14,6 +14,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.IdeaAttachment
 import com.example.data.model.IdeaItem
@@ -109,6 +111,7 @@ import com.example.ui.components.formatTimer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import com.example.data.model.ExecutiveGuidanceSignal
@@ -348,13 +351,6 @@ fun IdeasScreen(
     }
 
     val shellPadding = LocalFluidContentPadding.current
-    val greetingText = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Buenos días"
-            in 12..19 -> "Buenas tardes"
-            else -> "Buenas noches"
-        }
-    }
     val todayDateLine = remember {
         SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("es-ES"))
             .format(Calendar.getInstance().time)
@@ -381,33 +377,53 @@ fun IdeasScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Editorial Greeting Header (mirrors reference Phone #1)
+        // Stoic Time Quote Header (Séneca)
         item(key = "hero_greeting") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp, vertical = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(tokens.accentSolid, CircleShape)
+                    )
+                    Text(
+                        text = "$todayDateLine · SÉNECA".uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.2.sp
+                        ),
+                        color = tokens.accentSolid
+                    )
+                }
                 Text(
-                    text = "$greetingText, tu mente en calma",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "“No tenemos poco tiempo, sino que perdemos mucho.”",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp
+                    ),
                     color = tokens.heroTextColor
-                )
-                Text(
-                    text = todayDateLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.heroSubTextColor
                 )
             }
         }
 
-        // Frosted Pill Quick Capture Card
+        // Spatial Command Composer (pulsing iridescent Liquid Glass)
         item(key = "quick_capture") {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
+            FluidCard(
+                modifier = Modifier.fillMaxWidth(),
+                pulseAccent = true,
+                pulseColor = tokens.accentSolid
+            ) {
                 Column(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(13.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedTextField(
@@ -550,31 +566,60 @@ fun IdeasScreen(
                             }
                         }
 
-                        Button(
+                        val canSubmit = (captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing
+                        val tertiary = MaterialTheme.colorScheme.tertiary
+                        val submitBrush = if (canSubmit) {
+                            Brush.linearGradient(
+                                colors = listOf(tokens.accentSolid, tertiary.copy(alpha = 0.90f))
+                            )
+                        } else {
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                )
+                            )
+                        }
+                        Surface(
                             onClick = submitCapture,
-                            enabled = (captureText.isNotBlank() || pendingUris.isNotEmpty()) && !isCapturing,
+                            enabled = canSubmit,
                             shape = tokens.buttonShape,
+                            color = Color.Transparent,
                             modifier = Modifier
                                 .height(48.dp)
+                                .background(submitBrush, tokens.buttonShape)
+                                .border(
+                                    width = if (canSubmit) 1.dp else 0.7.dp,
+                                    color = if (canSubmit) Color.White.copy(alpha = if (tokens.isDark) 0.42f else 0.75f) else Color.White.copy(alpha = 0.08f),
+                                    shape = tokens.buttonShape
+                                )
                                 .testTag("capture_submit_button")
                         ) {
-                            if (isCapturing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = stringResource(R.string.capture_button),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.capture_button),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isCapturing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = tokens.onAccentSolid,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = stringResource(R.string.capture_button),
+                                        tint = if (canSubmit) tokens.onAccentSolid else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.capture_button),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (canSubmit) tokens.onAccentSolid else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }

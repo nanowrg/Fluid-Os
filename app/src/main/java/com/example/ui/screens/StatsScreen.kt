@@ -214,12 +214,25 @@ fun StatsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Estadísticas",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.heroTextColor
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "TELEMETRÍA · RENDIMIENTO",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp
+                    ),
+                    color = accent
+                )
+                Text(
+                    text = "Estadísticas",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.8).sp
+                    ),
+                    color = tokens.heroTextColor
+                )
+            }
             SagePillSegmentRow(
                 items = segments,
                 selectedIndex = selectedSegment,
@@ -250,7 +263,11 @@ fun StatsScreen(
                     0 -> {
                         // 1. Hero 7-Day Chart with inline Hechas / Ritmo toggle
                         item(key = "capsule_chart") {
-                            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                            FluidCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                pulseAccent = true,
+                                pulseColor = accent
+                            ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)

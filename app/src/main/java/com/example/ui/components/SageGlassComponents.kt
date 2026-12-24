@@ -87,14 +87,27 @@ fun SageGlassCircleButton(
         label = "sageCircleScale"
     )
     val resolvedBg = containerColor ?: if (tokens.isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.64f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
     } else {
-        Color.White.copy(alpha = 0.72f)
+        Color.White.copy(alpha = 0.82f)
     }
-    val resolvedBorder = borderColor ?: if (tokens.isDark) {
-        Color.White.copy(alpha = 0.22f)
+    val resolvedBorderBrush = if (borderColor != null) {
+        Brush.linearGradient(listOf(borderColor, borderColor.copy(alpha = 0.45f)))
     } else {
-        Color.White.copy(alpha = 0.90f)
+        Brush.linearGradient(
+            colors = if (tokens.isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.36f),
+                    tokens.accentSolid.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.10f)
+                )
+            } else {
+                listOf(
+                    Color.White,
+                    tokens.accentSolid.copy(alpha = 0.20f)
+                )
+            }
+        )
     }
 
     Box(
@@ -107,8 +120,15 @@ fun SageGlassCircleButton(
                 scaleY = scale
             }
             .clip(CircleShape)
-            .background(resolvedBg)
-            .border(width = 0.9.dp, color = resolvedBorder, shape = CircleShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        resolvedBg,
+                        resolvedBg.copy(alpha = if (tokens.isDark) 0.42f else 0.62f)
+                    )
+                )
+            )
+            .border(width = 1.dp, brush = resolvedBorderBrush, shape = CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null
@@ -146,29 +166,52 @@ fun SagePillSegmentRow(
     ) {
         items.forEachIndexed { index, (label, icon) ->
             val selected = index == selectedIndex
-            val bg by animateColorAsState(
-                targetValue = when {
-                    selected && tokens.isDark -> tokens.accentSolid
-                    selected -> tokens.accentSolid
-                    tokens.isDark -> Color.White.copy(alpha = 0.08f)
-                    else -> tokens.accentSolid.copy(alpha = 0.065f)
-                },
-                animationSpec = tween(durationMillis = 180),
-                label = "pillSegBg_$index"
-            )
+            val tertiary = MaterialTheme.colorScheme.tertiary
             val fg by animateColorAsState(
                 targetValue = when {
                     selected -> tokens.onAccentSolid
-                    tokens.isDark -> MaterialTheme.colorScheme.onSurface
-                    else -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                 },
                 animationSpec = tween(durationMillis = 180),
                 label = "pillSegFg_$index"
             )
-            val border = when {
-                selected -> tokens.accentSolid
-                tokens.isDark -> Color.White.copy(alpha = 0.14f)
-                else -> tokens.accentSolid.copy(alpha = 0.10f)
+            val pillBrush = if (selected) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        tokens.accentSolid,
+                        tertiary.copy(alpha = 0.88f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = if (tokens.isDark) {
+                        listOf(
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.04f)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.88f),
+                            tokens.accentSolid.copy(alpha = 0.06f)
+                        )
+                    }
+                )
+            }
+            val borderBrush = if (selected) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (tokens.isDark) 0.55f else 0.90f),
+                        tokens.accentSolid.copy(alpha = 0.72f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = if (tokens.isDark) {
+                        listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+                    } else {
+                        listOf(Color.White, tokens.accentSolid.copy(alpha = 0.14f))
+                    }
+                )
             }
 
             Surface(
@@ -177,11 +220,13 @@ fun SagePillSegmentRow(
                     onSelect(index)
                 },
                 shape = pillShape,
-                color = bg,
-                border = BorderStroke(width = if (selected) 1.dp else 0.85.dp, color = border),
+                color = Color.Transparent,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
+                    .clip(pillShape)
+                    .background(pillBrush)
+                    .border(width = if (selected) 1.1.dp else 0.9.dp, brush = borderBrush, shape = pillShape)
                     .then(if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_$index") else Modifier)
             ) {
                 Row(
@@ -249,8 +294,25 @@ fun SageCircularProgressRing(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
             if (animatedProgress > 0.005f) {
+                val glowBrush = Brush.sweepGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.65f),
+                        accentColor,
+                        Color.White.copy(alpha = 0.88f),
+                        accentColor
+                    )
+                )
                 drawArc(
-                    color = accentColor,
+                    color = accentColor.copy(alpha = 0.24f),
+                    startAngle = -90f,
+                    sweepAngle = animatedProgress * 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx * 1.9f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    brush = glowBrush,
                     startAngle = -90f,
                     sweepAngle = animatedProgress * 360f,
                     useCenter = false,
@@ -491,9 +553,10 @@ fun SageCapsuleBarChart(
     val tokens = LocalFluidTokens.current
     val maxVal = remember(days) { (days.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1) }
     val activeBarColor = tokens.accentSolid
-    val inactiveBarTop = if (tokens.isDark) Color.White.copy(alpha = 0.22f) else tokens.accentSolid.copy(alpha = 0.18f)
-    val inactiveBarBottom = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else tokens.accentSolid.copy(alpha = 0.06f)
-    val trackColor = if (tokens.isDark) Color.White.copy(alpha = 0.05f) else tokens.accentSolid.copy(alpha = 0.04f)
+    val activeBarTertiary = MaterialTheme.colorScheme.tertiary
+    val inactiveBarTop = if (tokens.isDark) Color.White.copy(alpha = 0.28f) else tokens.accentSolid.copy(alpha = 0.22f)
+    val inactiveBarBottom = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else tokens.accentSolid.copy(alpha = 0.05f)
+    val trackColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else tokens.accentSolid.copy(alpha = 0.05f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -534,7 +597,21 @@ fun SageCapsuleBarChart(
                         val topY = size.height - barH
                         if (day.isHighlighted) {
                             drawRoundRect(
-                                color = activeBarColor,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(activeBarColor, activeBarTertiary.copy(alpha = 0.85f)),
+                                    startY = topY,
+                                    endY = size.height
+                                ),
+                                topLeft = Offset(xOffset, topY),
+                                size = Size(barWidth, barH),
+                                cornerRadius = radius
+                            )
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color.White.copy(alpha = 0.42f), Color.Transparent),
+                                    startY = topY,
+                                    endY = topY + barH * 0.35f
+                                ),
                                 topLeft = Offset(xOffset, topY),
                                 size = Size(barWidth, barH),
                                 cornerRadius = radius

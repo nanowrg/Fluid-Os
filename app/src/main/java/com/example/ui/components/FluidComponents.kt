@@ -96,8 +96,9 @@ fun FluidBackdrop(
     val bgBottomLeft = tokens.backdropBottomLeft
     val accent = tokens.accentSolid
     val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
 
-    // Completely static, seamless edge-to-edge surface gradient (zero clipped blur layers or animated drift).
+    // 100% static, seamless edge-to-edge futuristic spatial canvas (zero blur boxes, zero hard edges).
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -106,9 +107,9 @@ fun FluidBackdrop(
                 val seamlessWash = if (tokens.isDark) {
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.Black,
-                            Color(0xFF050507),
-                            Color.Black
+                            Color(0xFF010104),
+                            Color(0xFF05070E),
+                            Color(0xFF020206)
                         )
                     )
                 } else {
@@ -122,26 +123,87 @@ fun FluidBackdrop(
                         end = Offset(size.width, size.height)
                     )
                 }
-                val topRightGlow = Brush.radialGradient(
+                val topAurora = Brush.radialGradient(
                     colors = listOf(
-                        accent.copy(alpha = if (tokens.isDark) 0.08f else 0.11f),
+                        accent.copy(alpha = if (tokens.isDark) 0.22f else 0.16f),
+                        tertiary.copy(alpha = if (tokens.isDark) 0.08f else 0.06f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.85f, size.height * 0.08f),
-                    radius = size.maxDimension * 0.72f
+                    center = Offset(size.width * 0.88f, size.height * 0.04f),
+                    radius = size.maxDimension * 0.78f
                 )
-                val bottomLeftGlow = Brush.radialGradient(
+                val midLeftAurora = Brush.radialGradient(
                     colors = listOf(
-                        secondary.copy(alpha = if (tokens.isDark) 0.05f else 0.08f),
+                        tertiary.copy(alpha = if (tokens.isDark) 0.12f else 0.10f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.12f, size.height * 0.90f),
-                    radius = size.maxDimension * 0.68f
+                    center = Offset(size.width * 0.05f, size.height * 0.42f),
+                    radius = size.maxDimension * 0.62f
                 )
+                val bottomAurora = Brush.radialGradient(
+                    colors = listOf(
+                        secondary.copy(alpha = if (tokens.isDark) 0.14f else 0.12f),
+                        accent.copy(alpha = if (tokens.isDark) 0.06f else 0.05f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.30f, size.height * 0.96f),
+                    radius = size.maxDimension * 0.74f
+                )
+                val dotSpacing = 28.dp.toPx()
+                val dotRadius = 0.95.dp.toPx()
+                val center = Offset(size.width * 0.5f, size.height * 0.45f)
+                val maxFadeDist = size.maxDimension * 0.58f
+                val arcStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                val upperArcColor = if (tokens.isDark) Color.White.copy(alpha = 0.055f) else accent.copy(alpha = 0.09f)
+                val accentArcColor = accent.copy(alpha = if (tokens.isDark) 0.10f else 0.11f)
+                val dotBaseColor = if (tokens.isDark) Color.White else accent
+
                 onDrawBehind {
                     drawRect(brush = seamlessWash)
-                    drawRect(brush = topRightGlow)
-                    drawRect(brush = bottomLeftGlow)
+                    drawRect(brush = topAurora)
+                    drawRect(brush = midLeftAurora)
+                    drawRect(brush = bottomAurora)
+
+                    // Ultra-subtle spatial micro-dot matrix fading smoothly toward edges
+                    var y = dotSpacing * 0.5f
+                    while (y < size.height) {
+                        var x = dotSpacing * 0.5f
+                        while (x < size.width) {
+                            val dx = x - center.x
+                            val dy = y - center.y
+                            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                            val fade = (1f - (dist / maxFadeDist)).coerceIn(0f, 1f)
+                            if (fade > 0.08f) {
+                                drawCircle(
+                                    color = dotBaseColor.copy(alpha = (if (tokens.isDark) 0.065f else 0.055f) * fade),
+                                    radius = dotRadius,
+                                    center = Offset(x, y)
+                                )
+                            }
+                            x += dotSpacing
+                        }
+                        y += dotSpacing
+                    }
+
+                    // Futuristic orbital horizon arcs (pure vector, zero seam clipping)
+                    drawCircle(
+                        color = accentArcColor,
+                        radius = size.width * 0.92f,
+                        center = Offset(size.width * 0.96f, -size.width * 0.34f),
+                        style = arcStroke
+                    )
+                    drawCircle(
+                        color = upperArcColor,
+                        radius = size.width * 1.18f,
+                        center = Offset(size.width * 0.96f, -size.width * 0.34f),
+                        style = arcStroke
+                    )
+                    drawCircle(
+                        color = upperArcColor,
+                        radius = size.width * 0.98f,
+                        center = Offset(-size.width * 0.16f, size.height + size.width * 0.42f),
+                        style = arcStroke
+                    )
                 }
             }
     )
@@ -166,6 +228,7 @@ fun FluidCard(
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val surfaceMid = MaterialTheme.colorScheme.surfaceContainer
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+    val tertiary = MaterialTheme.colorScheme.tertiary
 
     val pulseProgress = if (pulseAccent) {
         val transition = rememberInfiniteTransition(label = "cardPulseGlow")
@@ -173,7 +236,7 @@ fun FluidCard(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "cardPulseValue"
@@ -183,106 +246,133 @@ fun FluidCard(
 
     val resolvedPulseColor = pulseColor ?: accentBorderColor ?: tokens.accentSolid
 
-    // Translucent Liquid Glass frosted gradient allowing subtle ambient vibrancy through
-    val glassBrush = remember(tokens.isDark, useCustomTint, containerColor, surfaceHigh, surfaceMid, surfaceLow) {
+    // Multi-layer frosted Spatial Liquid Glass body with chromatic vibrancy
+    val glassBrush = remember(tokens.isDark, useCustomTint, containerColor, surfaceHigh, surfaceMid, surfaceLow, tokens.accentSolid) {
         if (useCustomTint) {
             Brush.linearGradient(
                 colors = listOf(
-                    containerColor.copy(alpha = if (tokens.isDark) 0.84f else 0.84f),
-                    containerColor.copy(alpha = if (tokens.isDark) 0.72f else 0.72f)
+                    containerColor.copy(alpha = if (tokens.isDark) 0.86f else 0.86f),
+                    containerColor.copy(alpha = if (tokens.isDark) 0.72f else 0.74f)
                 )
             )
         } else if (tokens.isDark) {
             Brush.linearGradient(
                 colors = listOf(
-                    surfaceHigh.copy(alpha = 0.80f),
-                    surfaceMid.copy(alpha = 0.76f),
-                    surfaceLow.copy(alpha = 0.86f)
+                    surfaceHigh.copy(alpha = 0.78f),
+                    surfaceMid.copy(alpha = 0.66f),
+                    surfaceLow.copy(alpha = 0.84f)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.90f),
-                    Color.White.copy(alpha = 0.76f),
-                    surfaceLow.copy(alpha = 0.74f)
+                    Color.White.copy(alpha = 0.94f),
+                    Color.White.copy(alpha = 0.78f),
+                    surfaceLow.copy(alpha = 0.78f)
                 )
             )
         }
     }
 
-    // Diagonal specular rim highlight — visibly pulses when pulseAccent = true
+    // Prismatic Liquid Glass rim — subtle breathing sweep when pulsing, crisp sculpted specular otherwise
     val borderBrush = if (pulseAccent) {
-        val rimAlphaTop = 0.20f + 0.76f * pulseProgress
-        val rimAlphaMid = 0.06f + 0.34f * pulseProgress
-        val rimAlphaBottom = 0.14f + 0.52f * pulseProgress
+        val rimAlphaTop = 0.22f + 0.26f * pulseProgress
+        val rimAlphaMid = 0.10f + 0.14f * pulseProgress
+        val rimAlphaBottom = 0.12f + 0.18f * pulseProgress
         Brush.linearGradient(
             colors = listOf(
+                Color.White.copy(alpha = if (tokens.isDark) 0.24f + 0.14f * pulseProgress else 0.78f + 0.14f * pulseProgress),
                 resolvedPulseColor.copy(alpha = rimAlphaTop),
-                resolvedPulseColor.copy(alpha = rimAlphaMid),
+                tertiary.copy(alpha = rimAlphaMid),
                 resolvedPulseColor.copy(alpha = rimAlphaBottom)
             )
         )
-    } else remember(accentBorderColor, tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom) {
+    } else remember(accentBorderColor, tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom, tokens.accentSolid) {
         if (accentBorderColor != null) {
             Brush.linearGradient(
                 colors = listOf(
+                    Color.White.copy(alpha = if (tokens.isDark) 0.36f else 0.88f),
                     accentBorderColor,
-                    accentBorderColor.copy(alpha = 0.35f),
-                    accentBorderColor.copy(alpha = 0.65f)
+                    accentBorderColor.copy(alpha = 0.32f),
+                    accentBorderColor.copy(alpha = 0.68f)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    tokens.glassBorderTop,
-                    if (tokens.isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.38f),
-                    tokens.glassBorderBottom
+                    if (tokens.isDark) Color.White.copy(alpha = 0.30f) else Color.White,
+                    if (tokens.isDark) tokens.accentSolid.copy(alpha = 0.16f) else tokens.accentSolid.copy(alpha = 0.12f),
+                    if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.42f),
+                    if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid.copy(alpha = 0.16f)
                 )
             )
         }
     }
     val borderWidth = when {
-        pulseAccent -> (1.0f + 0.6f * pulseProgress).dp
-        accentBorderColor != null -> 1.3.dp
-        else -> tokens.borderWidth
+        pulseAccent -> (0.95f + 0.22f * pulseProgress).dp
+        accentBorderColor != null -> 1.25.dp
+        else -> 0.95.dp
     }
 
-    // Subtle internal specular sheen across the upper edge + optional corner wash + pulsing glow wash
+    // Internal curved-glass refraction sheen + corner chromatic glow + subtle pulse wash
     val glassSheenModifier = Modifier.drawWithCache {
         val topSheen = Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = if (tokens.isDark) 0.075f else 0.42f),
+                Color.White.copy(alpha = if (tokens.isDark) 0.11f else 0.56f),
+                Color.White.copy(alpha = if (tokens.isDark) 0.03f else 0.14f),
                 Color.Transparent
             ),
             startY = 0f,
-            endY = size.height * 0.34f
+            endY = size.height * 0.42f
+        )
+        val diagGloss = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (tokens.isDark) 0.065f else 0.28f),
+                Color.Transparent,
+                tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.05f else 0.04f)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(size.width, size.height)
         )
         val wash = accentTintColor?.let {
             Brush.radialGradient(
                 colors = listOf(it, Color.Transparent),
-                center = Offset(size.width * 0.90f, 0f),
-                radius = size.maxDimension * 0.88f
+                center = Offset(size.width * 0.92f, 0f),
+                radius = size.maxDimension * 0.90f
             )
         }
         val pulseWash = if (pulseAccent) {
             Brush.radialGradient(
-                colors = listOf(resolvedPulseColor, Color.Transparent),
+                colors = listOf(resolvedPulseColor, tertiary.copy(alpha = 0.28f), Color.Transparent),
                 center = Offset(size.width * 0.5f, 0f),
-                radius = size.maxDimension * 0.95f
+                radius = size.maxDimension * 0.98f
             )
         } else null
         onDrawBehind {
             drawRect(brush = topSheen)
+            drawRect(brush = diagGloss)
             if (wash != null) {
                 drawRect(brush = wash)
             }
             if (pulseWash != null) {
                 drawRect(
                     brush = pulseWash,
-                    alpha = (if (tokens.isDark) 0.18f else 0.12f) * pulseProgress
+                    alpha = (if (tokens.isDark) 0.075f else 0.05f) * pulseProgress
                 )
             }
+            // Crisp specular glass edge line along the top
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (tokens.isDark) 0.34f else 0.85f),
+                        Color.Transparent
+                    )
+                ),
+                start = Offset(size.width * 0.12f, 1.dp.toPx()),
+                end = Offset(size.width * 0.88f, 1.dp.toPx()),
+                strokeWidth = 1.dp.toPx()
+            )
         }
     }
 

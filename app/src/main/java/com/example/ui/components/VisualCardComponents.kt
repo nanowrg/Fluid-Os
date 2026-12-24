@@ -164,14 +164,15 @@ fun BentoMetricCard(
     val tokens = LocalFluidTokens.current
     val glowBrush = Brush.radialGradient(
         colors = listOf(
-            accentColor.copy(alpha = if (tokens.isDark) 0.16f else 0.12f),
+            accentColor.copy(alpha = if (tokens.isDark) 0.24f else 0.16f),
+            accentColor.copy(alpha = if (tokens.isDark) 0.06f else 0.04f),
             Color.Transparent
         )
     )
 
     FluidCard(
         modifier = modifier,
-        accentTintColor = accentColor.copy(alpha = if (tokens.isDark) 0.11f else 0.06f),
+        accentTintColor = accentColor.copy(alpha = if (tokens.isDark) 0.18f else 0.10f),
         pulseAccent = true,
         pulseColor = accentColor,
         onClick = onClick
@@ -184,7 +185,7 @@ fun BentoMetricCard(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -192,8 +193,12 @@ fun BentoMetricCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        text = label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -201,25 +206,38 @@ fun BentoMetricCard(
                     )
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(accentColor.copy(alpha = if (tokens.isDark) 0.18f else 0.12f)),
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        accentColor.copy(alpha = if (tokens.isDark) 0.32f else 0.20f),
+                                        accentColor.copy(alpha = if (tokens.isDark) 0.12f else 0.08f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 0.9.dp,
+                                color = accentColor.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(9.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(13.dp)
+                            tint = if (tokens.isDark) Color.White else accentColor,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
 
                 Text(
                     text = value,
-                    style = MaterialTheme.typography.headlineSmall.copy(
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp
+                        letterSpacing = (-1.0).sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1
@@ -242,21 +260,26 @@ fun BentoMetricCard(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                accentColor.copy(alpha = if (tokens.isDark) 0.24f else 0.13f)
+                                accentColor.copy(alpha = if (tokens.isDark) 0.28f else 0.14f)
                             )
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .border(
+                                width = 0.75.dp,
+                                color = accentColor.copy(alpha = 0.42f),
+                                shape = CircleShape
+                            )
+                            .padding(horizontal = 9.dp, vertical = 3.5.dp)
                     )
                     SageCircularProgressRing(
                         progress = progress,
-                        size = 32.dp,
-                        strokeWidth = 3.6.dp,
+                        size = 34.dp,
+                        strokeWidth = 3.8.dp,
                         accentColor = accentColor
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(accentColor.copy(alpha = if (progress > 0.01f) 0.95f else 0.55f))
+                                .background(accentColor.copy(alpha = if (progress > 0.01f) 0.98f else 0.55f))
                         )
                     }
                 }
