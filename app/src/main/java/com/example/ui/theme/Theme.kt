@@ -44,23 +44,25 @@ fun FluidOsTheme(
         if (isDynamicSupported) {
             if (isDark) {
                 dynamicDarkColorScheme(context).copy(
-                    background = Color(0xFF000000),
-                    surface = Color(0xFF0D0D10),
+                    background = Color(0xFF000000),            // iOS OLED systemBackground
+                    surface = Color(0xFF1C1C1E),               // secondarySystemBackground
                     surfaceContainerLowest = Color(0xFF000000),
-                    surfaceContainerLow = Color(0xFF09090C),
-                    surfaceContainer = Color(0xFF121216),
-                    surfaceContainerHigh = Color(0xFF1A1A1F),
-                    surfaceContainerHighest = Color(0xFF24242B)
+                    surfaceContainerLow = Color(0xFF121214),
+                    surfaceContainer = Color(0xFF1C1C1E),      // secondarySystemBackground
+                    surfaceContainerHigh = Color(0xFF2C2C2E),  // tertiarySystemBackground
+                    surfaceContainerHighest = Color(0xFF3A3A3C),
+                    outlineVariant = IosOpaqueSeparatorDark
                 )
             } else {
                 dynamicLightColorScheme(context).copy(
-                    background = Color(0xFFF3F3F7),
-                    surface = Color(0xFFFFFFFF),
+                    background = Color(0xFFF2F2F7),            // iOS systemGroupedBackground
+                    surface = Color(0xFFFFFFFF),               // secondarySystemGroupedBackground
                     surfaceContainerLowest = Color(0xFFFFFFFF),
-                    surfaceContainerLow = Color(0xFFF8F8FC),
-                    surfaceContainer = Color(0xFFF1F1F6),
-                    surfaceContainerHigh = Color(0xFFE9E9F0),
-                    surfaceContainerHighest = Color(0xFFDFDFE8)
+                    surfaceContainerLow = Color(0xFFF7F7FA),
+                    surfaceContainer = Color(0xFFF2F2F7),
+                    surfaceContainerHigh = Color(0xFFE5E5EA),
+                    surfaceContainerHighest = Color(0xFFD1D1D6),
+                    outlineVariant = IosOpaqueSeparatorLight
                 )
             }
         } else {
@@ -159,10 +161,10 @@ fun FluidOsTheme(
         FluidDesignTokens(
             isDark = isDark,
             isDynamicColorActive = isDynamicSupported,
-            cardCornerRadius = 28.dp,
+            cardCornerRadius = 24.dp,
             chipCornerRadius = 50.dp,
             buttonCornerRadius = 50.dp,
-            borderWidth = 0.85.dp,
+            borderWidth = 0.75.dp,
             borderColor = if (isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.08f),
             accentSolid = backdropPalette.accentSolid,
             onAccentSolid = backdropPalette.onAccentSolid,
@@ -172,30 +174,46 @@ fun FluidOsTheme(
             backdropTopRight = backdropPalette.topRight,
             backdropBottomLeft = backdropPalette.bottomLeft,
             backdropDeepCorner = backdropPalette.deepCorner,
-            glassFill = if (isDark) Color(0xFF141418).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.74f),
-            glassFillStrong = if (isDark) Color(0xFF1C1C22).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.88f),
-            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.04f),
-            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.96f),
+            glassFill = if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.78f),
+            glassFillStrong = if (isDark) Color(0xFF2C2C2E).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.90f),
+            glassFillSubtle = if (isDark) IosFillQuaternaryDark else IosFillQuaternaryLight,
+            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.96f),
             glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.07f),
             heroTextColor = targetScheme.onBackground,
             heroSubTextColor = targetScheme.onSurfaceVariant,
-            priorityUrgentColor = if (isDark) Color(0xFFFF453A) else Color(0xFFFF3B30),
+            priorityUrgentColor = if (isDark) IosSystemRedDark else IosSystemRedLight,
             priorityHighColor = if (isDark) WarmRingAmber else WarmRingOrange,
             priorityMediumColor = primary,
             priorityLowColor = onSurfaceVariant,
-            successColor = if (isDark) Color(0xFF30D158) else Color(0xFF28A745),
+            successColor = if (isDark) IosSystemGreenDark else IosSystemGreenLight,
             warningColor = if (isDark) WarmRingAmber else WarmRingOrange,
             animationDurationMs = 220,
             springDamping = Spring.DampingRatioLowBouncy,
-            springStiffness = Spring.StiffnessMediumLow
+            springStiffness = Spring.StiffnessMediumLow,
+            labelPrimary = if (isDark) IosLabelPrimaryDark else IosLabelPrimaryLight,
+            labelSecondary = if (isDark) IosLabelSecondaryDark else IosLabelSecondaryLight,
+            labelTertiary = if (isDark) IosLabelTertiaryDark else IosLabelTertiaryLight,
+            separatorColor = if (isDark) IosSeparatorDark else IosSeparatorLight,
+            opaqueSeparatorColor = if (isDark) IosOpaqueSeparatorDark else IosOpaqueSeparatorLight,
+            fillPrimary = if (isDark) IosFillPrimaryDark else IosFillPrimaryLight,
+            fillSecondary = if (isDark) IosFillSecondaryDark else IosFillSecondaryLight,
+            fillTertiary = if (isDark) IosFillTertiaryDark else IosFillTertiaryLight,
+            fillQuaternary = if (isDark) IosFillQuaternaryDark else IosFillQuaternaryLight,
+            elevatedSurface = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7),
+            sheetScrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.30f),
+            switchActiveColor = if (isDark) IosSystemGreenDark else IosSystemGreenLight,
+            sheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
+            groupedInsetShape = RoundedCornerShape(22.dp)
         )
     }
 
     val expressiveShapes = remember {
         Shapes(
-            small = RoundedCornerShape(18.dp),
-            medium = RoundedCornerShape(24.dp),
-            large = RoundedCornerShape(30.dp)
+            extraSmall = RoundedCornerShape(8.dp),
+            small = RoundedCornerShape(14.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(24.dp),
+            extraLarge = RoundedCornerShape(34.dp)
         )
     }
 

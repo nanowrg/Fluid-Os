@@ -107,9 +107,9 @@ fun PostCaptureScheduleSheet(
         selectedLabelColor = tokens.onAccentSolid,
         selectedLeadingIconColor = tokens.onAccentSolid,
         containerColor = if (tokens.isDark) {
-            Color.White.copy(alpha = 0.08f)
+            tokens.fillTertiary
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            MaterialTheme.colorScheme.surface
         },
         labelColor = MaterialTheme.colorScheme.onSurface
     )
@@ -142,8 +142,10 @@ fun PostCaptureScheduleSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = tokens.elevatedSurface,
+        scrimColor = tokens.sheetScrimColor,
+        shape = tokens.sheetShape,
+        dragHandle = { IosSheetGrabber() }
     ) {
         Column(
             modifier = Modifier
@@ -169,9 +171,9 @@ fun PostCaptureScheduleSheet(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = if (tokens.isDark) {
-                        Color.White.copy(alpha = 0.06f)
+                        tokens.fillQuaternary
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
+                        MaterialTheme.colorScheme.surface
                     },
                     border = BorderStroke(0.7.dp, tokens.borderColor),
                     modifier = Modifier

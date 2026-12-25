@@ -1157,35 +1157,47 @@ private fun ExpressiveBottomBar(
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
     val tertiary = MaterialTheme.colorScheme.tertiary
 
-    // Sleek visionOS floating glass island with chromatic vibrancy
-    val dockBrush = remember(tokens.isDark, surfaceHigh, surfaceLow, tokens.accentSolid) {
+    // Authentic iOS 26 Floating Liquid Glass Tab Bar (clean neutral frosted surface + specular rim)
+    val dockBrush = remember(tokens.isDark, surfaceHigh, surfaceLow) {
         if (tokens.isDark) {
             Brush.linearGradient(
                 colors = listOf(
-                    surfaceHigh.copy(alpha = 0.72f),
-                    Color(0xFF0A0D16).copy(alpha = 0.76f),
-                    surfaceLow.copy(alpha = 0.62f)
+                    Color(0xFF2C2C2E).copy(alpha = 0.80f),
+                    Color(0xFF1C1C1E).copy(alpha = 0.84f),
+                    Color(0xFF141416).copy(alpha = 0.80f)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.88f),
-                    Color.White.copy(alpha = 0.62f)
+                    Color.White.copy(alpha = 0.90f),
+                    Color(0xFFF6F6F9).copy(alpha = 0.78f)
                 )
             )
         }
     }
 
+    val activePillBrush = remember(tokens.accentSolid, tertiary) {
+        Brush.linearGradient(
+            colors = listOf(
+                tokens.accentSolid,
+                tokens.accentSolid.copy(alpha = 0.90f)
+            )
+        )
+    }
+    val inactivePillBg = remember(tokens.isDark) {
+        if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.045f)
+    }
+
     val dockBorderBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (tokens.isDark) 0.24f + 0.16f * dockPulse else 0.78f + 0.14f * dockPulse),
-            tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.22f + 0.26f * dockPulse else 0.18f + 0.22f * dockPulse),
-            tertiary.copy(alpha = if (tokens.isDark) 0.10f + 0.18f * dockPulse else 0.10f + 0.14f * dockPulse),
-            tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.14f + 0.18f * dockPulse else 0.12f + 0.16f * dockPulse)
+            Color.White.copy(alpha = if (tokens.isDark) 0.24f + 0.14f * dockPulse else 0.80f + 0.14f * dockPulse),
+            tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.18f + 0.22f * dockPulse else 0.14f + 0.18f * dockPulse),
+            tertiary.copy(alpha = if (tokens.isDark) 0.08f + 0.14f * dockPulse else 0.08f + 0.10f * dockPulse),
+            tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.12f + 0.16f * dockPulse else 0.10f + 0.14f * dockPulse)
         )
     )
-    val dockBorderWidth = (0.9f + 0.25f * dockPulse).dp
+    val dockBorderWidth = (0.85f + 0.20f * dockPulse).dp
 
     Box(
         modifier = Modifier
@@ -1199,27 +1211,27 @@ private fun ExpressiveBottomBar(
                 .shadow(
                     elevation = (if (tokens.isDark) 12f else 16f).dp,
                     shape = outerShape,
-                    ambientColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.10f + 0.08f * dockPulse else 0.12f + 0.06f * dockPulse),
-                    spotColor = tertiary.copy(alpha = if (tokens.isDark) 0.14f + 0.12f * dockPulse else 0.14f + 0.08f * dockPulse)
+                    ambientColor = Color.Black.copy(alpha = if (tokens.isDark) 0.40f else 0.10f),
+                    spotColor = tokens.accentSolid.copy(alpha = if (tokens.isDark) 0.16f + 0.10f * dockPulse else 0.14f + 0.06f * dockPulse)
                 )
                 .clip(outerShape)
                 .background(dockBrush)
                 .drawWithCache {
                     val dockGlow = Brush.radialGradient(
-                        colors = listOf(tokens.accentSolid, tertiary.copy(alpha = 0.30f), Color.Transparent),
+                        colors = listOf(tokens.accentSolid, tertiary.copy(alpha = 0.24f), Color.Transparent),
                         center = Offset(size.width * 0.5f, size.height * 0.10f),
                         radius = size.width * 0.68f
                     )
                     onDrawBehind {
                         drawRect(
                             brush = dockGlow,
-                            alpha = (if (tokens.isDark) 0.09f else 0.06f) * dockPulse
+                            alpha = (if (tokens.isDark) 0.08f else 0.05f) * dockPulse
                         )
                         drawLine(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = if (tokens.isDark) 0.26f + 0.14f * dockPulse else 0.85f),
+                                    Color.White.copy(alpha = if (tokens.isDark) 0.26f + 0.12f * dockPulse else 0.90f),
                                     Color.Transparent
                                 )
                             ),
@@ -1252,18 +1264,11 @@ private fun ExpressiveBottomBar(
                     ),
                     label = "navTabScale_${tab.name}"
                 )
-                val activePillBrush = Brush.linearGradient(
-                    colors = listOf(
-                        tokens.accentSolid,
-                        tertiary.copy(alpha = 0.90f)
-                    )
-                )
-                val inactivePillBg = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else tokens.accentSolid.copy(alpha = 0.06f)
                 val fgTint by animateColorAsState(
                     targetValue = when {
                         isSelected -> tokens.onAccentSolid
                         tokens.isDark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
-                        else -> tokens.accentSolid.copy(alpha = 0.90f)
+                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
                     },
                     animationSpec = tween(durationMillis = 160),
                     label = "navTabFg_${tab.name}"

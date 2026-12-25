@@ -275,19 +275,7 @@ fun FluidCard(
     }
 
     // Prismatic Liquid Glass rim — subtle breathing sweep when pulsing, crisp sculpted specular otherwise
-    val borderBrush = if (pulseAccent) {
-        val rimAlphaTop = 0.22f + 0.26f * pulseProgress
-        val rimAlphaMid = 0.10f + 0.14f * pulseProgress
-        val rimAlphaBottom = 0.12f + 0.18f * pulseProgress
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (tokens.isDark) 0.24f + 0.14f * pulseProgress else 0.78f + 0.14f * pulseProgress),
-                resolvedPulseColor.copy(alpha = rimAlphaTop),
-                tertiary.copy(alpha = rimAlphaMid),
-                resolvedPulseColor.copy(alpha = rimAlphaBottom)
-            )
-        )
-    } else remember(accentBorderColor, tokens.isDark, tokens.glassBorderTop, tokens.glassBorderBottom, tokens.accentSolid) {
+    val staticBorderBrush = remember(accentBorderColor, tokens.isDark, tokens.accentSolid) {
         if (accentBorderColor != null) {
             Brush.linearGradient(
                 colors = listOf(
@@ -300,13 +288,28 @@ fun FluidCard(
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    if (tokens.isDark) Color.White.copy(alpha = 0.30f) else Color.White,
-                    if (tokens.isDark) tokens.accentSolid.copy(alpha = 0.16f) else tokens.accentSolid.copy(alpha = 0.12f),
-                    if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.42f),
-                    if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.accentSolid.copy(alpha = 0.16f)
+                    if (tokens.isDark) Color.White.copy(alpha = 0.24f) else Color.White,
+                    if (tokens.isDark) tokens.accentSolid.copy(alpha = 0.14f) else tokens.accentSolid.copy(alpha = 0.10f),
+                    if (tokens.isDark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.42f),
+                    if (tokens.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)
                 )
             )
         }
+    }
+    val borderBrush = if (pulseAccent) {
+        val rimAlphaTop = 0.22f + 0.26f * pulseProgress
+        val rimAlphaMid = 0.10f + 0.14f * pulseProgress
+        val rimAlphaBottom = 0.12f + 0.18f * pulseProgress
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (tokens.isDark) 0.24f + 0.14f * pulseProgress else 0.78f + 0.14f * pulseProgress),
+                resolvedPulseColor.copy(alpha = rimAlphaTop),
+                tertiary.copy(alpha = rimAlphaMid),
+                resolvedPulseColor.copy(alpha = rimAlphaBottom)
+            )
+        )
+    } else {
+        staticBorderBrush
     }
     val borderWidth = when {
         pulseAccent -> (0.95f + 0.22f * pulseProgress).dp
@@ -428,10 +431,46 @@ fun FluidCard(
 
 @Composable
 fun FluidSectionDivider(modifier: Modifier = Modifier) {
+    val tokens = LocalFluidTokens.current
     HorizontalDivider(
         modifier = modifier,
-        thickness = 0.8.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        thickness = 0.55.dp,
+        color = tokens.separatorColor
+    )
+}
+
+/**
+ * Official Apple HIG sheet grabber capsule (36×5pt centered pill using tertiaryLabel).
+ */
+@Composable
+fun IosSheetGrabber(modifier: Modifier = Modifier) {
+    val tokens = LocalFluidTokens.current
+    Box(
+        modifier = modifier
+            .padding(top = 10.dp, bottom = 6.dp)
+            .width(36.dp)
+            .height(5.dp)
+            .clip(CircleShape)
+            .background(tokens.labelTertiary)
+    )
+}
+
+/**
+ * Official Apple HIG inset-grouped section header (uppercase footnote muted label).
+ */
+@Composable
+fun IosSectionHeader(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalFluidTokens.current
+    Text(
+        text = text.uppercase(ES_LOCALE),
+        style = MaterialTheme.typography.bodySmall.copy(
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
+        ),
+        color = tokens.labelSecondary,
+        modifier = modifier.padding(horizontal = 14.dp, vertical = 4.dp)
     )
 }
 

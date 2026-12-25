@@ -118,8 +118,10 @@ fun IdeaDetailBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = tokens.elevatedSurface,
+        scrimColor = tokens.sheetScrimColor,
+        shape = tokens.sheetShape,
+        dragHandle = { IosSheetGrabber() }
     ) {
         AnimatedContent(
             targetState = isEditing,

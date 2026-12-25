@@ -75,6 +75,7 @@ import com.example.data.model.IdeaItem
 import com.example.ui.components.CalendarDayKey
 import com.example.ui.components.CalendarThreeDayTimeline
 import com.example.ui.components.FluidCard
+import com.example.ui.components.IosSheetGrabber
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageGlassCircleButton
 import com.example.ui.components.TimelineBlockEntry
@@ -718,8 +719,10 @@ private fun CalendarEventDetailSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = tokens.elevatedSurface,
+        scrimColor = tokens.sheetScrimColor,
+        shape = tokens.sheetShape,
+        dragHandle = { IosSheetGrabber() }
     ) {
         Column(
             modifier = Modifier

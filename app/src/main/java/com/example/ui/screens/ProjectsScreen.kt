@@ -90,6 +90,7 @@ import com.example.ui.components.BentoMetricCard
 import com.example.ui.components.CardMetaChip
 import com.example.ui.components.CardProgressTrack
 import com.example.ui.components.FluidCard
+import com.example.ui.components.IosSheetGrabber
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.ProjectIconOptions
 import com.example.ui.components.projectIconForKey
@@ -725,8 +726,10 @@ private fun ProjectEditorBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = tokens.elevatedSurface,
+        scrimColor = tokens.sheetScrimColor,
+        shape = tokens.sheetShape,
+        dragHandle = { IosSheetGrabber() }
     ) {
         Column(
             modifier = Modifier

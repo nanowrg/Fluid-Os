@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -14,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -155,102 +159,120 @@ fun SagePillSegmentRow(
     modifier: Modifier = Modifier,
     testTagPrefix: String? = null
 ) {
+    if (items.isEmpty()) return
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
     val pillShape = remember { RoundedCornerShape(50) }
+    val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
+    val trackPadding = 3.dp
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    // Authentic iOS 26 UISegmentedControl: unified translucent pill track + single sliding spring thumb
+    val trackBg = remember(tokens.isDark, tokens.fillTertiary) {
+        if (tokens.isDark) tokens.fillTertiary else tokens.fillTertiary
+    }
+    val trackBorder = remember(tokens.isDark, tokens.accentSolid) {
+        if (tokens.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.05f)
+    }
+    val thumbBg = remember(tokens.isDark, tokens.accentSolid) {
+        if (tokens.isDark) Color(0xFF3A3A3C).copy(alpha = 0.94f) else Color.White
+    }
+    val thumbBorder = remember(tokens.isDark) {
+        if (tokens.isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.06f)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(pillShape)
+            .background(trackBg)
+            .border(width = 0.65.dp, color = trackBorder, shape = pillShape)
+            .padding(trackPadding)
     ) {
-        items.forEachIndexed { index, (label, icon) ->
-            val selected = index == selectedIndex
-            val tertiary = MaterialTheme.colorScheme.tertiary
-            val fg by animateColorAsState(
-                targetValue = when {
-                    selected -> tokens.onAccentSolid
-                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
-                },
-                animationSpec = tween(durationMillis = 180),
-                label = "pillSegFg_$index"
-            )
-            val pillBrush = if (selected) {
-                Brush.linearGradient(
-                    colors = listOf(
-                        tokens.accentSolid,
-                        tertiary.copy(alpha = 0.88f)
-                    )
-                )
-            } else {
-                Brush.linearGradient(
-                    colors = if (tokens.isDark) {
-                        listOf(
-                            Color.White.copy(alpha = 0.10f),
-                            Color.White.copy(alpha = 0.04f)
-                        )
-                    } else {
-                        listOf(
-                            Color.White.copy(alpha = 0.88f),
-                            tokens.accentSolid.copy(alpha = 0.06f)
-                        )
-                    }
-                )
-            }
-            val borderBrush = if (selected) {
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (tokens.isDark) 0.55f else 0.90f),
-                        tokens.accentSolid.copy(alpha = 0.72f)
-                    )
-                )
-            } else {
-                Brush.linearGradient(
-                    colors = if (tokens.isDark) {
-                        listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
-                    } else {
-                        listOf(Color.White, tokens.accentSolid.copy(alpha = 0.14f))
-                    }
-                )
-            }
+        val segmentWidth = maxWidth / items.size
+        val thumbOffset by animateDpAsState(
+            targetValue = segmentWidth * safeIndex,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "iosSegmentThumbOffset"
+        )
 
-            Surface(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelect(index)
-                },
-                shape = pillShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(pillShape)
-                    .background(pillBrush)
-                    .border(width = if (selected) 1.1.dp else 0.9.dp, brush = borderBrush, shape = pillShape)
-                    .then(if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_$index") else Modifier)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+        // Elevated sliding glass capsule thumb
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .width(segmentWidth)
+                .height(42.dp)
+                .shadow(
+                    elevation = if (tokens.isDark) 4.dp else 3.dp,
+                    shape = pillShape,
+                    ambientColor = Color.Black.copy(alpha = 0.14f),
+                    spotColor = Color.Black.copy(alpha = 0.14f)
+                )
+                .clip(pillShape)
+                .background(thumbBg)
+                .border(width = 0.6.dp, color = thumbBorder, shape = pillShape)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { index, (label, icon) ->
+                val selected = index == safeIndex
+                val fg by animateColorAsState(
+                    targetValue = if (selected) {
+                        tokens.labelPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                    },
+                    animationSpec = tween(durationMillis = 160),
+                    label = "pillSegFg_$index"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp)
+                        .clip(pillShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            if (!selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(index)
+                            }
+                        }
+                        .then(if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_$index") else Modifier),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(16.dp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (icon != null) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (selected) tokens.accentSolid else fg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(5.dp))
                     }
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = fg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -454,18 +476,15 @@ fun SagePillRow(
         }
 
         if (checked != null && onCheckedChange != null) {
+            // Classic Apple UISwitch styling (iOS systemGreen when ON, soft fillSecondary when OFF)
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = tokens.onAccentSolid,
-                    checkedTrackColor = tokens.accentSolid,
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = tokens.switchActiveColor,
                     uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = if (tokens.isDark) {
-                        Color.White.copy(alpha = 0.18f)
-                    } else {
-                        tokens.accentSolid.copy(alpha = 0.18f)
-                    },
+                    uncheckedTrackColor = tokens.fillSecondary,
                     uncheckedBorderColor = Color.Transparent,
                     checkedBorderColor = Color.Transparent
                 )
@@ -474,7 +493,7 @@ fun SagePillRow(
             Icon(
                 imageVector = Icons.Outlined.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = tokens.labelTertiary,
                 modifier = Modifier.size(20.dp)
             )
         }
