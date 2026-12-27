@@ -15,16 +15,45 @@
     </shortcut>
 
     <shortcut
-        android:shortcutId="dictar_idea"
+        android:shortcutId="abrir_fit"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher_round"
-        android:shortcutShortLabel="@string/shortcut_voice_idea_short"
-        android:shortcutLongLabel="@string/shortcut_voice_idea_long">
+        android:shortcutShortLabel="@string/shortcut_fit_short"
+        android:shortcutLongLabel="@string/shortcut_fit_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.aistudio.fluidos.kmpqzx"
             android:targetClass="com.example.MainActivity">
-            <extra android:name="extra_open_voice" android:value="true" />
+            <extra android:name="extra_open_mini_app" android:value="fit" />
+            <extra android:name="extra_open_mini_tab" android:value="FASTING" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="abrir_habitos"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_habits_short"
+        android:shortcutLongLabel="@string/shortcut_habits_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.fluidos.kmpqzx"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_open_mini_app" android:value="habits" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="abrir_dca"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_dca_short"
+        android:shortcutLongLabel="@string/shortcut_dca_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.fluidos.kmpqzx"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_open_mini_app" android:value="dca" />
         </intent>
     </shortcut>
 </shortcuts>

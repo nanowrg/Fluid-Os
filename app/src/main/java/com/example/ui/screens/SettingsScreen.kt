@@ -131,6 +131,8 @@ fun SettingsScreen(
     bitgetConfig: BitgetConfigState = BitgetConfigState(),
     isSyncingBitget: Boolean = false,
     dcaHasSampleData: Boolean = false,
+    bitgetAutoSyncMinutes: Int = 0,
+    onSetBitgetAutoSyncMinutes: (Int) -> Unit = {},
     onSaveBitgetCredentials: (String, String, String) -> Boolean = { _, _, _ -> false },
     onClearBitgetCredentials: () -> Unit = {},
     onSyncBitget: () -> Unit = {},
@@ -1043,6 +1045,37 @@ fun SettingsScreen(
                                         Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text("Sincronizar balances Bitget")
+                                    }
+                                }
+                                Text(
+                                    text = "Sincronización automática (con app abierta)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.labelSecondary
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(0 to "Off", 15 to "15m", 30 to "30m", 60 to "60m").forEach { (mins, label) ->
+                                        val sel = bitgetAutoSyncMinutes == mins
+                                        Surface(
+                                            onClick = { onSetBitgetAutoSyncMinutes(mins) },
+                                            shape = RoundedCornerShape(50),
+                                            color = if (sel) Color(0xFF7C3AED) else Color(0xFF7C3AED).copy(alpha = 0.12f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 42.dp)
+                                                .testTag("settings_bitget_autosync_$mins")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (sel) Color.White else Color(0xFF7C3AED)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 OutlinedButton(

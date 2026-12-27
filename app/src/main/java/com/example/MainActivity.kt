@@ -49,7 +49,10 @@ data class LaunchRequest(
     val openVoiceCapture: Boolean = false,
     val openIdeaId: String? = null,
     val openProjectId: String? = null,
-    val openFasting: Boolean = false
+    val openFasting: Boolean = false,
+    val confirmEndFast: Boolean = false,
+    val openMiniApp: String? = null,
+    val openMiniTab: String? = null
 ) {
     val hasAction: Boolean
         get() = !sharedText.isNullOrBlank() ||
@@ -57,7 +60,9 @@ data class LaunchRequest(
             openCaptureFocus ||
             openVoiceCapture ||
             !openIdeaId.isNullOrBlank() ||
-            openFasting
+            openFasting ||
+            confirmEndFast ||
+            !openMiniApp.isNullOrBlank()
 }
 
 class MainActivity : FragmentActivity() {
@@ -147,6 +152,9 @@ class MainActivity : FragmentActivity() {
         val openIdeaId = intent.getStringExtra(EXTRA_OPEN_IDEA_ID)?.trim()?.takeIf { it.isNotEmpty() }
         val openProjectId = intent.getStringExtra(EXTRA_OPEN_PROJECT_ID)?.trim()?.takeIf { it.isNotEmpty() }
         val openFasting = intent.getBooleanOrStringExtra(EXTRA_OPEN_FASTING)
+        val confirmEndFast = intent.getBooleanOrStringExtra(EXTRA_CONFIRM_END_FAST)
+        val openMiniApp = intent.getStringExtra(EXTRA_OPEN_MINI_APP)?.trim()?.takeIf { it.isNotEmpty() }
+        val openMiniTab = intent.getStringExtra(EXTRA_OPEN_MINI_TAB)?.trim()?.takeIf { it.isNotEmpty() }
 
         val req = LaunchRequest(
             sharedText = sharedText,
@@ -155,7 +163,10 @@ class MainActivity : FragmentActivity() {
             openVoiceCapture = openVoice,
             openIdeaId = openIdeaId,
             openProjectId = openProjectId,
-            openFasting = openFasting
+            openFasting = openFasting,
+            confirmEndFast = confirmEndFast,
+            openMiniApp = openMiniApp,
+            openMiniTab = openMiniTab
         )
         return req.takeIf { it.hasAction }
     }
@@ -185,6 +196,9 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_OPEN_IDEA_ID = "extra_open_idea_id"
         const val EXTRA_OPEN_PROJECT_ID = "extra_open_project_id"
         const val EXTRA_OPEN_FASTING = "extra_open_fasting"
+        const val EXTRA_CONFIRM_END_FAST = "extra_confirm_end_fast"
+        const val EXTRA_OPEN_MINI_APP = "extra_open_mini_app"
+        const val EXTRA_OPEN_MINI_TAB = "extra_open_mini_tab"
     }
 }
 

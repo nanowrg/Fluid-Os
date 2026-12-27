@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ecosystem.DcaDisplayCurrency
+import com.example.data.ecosystem.DcaPriceAlert
 import com.example.data.model.CryptoChartPoint
 import com.example.data.model.CryptoMarketQuote
 import com.example.data.model.CryptoTimeframe
@@ -68,6 +70,7 @@ import com.example.ui.theme.LocalFluidTokens
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Currency
 import java.util.Date
 import java.util.Locale
 
@@ -93,6 +96,13 @@ fun DcaScreen(
     isEquityApproximate: Boolean = false,
     bitgetConfigured: Boolean = false,
     isSyncingBitget: Boolean = false,
+    displayCurrency: DcaDisplayCurrency = DcaDisplayCurrency.USD,
+    fxRate: Double = 1.0,
+    priceAlerts: List<DcaPriceAlert> = emptyList(),
+    onSelectCurrency: (DcaDisplayCurrency) -> Unit = {},
+    onAddPriceAlert: (symbol: String, targetPriceUsd: Double, above: Boolean) -> Unit = { _, _, _ -> },
+    onDeletePriceAlert: (String) -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     onSelectEquityTimeframe: (EquityTimeframe) -> Unit,
     onEnsureSamples: () -> Unit,
     onRefreshPrices: (silent: Boolean) -> Unit,
@@ -106,7 +116,19 @@ fun DcaScreen(
     val tokens = LocalFluidTokens.current
     val contentPadding = LocalFluidContentPadding.current
 
-    val usdFmt = remember { NumberFormat.getCurrencyInstance(Locale.US) }
+    val safeRate = if (fxRate > 0.0) fxRate else 1.0
+    val displayLocale = remember(displayCurrency) {
+        when (displayCurrency) {
+            DcaDisplayCurrency.EUR -> Locale.GERMANY
+            DcaDisplayCurrency.MXN -> Locale.forLanguageTag("es-MX")
+            DcaDisplayCurrency.USD -> Locale.US
+        }
+    }
+    val usdFmt = remember(displayCurrency, displayLocale) {
+        NumberFormat.getCurrencyInstance(displayLocale).apply {
+            currency = Currency.getInstance(displayCurrency.code)
+        }
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedHolding by remember { mutableStateOf<DcaHolding?>(null) }
@@ -228,8 +250,45 @@ fun DcaScreen(
                     },
                     onToggleLedger = { showAllTransactions = !showAllTransactions },
                     onRefreshPrices = { onRefreshPrices(false) },
-                    onSyncBitget = onSyncBitget
+                    onSyncBitget = onSyncBitget,
+                    currencyCode = displayCurrency.code,
+                    fxRate = safeRate
                 )
+            }
+
+            // Base currency switcher (USD / EUR / MXN)
+            item(key = "dca_currency_switcher") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Divisa base:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.labelSecondary
+                    )
+                    DcaDisplayCurrency.entries.forEach { curr ->
+                        val active = curr == displayCurrency
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) heroPurple else heroPurple.copy(alpha = 0.14f))
+                                .clickable { onSelectCurrency(curr) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("dca_currency_${curr.code.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = curr.code,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.White else heroPurple
+                            )
+                        }
+                    }
+                }
             }
 
             // Search bar
@@ -298,6 +357,7 @@ fun DcaScreen(
                             tx = tx,
                             brandColor = brandColor,
                             usdFmt = usdFmt,
+                            fxRate = safeRate,
                             onClick = {
                                 editingTx = tx
                                 prefillSymbolForTx = tx.symbol
@@ -402,14 +462,14 @@ fun DcaScreen(
                                     )
                                 }
                                 Text(
-                                    text = "${formatQty(holding.quantity)} ${holding.symbol} · Prom ${usdFmt.format(holding.avgBuyPriceUsd)}",
+                                    text = "${formatQty(holding.quantity)} ${holding.symbol} · Prom ${usdFmt.format(holding.avgBuyPriceUsd * safeRate)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = tokens.labelSecondary
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 AnimatedContent(
-                                    targetState = usdFmt.format(valueUsd),
+                                    targetState = usdFmt.format(valueUsd * safeRate),
                                     transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
                                     label = "dcaVal_${holding.symbol}"
                                 ) { txt ->
@@ -425,7 +485,7 @@ fun DcaScreen(
                                     )
                                 }
                                 Text(
-                                    text = "${if (gainUsd >= 0) "+" else ""}${usdFmt.format(gainUsd)}",
+                                    text = "${if (gainUsd >= 0) "+" else ""}${usdFmt.format(gainUsd * safeRate)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (gainUsd >= 0) gainGreen else lossRed
@@ -448,6 +508,12 @@ fun DcaScreen(
             quote = liveQuotes[fresh.symbol.uppercase()],
             chartPoints = selectedAssetChart,
             isLoadingChart = isLoadingChart,
+            currencyCode = displayCurrency.code,
+            fxRate = safeRate,
+            priceAlerts = priceAlerts,
+            onAddPriceAlert = onAddPriceAlert,
+            onDeletePriceAlert = onDeletePriceAlert,
+            onRequestNotificationPermission = onRequestNotificationPermission,
             onTimeframeSelected = { tf -> onLoadAssetChart(fresh, tf) },
             onAddBuy = {
                 prefillSymbolForTx = fresh.symbol
@@ -498,11 +564,12 @@ internal fun LedgerTransactionRow(
     tx: DcaTransaction,
     brandColor: Color,
     usdFmt: NumberFormat,
+    fxRate: Double = 1.0,
     onClick: () -> Unit
 ) {
     val tokens = LocalFluidTokens.current
     val dateFmt = remember { SimpleDateFormat("dd MMM yy", Locale.forLanguageTag("es-ES")) }
-    val cost = tx.quantity * tx.priceUsd + tx.feeUsd
+    val cost = (tx.quantity * tx.priceUsd + tx.feeUsd) * fxRate
 
     Row(
         modifier = Modifier
@@ -525,7 +592,7 @@ internal fun LedgerTransactionRow(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${formatQty(tx.quantity)} @ ${usdFmt.format(tx.priceUsd)} · ${dateFmt.format(Date(tx.timestampMillis))}",
+                    text = "${formatQty(tx.quantity)} @ ${usdFmt.format(tx.priceUsd * fxRate)} · ${dateFmt.format(Date(tx.timestampMillis))}",
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.labelSecondary
                 )
@@ -540,7 +607,7 @@ internal fun LedgerTransactionRow(
             )
             if (tx.feeUsd > 0.0) {
                 Text(
-                    text = "Fee ${usdFmt.format(tx.feeUsd)}",
+                    text = "Fee ${usdFmt.format(tx.feeUsd * fxRate)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.labelSecondary
                 )

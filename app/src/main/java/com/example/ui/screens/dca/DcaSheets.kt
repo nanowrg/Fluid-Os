@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,8 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.ecosystem.DcaPriceAlert
 import com.example.data.model.CryptoChartPoint
 import com.example.data.model.CryptoMarketQuote
 import com.example.data.model.CryptoTimeframe
@@ -63,6 +66,7 @@ import com.example.ui.theme.LocalFluidTokens
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Currency
 import java.util.Date
 import java.util.Locale
 
@@ -77,6 +81,12 @@ fun AssetDetailSheet(
     quote: CryptoMarketQuote?,
     chartPoints: List<CryptoChartPoint>,
     isLoadingChart: Boolean,
+    currencyCode: String = "USD",
+    fxRate: Double = 1.0,
+    priceAlerts: List<DcaPriceAlert> = emptyList(),
+    onAddPriceAlert: (symbol: String, targetPriceUsd: Double, above: Boolean) -> Unit = { _, _, _ -> },
+    onDeletePriceAlert: (String) -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     onTimeframeSelected: (CryptoTimeframe) -> Unit,
     onAddBuy: () -> Unit,
     onEditTransaction: (DcaTransaction) -> Unit,
@@ -86,10 +96,24 @@ fun AssetDetailSheet(
 ) {
     val tokens = LocalFluidTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val usdFmt = remember { NumberFormat.getCurrencyInstance(Locale.US) }
+    val safeRate = if (fxRate > 0.0) fxRate else 1.0
+    val displayLocale = remember(currencyCode) {
+        when (currencyCode.uppercase()) {
+            "EUR" -> Locale.GERMANY
+            "MXN" -> Locale.forLanguageTag("es-MX")
+            else -> Locale.US
+        }
+    }
+    val usdFmt = remember(currencyCode, displayLocale) {
+        NumberFormat.getCurrencyInstance(displayLocale).apply {
+            currency = Currency.getInstance(currencyCode.uppercase())
+        }
+    }
 
     var timeframe by remember { mutableStateOf(CryptoTimeframe.D1) }
     var scrubbed by remember { mutableStateOf<CryptoChartPoint?>(null) }
+    var alertTargetText by remember(holding.symbol) { mutableStateOf("") }
+    var alertAbove by remember(holding.symbol) { mutableStateOf(true) }
 
     val brandColor = remember(holding.colorHex) { parseHexColor(holding.colorHex) }
     val livePrice = quote?.priceUsd ?: holding.avgBuyPriceUsd
@@ -136,7 +160,7 @@ fun AssetDetailSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                Text(usdFmt.format(displayPrice), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text(usdFmt.format(displayPrice * safeRate), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -206,11 +230,104 @@ fun AssetDetailSheet(
             // 4-Metric Ledger Summary
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailMetric("Balance", formatQty(holding.quantity), Modifier.weight(1f))
-                DetailMetric("Valor", usdFmt.format(totalValue), Modifier.weight(1f))
+                DetailMetric("Valor", usdFmt.format(totalValue * safeRate), Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailMetric("Costo prom.", usdFmt.format(holding.avgBuyPriceUsd), Modifier.weight(1f))
-                DetailMetric("Ganancia", "${if (isUp) "+" else ""}${usdFmt.format(pnlUsd)}", Modifier.weight(1f), valueColor = pnlColor)
+                DetailMetric("Costo prom.", usdFmt.format(holding.avgBuyPriceUsd * safeRate), Modifier.weight(1f))
+                DetailMetric("Ganancia", "${if (isUp) "+" else ""}${usdFmt.format(pnlUsd * safeRate)}", Modifier.weight(1f), valueColor = pnlColor)
+            }
+
+            // Native Price Alerts Section
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (tokens.isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Outlined.NotificationsActive, null, tint = Color(0xFF7C3AED), modifier = Modifier.size(18.dp))
+                    Text("Alertas de precio ($currencyCode)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(true to "↑ Arriba", false to "↓ Abajo").forEach { (isAboveOpt, label) ->
+                        val sel = alertAbove == isAboveOpt
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 42.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (sel) Color(0xFF7C3AED) else Color(0xFF7C3AED).copy(alpha = 0.12f))
+                                .clickable { alertAbove = isAboveOpt },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) Color.White else Color(0xFF7C3AED)
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = alertTargetText,
+                        onValueChange = { alertTargetText = it },
+                        label = { Text("Objetivo ($currencyCode)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("dca_alert_target_input")
+                    )
+                    Button(
+                        onClick = {
+                            val entered = alertTargetText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                            if (entered > 0.0) {
+                                onRequestNotificationPermission()
+                                onAddPriceAlert(holding.symbol, entered / safeRate, alertAbove)
+                                alertTargetText = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                        modifier = Modifier.height(50.dp).testTag("dca_alert_add_button")
+                    ) {
+                        Text("Crear", fontWeight = FontWeight.Bold)
+                    }
+                }
+                val assetAlerts = priceAlerts.filter { it.symbol.equals(holding.symbol, ignoreCase = true) }
+                assetAlerts.forEach { alert ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF7C3AED).copy(alpha = 0.08f))
+                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${if (alert.above) "↑" else "↓"} ${usdFmt.format(alert.targetPriceUsd * safeRate)}" + if (alert.triggered) " · Disparada" else "",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IconButton(onClick = { onDeletePriceAlert(alert.id) }) {
+                            Icon(Icons.Outlined.Delete, contentDescription = "Eliminar alerta", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
 
             Button(
@@ -248,6 +365,7 @@ fun AssetDetailSheet(
                                 tx = tx,
                                 brandColor = brandColor,
                                 usdFmt = usdFmt,
+                                fxRate = safeRate,
                                 onClick = { onEditTransaction(tx) }
                             )
                         }

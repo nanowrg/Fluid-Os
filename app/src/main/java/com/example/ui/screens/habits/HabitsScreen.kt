@@ -1,5 +1,6 @@
 package com.example.ui.screens.habits
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,21 +14,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -36,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -52,10 +59,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ecosystem.HabitSchedulePref
 import com.example.data.model.HabitItem
 import com.example.data.model.HabitLog
 import com.example.data.model.todayDateKey
@@ -81,11 +91,26 @@ private val TIME_FILTERS = listOf(
     "NIGHT" to "Noche"
 )
 
+private val WEEKDAY_OPTIONS = listOf(
+    Calendar.MONDAY to "L",
+    Calendar.TUESDAY to "M",
+    Calendar.WEDNESDAY to "X",
+    Calendar.THURSDAY to "J",
+    Calendar.FRIDAY to "V",
+    Calendar.SATURDAY to "S",
+    Calendar.SUNDAY to "D"
+)
+
 @Composable
 fun HabitsScreen(
     selectedTab: HabitsTab,
     habits: List<HabitItem>,
     logs: List<HabitLog>,
+    habitSchedules: Map<String, HabitSchedulePref> = emptyMap(),
+    habitNotes: Map<String, String> = emptyMap(),
+    onSaveHabitSchedule: (habitId: String, HabitSchedulePref) -> Unit = { _, _ -> },
+    onSaveHabitNote: (habitId: String, dateKey: String, note: String) -> Unit = { _, _, _ -> },
+    onRequestNotificationPermission: () -> Unit = {},
     onAddHabit: (name: String, colorIndex: Int, targetPerWeek: Int, timeOfDay: String) -> Unit,
     onUpdateHabit: (HabitItem, name: String, colorIndex: Int, targetPerWeek: Int, timeOfDay: String, archived: Boolean) -> Unit,
     onDeleteHabit: (HabitItem) -> Unit,
@@ -96,9 +121,11 @@ fun HabitsScreen(
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
     val todayKey = remember { todayDateKey() }
+    val todayDayOfWeek = remember { Calendar.getInstance().get(Calendar.DAY_OF_WEEK) }
 
     var showHabitDialog by remember { mutableStateOf(false) }
     var editingHabit by remember { mutableStateOf<HabitItem?>(null) }
+    var noteDialogTarget by remember { mutableStateOf<Pair<HabitItem, String>?>(null) }
     var selectedTimeFilter by remember { mutableStateOf("ALL") }
     var selectedDateKey by remember { mutableStateOf(todayKey) }
     var heatmapHabitId by remember { mutableStateOf<String?>(null) }
@@ -181,40 +208,87 @@ fun HabitsScreen(
                 } else {
                     items(filtered, key = { it.id }) { habit ->
                         val hColor = HABIT_COLORS.getOrElse(habit.colorIndex.toInt()) { accent }
+                        val schedule = habitSchedules[habit.id] ?: HabitSchedulePref()
+                        val isScheduledToday = schedule.isScheduledOn(todayDayOfWeek)
                         val isDone = logs.any { it.habitId == habit.id && it.dateKey == todayKey && it.completed }
-                        val streak = computeHabitStreak(habit.id, logs)
+                        val noteToday = habitNotes["${habit.id}_$todayKey"].orEmpty()
+                        val streak = computeHabitStreak(habit.id, logs, schedule)
+                        val daysLabel = formatDaysSummary(schedule.daysOfWeek)
                         FluidCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(if (isDone) Modifier.border(1.dp, hColor.copy(alpha = 0.45f), RoundedCornerShape(22.dp)) else Modifier)
                                 .clickable { editingHabit = habit; showHabitDialog = true }
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                IconButton(onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleHabitForDate(habit.id, todayKey)
-                                }) {
-                                    Icon(
-                                        imageVector = if (isDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                        contentDescription = if (isDone) "Completado" else "Marcar completado",
-                                        tint = if (isDone) hColor else tokens.labelSecondary,
-                                        modifier = Modifier.size(28.dp)
-                                    )
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    IconButton(onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleHabitForDate(habit.id, todayKey)
+                                    }) {
+                                        Icon(
+                                            imageVector = if (isDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                            contentDescription = if (isDone) "Completado" else "Marcar completado",
+                                            tint = if (isDone) hColor else tokens.labelSecondary,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = habit.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isScheduledToday || isDone) MaterialTheme.colorScheme.onSurface else tokens.labelSecondary
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "$daysLabel · 🔥 $streak d" + if (!isScheduledToday) " · Descanso" else "",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.labelSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (schedule.reminderEnabled) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.NotificationsActive,
+                                                    contentDescription = "Recordatorio activo",
+                                                    tint = hColor,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { noteDialogTarget = habit to todayKey },
+                                        modifier = Modifier.testTag("habit_note_btn_${habit.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.StickyNote2,
+                                            contentDescription = "Nota diaria",
+                                            tint = if (noteToday.isNotBlank()) hColor else tokens.labelSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { editingHabit = habit; showHabitDialog = true }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = "Editar hábito", tint = tokens.labelSecondary)
+                                    }
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(habit.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                if (noteToday.isNotBlank()) {
                                     Text(
-                                        text = "${timeLabel(habit.timeOfDay)} · ${habit.targetPerWeek}/sem · 🔥 $streak d",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = tokens.labelSecondary
+                                        text = "“$noteToday”",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.labelSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = 52.dp, end = 12.dp, bottom = 4.dp)
                                     )
-                                }
-                                IconButton(onClick = { editingHabit = habit; showHabitDialog = true }) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = "Editar hábito", tint = tokens.labelSecondary)
                                 }
                             }
                         }
@@ -331,22 +405,40 @@ fun HabitsScreen(
                 items(activeHabits, key = { it.id }) { habit ->
                     val hc = HABIT_COLORS.getOrElse(habit.colorIndex.toInt()) { accent }
                     val done = logs.any { it.habitId == habit.id && it.dateKey == selectedDateKey && it.completed }
+                    val dayNote = habitNotes["${habit.id}_$selectedDateKey"].orEmpty()
                     FluidCard(modifier = Modifier.fillMaxWidth().clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onToggleHabitForDate(habit.id, selectedDateKey)
                     }) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                if (done) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = if (done) hc else tokens.labelSecondary
-                            )
-                            Text(habit.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text(if (done) "Hecho" else "Pendiente", style = MaterialTheme.typography.labelSmall, color = if (done) hc else tokens.labelSecondary)
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    if (done) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (done) hc else tokens.labelSecondary
+                                )
+                                Text(habit.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { noteDialogTarget = habit to selectedDateKey }) {
+                                    Icon(
+                                        Icons.Outlined.StickyNote2,
+                                        contentDescription = "Nota del día",
+                                        tint = if (dayNote.isNotBlank()) hc else tokens.labelSecondary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Text(if (done) "Hecho" else "Pendiente", style = MaterialTheme.typography.labelSmall, color = if (done) hc else tokens.labelSecondary)
+                            }
+                            if (dayNote.isNotBlank()) {
+                                Text(
+                                    text = "“$dayNote”",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.labelSecondary,
+                                    modifier = Modifier.padding(start = 34.dp, top = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -367,11 +459,11 @@ fun HabitsScreen(
                 logs.count { it.completed && keySet.contains(it.dateKey) && activeHabits.any { h -> h.id == it.habitId } }
             }
             val completionPct = (completedTotal.toFloat() / expectedTotal.toFloat()).coerceIn(0f, 1f)
-            val bestOverall = remember(activeHabits, logs) {
-                activeHabits.maxOfOrNull { computeBestHabitStreak(it.id, logs) } ?: 0
+            val bestOverall = remember(activeHabits, logs, habitSchedules) {
+                activeHabits.maxOfOrNull { computeBestHabitStreak(it.id, logs, habitSchedules[it.id] ?: HabitSchedulePref()) } ?: 0
             }
-            val currentBest = remember(activeHabits, logs) {
-                activeHabits.maxOfOrNull { computeHabitStreak(it.id, logs) } ?: 0
+            val currentBest = remember(activeHabits, logs, habitSchedules) {
+                activeHabits.maxOfOrNull { computeHabitStreak(it.id, logs, habitSchedules[it.id] ?: HabitSchedulePref()) } ?: 0
             }
             val ranking = remember(activeHabits, logs, dateKeysRange) {
                 val keySet = dateKeysRange.toSet()
@@ -488,11 +580,15 @@ fun HabitsScreen(
     if (showHabitDialog) {
         HabitEditorDialog(
             existing = editingHabit,
-            onSave = { name, colorIdx, target, time ->
+            existingSchedule = editingHabit?.let { habitSchedules[it.id] } ?: HabitSchedulePref(),
+            onSave = { name, colorIdx, target, time, schedulePref ->
                 if (editingHabit == null) {
                     onAddHabit(name, colorIdx, target, time)
                 } else {
-                    onUpdateHabit(editingHabit!!, name, colorIdx, target, time, editingHabit!!.archived)
+                    val targetHabit = editingHabit!!
+                    onUpdateHabit(targetHabit, name, colorIdx, schedulePref.daysOfWeek.size.coerceIn(1, 7), time, targetHabit.archived)
+                    if (schedulePref.reminderEnabled) onRequestNotificationPermission()
+                    onSaveHabitSchedule(targetHabit.id, schedulePref)
                 }
                 showHabitDialog = false
                 editingHabit = null
@@ -514,26 +610,48 @@ fun HabitsScreen(
             onDismiss = { showHabitDialog = false; editingHabit = null }
         )
     }
+
+    noteDialogTarget?.let { (habit, dk) ->
+        HabitNoteDialog(
+            habitName = habit.name,
+            dateKey = dk,
+            initialNote = habitNotes["${habit.id}_$dk"].orEmpty(),
+            onSave = { text ->
+                onSaveHabitNote(habit.id, dk, text)
+                noteDialogTarget = null
+            },
+            onDismiss = { noteDialogTarget = null }
+        )
+    }
 }
 
 @Composable
 private fun HabitEditorDialog(
     existing: HabitItem?,
-    onSave: (name: String, colorIndex: Int, targetPerWeek: Int, timeOfDay: String) -> Unit,
+    existingSchedule: HabitSchedulePref,
+    onSave: (name: String, colorIndex: Int, targetPerWeek: Int, timeOfDay: String, schedule: HabitSchedulePref) -> Unit,
     onArchive: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
     var colorIdx by remember(existing?.id) { mutableIntStateOf(existing?.colorIndex?.toInt() ?: 0) }
     var target by remember(existing?.id) { mutableIntStateOf(existing?.targetPerWeek?.toInt() ?: 7) }
     var timeOfDay by remember(existing?.id) { mutableStateOf(existing?.timeOfDay ?: "ANY") }
+    var selectedDays by remember(existing?.id) { mutableStateOf(existingSchedule.daysOfWeek.ifEmpty { HabitSchedulePref.ALL_WEEK_DAYS }) }
+    var reminderEnabled by remember(existing?.id) { mutableStateOf(existingSchedule.reminderEnabled) }
+    var reminderHour by remember(existing?.id) { mutableIntStateOf(existingSchedule.reminderHour) }
+    var reminderMinute by remember(existing?.id) { mutableIntStateOf(existingSchedule.reminderMinute) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "Nuevo hábito" else "Editar hábito") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Momento del día", style = MaterialTheme.typography.labelSmall)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -562,11 +680,80 @@ private fun HabitEditorDialog(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Meta semanal: $target días", style = MaterialTheme.typography.labelMedium)
-                    Row {
-                        TextButton(onClick = { if (target > 1) target-- }) { Text("−") }
-                        TextButton(onClick = { if (target < 7) target++ }) { Text("+") }
+                if (existing != null) {
+                    Text("Días programados (la racha respeta descansos)", style = MaterialTheme.typography.labelSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        WEEKDAY_OPTIONS.forEach { (calDay, label) ->
+                            val sel = calDay in selectedDays
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sel) Color(0xFF5856D6) else Color(0xFF5856D6).copy(alpha = 0.12f))
+                                    .clickable {
+                                        val next = if (sel && selectedDays.size > 1) selectedDays - calDay else selectedDays + calDay
+                                        selectedDays = next
+                                        target = next.size
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sel) Color.White else Color(0xFF5856D6)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Recordatorio diario", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = reminderEnabled, onCheckedChange = { reminderEnabled = it })
+                    }
+                    if (reminderEnabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, h, min -> reminderHour = h; reminderMinute = min },
+                                        reminderHour,
+                                        reminderMinute,
+                                        true
+                                    ).show()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Hora del aviso", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                String.format(Locale.US, "%02d:%02d", reminderHour, reminderMinute),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF5856D6)
+                            )
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text("Meta semanal: $target días", style = MaterialTheme.typography.labelMedium)
+                        Row {
+                            TextButton(onClick = { if (target > 1) target-- }) { Text("−") }
+                            TextButton(onClick = { if (target < 7) target++ }) { Text("+") }
+                        }
                     }
                 }
                 if (onArchive != null || onDelete != null) {
@@ -590,7 +777,22 @@ private fun HabitEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (name.isNotBlank()) onSave(name.trim(), colorIdx, target, timeOfDay) }) {
+            TextButton(onClick = {
+                if (name.isNotBlank()) {
+                    onSave(
+                        name.trim(),
+                        colorIdx,
+                        target,
+                        timeOfDay,
+                        HabitSchedulePref(
+                            daysOfWeek = selectedDays,
+                            reminderEnabled = reminderEnabled,
+                            reminderHour = reminderHour,
+                            reminderMinute = reminderMinute
+                        )
+                    )
+                }
+            }) {
                 Text("Guardar")
             }
         },
@@ -598,41 +800,86 @@ private fun HabitEditorDialog(
     )
 }
 
-private fun timeLabel(raw: String): String = when (raw.uppercase()) {
-    "MORNING" -> "Mañana"
-    "AFTERNOON" -> "Tarde"
-    "NIGHT" -> "Noche"
-    else -> "Todo el día"
+@Composable
+private fun HabitNoteDialog(
+    habitName: String,
+    dateKey: String,
+    initialNote: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember(habitName, dateKey) { mutableStateOf(initialNote) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nota · $habitName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(dateKey, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(240) },
+                    label = { Text("¿Cómo te sentiste o qué lograste?") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text.trim()) }) { Text("Guardar") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
 }
 
-private fun computeHabitStreak(habitId: String, logs: List<HabitLog>): Int {
+private fun formatDaysSummary(days: Set<Int>): String {
+    if (days.isEmpty() || days.size >= 7) return "Diario"
+    return WEEKDAY_OPTIONS.filter { it.first in days }.joinToString("·") { it.second }
+}
+
+private fun computeHabitStreak(
+    habitId: String,
+    logs: List<HabitLog>,
+    schedule: HabitSchedulePref = HabitSchedulePref()
+): Int {
     val done = logs.filter { it.habitId == habitId && it.completed }.map { it.dateKey }.toSet()
     val cal = Calendar.getInstance()
     var streak = 0
     for (i in 0 until 365) {
         val dk = todayDateKey(cal.timeInMillis)
-        if (done.contains(dk)) streak++ else if (i > 0) break
+        val scheduled = schedule.isScheduledOn(cal.get(Calendar.DAY_OF_WEEK))
+        if (done.contains(dk)) {
+            streak++
+        } else if (i > 0 && scheduled) {
+            break
+        }
         cal.add(Calendar.DAY_OF_YEAR, -1)
     }
     return streak
 }
 
-private fun computeBestHabitStreak(habitId: String, logs: List<HabitLog>): Int {
-    val sorted = logs.filter { it.habitId == habitId && it.completed }.map { it.dateKey }.distinct().sorted()
-    if (sorted.isEmpty()) return 0
-    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    var best = 1
-    var run = 1
-    for (i in 1 until sorted.size) {
-        val prev = fmt.parse(sorted[i - 1])?.time ?: continue
-        val curr = fmt.parse(sorted[i])?.time ?: continue
-        val diffDays = kotlin.math.round((curr - prev) / 86_400_000.0).toLong()
-        if (diffDays == 1L) {
+private fun computeBestHabitStreak(
+    habitId: String,
+    logs: List<HabitLog>,
+    schedule: HabitSchedulePref = HabitSchedulePref()
+): Int {
+    val done = logs.filter { it.habitId == habitId && it.completed }.map { it.dateKey }.toSet()
+    if (done.isEmpty()) return 0
+    val cal = Calendar.getInstance()
+    var best = 0
+    var run = 0
+    for (i in 0 until 365) {
+        val dk = todayDateKey(cal.timeInMillis)
+        val scheduled = schedule.isScheduledOn(cal.get(Calendar.DAY_OF_WEEK))
+        if (done.contains(dk)) {
             run++
             if (run > best) best = run
-        } else {
-            run = 1
+        } else if (scheduled && run > 0) {
+            run = 0
         }
+        cal.add(Calendar.DAY_OF_YEAR, -1)
     }
     return best
 }

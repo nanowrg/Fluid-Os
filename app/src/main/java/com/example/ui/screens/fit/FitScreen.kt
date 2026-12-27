@@ -1,6 +1,8 @@
 package com.example.ui.screens.fit
 
 import androidx.compose.runtime.Composable
+import com.example.data.ecosystem.RoutineReminderConfig
+import com.example.data.ecosystem.WaterReminderConfig
 import com.example.data.fit.WaterQuickPrefs
 import com.example.data.model.FitFast
 import com.example.data.model.FitRoutineLog
@@ -25,6 +27,12 @@ fun FitScreen(
     waterPrefs: WaterQuickPrefs,
     smokeConfig: FitSmokeConfig?,
     smokeDays: List<FitSmokeDay>,
+    routineReminder: RoutineReminderConfig = RoutineReminderConfig(),
+    waterReminder: WaterReminderConfig = WaterReminderConfig(),
+    confirmEndFastTrigger: Long = 0L,
+    onConfirmEndFastConsumed: () -> Unit = {},
+    onUpdateRoutineReminder: (RoutineReminderConfig) -> Unit = {},
+    onUpdateWaterReminder: (WaterReminderConfig) -> Unit = {},
     onToggleRoutineSession: (dateKey: String, routineId: String, isMorning: Boolean) -> Unit,
     onStartFast: (targetHours: Long, startMillis: Long) -> Unit,
     onUpdateFast: (fast: FitFast, startMillis: Long, endMillis: Long, targetHours: Long) -> Unit,
@@ -46,11 +54,16 @@ fun FitScreen(
         FitTab.WORKOUT -> FitRoutineTab(
             routineLogs = routineLogs,
             accentColor = accent,
+            routineReminder = routineReminder,
+            onUpdateRoutineReminder = onUpdateRoutineReminder,
+            onRequestNotificationPermission = onRequestNotificationPermission,
             onToggleSession = onToggleRoutineSession
         )
         FitTab.FASTING -> FitFastingTab(
             fasts = fasts,
             accentColor = accent,
+            confirmEndFastTrigger = confirmEndFastTrigger,
+            onConfirmEndFastConsumed = onConfirmEndFastConsumed,
             onStartFast = onStartFast,
             onUpdateFast = onUpdateFast,
             onFinishFast = onFinishFast,
@@ -62,6 +75,9 @@ fun FitScreen(
             waterEntries = waterEntries,
             waterPrefs = waterPrefs,
             accentColor = accent,
+            waterReminder = waterReminder,
+            onUpdateWaterReminder = onUpdateWaterReminder,
+            onRequestNotificationPermission = onRequestNotificationPermission,
             onAddIntake = onAddWaterIntake,
             onUpdateEntry = onUpdateWaterEntry,
             onDeleteEntry = onDeleteWaterEntry,

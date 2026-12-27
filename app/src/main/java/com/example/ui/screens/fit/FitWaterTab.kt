@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,10 +35,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.ecosystem.WaterReminderConfig
 import com.example.data.fit.WaterQuickPrefs
 import com.example.data.model.FitWaterEntry
 import com.example.data.model.FitWaterLog
@@ -74,6 +79,9 @@ fun FitWaterTab(
     waterEntries: List<FitWaterEntry>,
     waterPrefs: WaterQuickPrefs,
     accentColor: Color,
+    waterReminder: WaterReminderConfig = WaterReminderConfig(),
+    onUpdateWaterReminder: (WaterReminderConfig) -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     onAddIntake: (ml: Long, dateKey: String) -> Unit,
     onUpdateEntry: (FitWaterEntry, newMl: Long, newTimeMillis: Long) -> Unit,
     onDeleteEntry: (FitWaterEntry) -> Unit,
@@ -88,6 +96,7 @@ fun FitWaterTab(
     var selectedDateKey by remember { mutableStateOf(todayKey) }
     var showGoalDialog by remember { mutableStateOf(false) }
     var showPresetsDialog by remember { mutableStateOf(false) }
+    var showReminderDialog by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<FitWaterEntry?>(null) }
 
     val dayEntries = remember(waterEntries, selectedDateKey) {
@@ -160,6 +169,16 @@ fun FitWaterTab(
                     )
                 }
                 Row {
+                    IconButton(
+                        onClick = { showReminderDialog = true },
+                        modifier = Modifier.testTag("fit_water_reminder_button")
+                    ) {
+                        Icon(
+                            imageVector = if (waterReminder.enabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone,
+                            contentDescription = "Recordatorios de agua",
+                            tint = if (waterReminder.enabled) accentColor else tokens.labelSecondary
+                        )
+                    }
                     IconButton(onClick = { showPresetsDialog = true }) {
                         Icon(Icons.Outlined.Tune, contentDescription = "Editar botones rápidos", tint = accentColor)
                     }
@@ -398,6 +417,19 @@ fun FitWaterTab(
             onDismiss = { editingEntry = null }
         )
     }
+
+    if (showReminderDialog) {
+        WaterReminderDialog(
+            config = waterReminder,
+            accentColor = accentColor,
+            onSave = { updated ->
+                if (updated.enabled) onRequestNotificationPermission()
+                onUpdateWaterReminder(updated)
+                showReminderDialog = false
+            },
+            onDismiss = { showReminderDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -520,6 +552,86 @@ private fun EditWaterEntryDialog(entry: FitWaterEntry, onSave: (Long, Long) -> U
             TextButton(onClick = {
                 val liters = litersText.replace(",", ".").toDoubleOrNull() ?: (entry.ml / 1000.0)
                 onSave((liters * 1000.0).toLong().coerceIn(10L, 5000L), selectedTimeMillis)
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun WaterReminderDialog(
+    config: WaterReminderConfig,
+    accentColor: Color,
+    onSave: (WaterReminderConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var enabled by remember(config) { mutableStateOf(config.enabled) }
+    var intervalHours by remember(config) { mutableIntStateOf(config.intervalHours) }
+    var startHour by remember(config) { mutableIntStateOf(config.startHour) }
+    var endHour by remember(config) { mutableIntStateOf(config.endHour) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Recordatorios de agua") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Activar avisos periódicos", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                }
+                Text("Frecuencia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1, 2, 3, 4).forEach { hrs ->
+                        val sel = intervalHours == hrs
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 42.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (sel) accentColor else accentColor.copy(alpha = 0.12f))
+                                .clickable { intervalHours = hrs },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${hrs}h",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) Color.White else accentColor
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Desde: ${String.format(Locale.US, "%02d:00", startHour)}", style = MaterialTheme.typography.bodyMedium)
+                    Row {
+                        TextButton(onClick = { if (startHour > 5) startHour-- }) { Text("−") }
+                        TextButton(onClick = { if (startHour < endHour - 2) startHour++ }) { Text("+") }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hasta: ${String.format(Locale.US, "%02d:00", endHour)}", style = MaterialTheme.typography.bodyMedium)
+                    Row {
+                        TextButton(onClick = { if (endHour > startHour + 2) endHour-- }) { Text("−") }
+                        TextButton(onClick = { if (endHour < 23) endHour++ }) { Text("+") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(WaterReminderConfig(enabled = enabled, intervalHours = intervalHours, startHour = startHour, endHour = endHour))
             }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }

@@ -83,6 +83,8 @@ import kotlin.math.max
 fun FitFastingTab(
     fasts: List<FitFast>,
     accentColor: Color,
+    confirmEndFastTrigger: Long = 0L,
+    onConfirmEndFastConsumed: () -> Unit = {},
     onStartFast: (targetHours: Long, startMillis: Long) -> Unit,
     onUpdateFast: (fast: FitFast, startMillis: Long, endMillis: Long, targetHours: Long) -> Unit,
     onFinishFast: (FitFast) -> Unit,
@@ -108,6 +110,14 @@ fun FitFastingTab(
     var selectedPresetHours by remember { mutableLongStateOf(16L) }
     var editingFast by remember { mutableStateOf<FitFast?>(null) }
     var selectedDateKey by remember { mutableStateOf(todayDateKey()) }
+    var showConfirmEndFastDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(confirmEndFastTrigger, activeFast?.id) {
+        if (confirmEndFastTrigger > 0L && activeFast != null) {
+            showConfirmEndFastDialog = true
+            onConfirmEndFastConsumed()
+        }
+    }
 
     val elapsedMs = if (activeFast != null) (nowMillis - activeFast.startMillis).coerceAtLeast(0L) else 0L
     val elapsedHours = elapsedMs / 3_600_000.0
@@ -500,6 +510,33 @@ fun FitFastingTab(
                 editingFast = null
             },
             onDismiss = { editingFast = null }
+        )
+    }
+
+    if (showConfirmEndFastDialog && activeFast != null) {
+        AlertDialog(
+            onDismissRequest = { showConfirmEndFastDialog = false },
+            title = { Text("¿Finalizar ayuno?") },
+            text = {
+                Text(
+                    "Llevas ${formatHms(elapsedMs)} de tu meta de ${activeFast.targetHours} h. ¿Deseas guardar y terminar este ayuno?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirmEndFastDialog = false
+                        onFinishFast(activeFast)
+                    }
+                ) {
+                    Text("Finalizar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmEndFastDialog = false }) {
+                    Text("Continuar ayuno")
+                }
+            }
         )
     }
 }

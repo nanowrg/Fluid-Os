@@ -172,7 +172,8 @@ class FastingNotificationHelper(private val context: Context) {
         val maxMinutes = (targetHours.coerceAtLeast(1L) * 60L).toInt()
         val elapsedMinutes = (elapsedMs / 60_000L).toInt().coerceIn(0, maxMinutes)
 
-        val openPending = buildOpenFastingPendingIntent(ONGOING_NOTIFICATION_ID)
+        val openPending = buildOpenFastingPendingIntent(ONGOING_NOTIFICATION_ID, confirmEnd = false)
+        val endConfirmPending = buildOpenFastingPendingIntent(END_CONFIRM_REQ_CODE, confirmEnd = true)
         val deletePending = PendingIntent.getBroadcast(
             appContext,
             REPOST_REQ_CODE,
@@ -200,7 +201,7 @@ class FastingNotificationHelper(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, if (reachedGoal) "Finalizar" else "Ver ayuno", openPending)
+            .addAction(0, "Finalizar ayuno", endConfirmPending)
             .setDeleteIntent(deletePending)
             .setContentIntent(openPending)
             .build()
@@ -268,10 +269,13 @@ class FastingNotificationHelper(private val context: Context) {
         syncOngoingFastNotification(saved.fastId, saved.startMillis, saved.targetHours)
     }
 
-    private fun buildOpenFastingPendingIntent(reqCode: Int): PendingIntent {
+    private fun buildOpenFastingPendingIntent(reqCode: Int, confirmEnd: Boolean = false): PendingIntent {
         val openIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_OPEN_FASTING, true)
+            if (confirmEnd) {
+                putExtra(MainActivity.EXTRA_CONFIRM_END_FAST, true)
+            }
         }
         return PendingIntent.getActivity(
             appContext,
@@ -301,6 +305,7 @@ class FastingNotificationHelper(private val context: Context) {
         const val DONE_NOTIFICATION_ID = 44011
         private const val COMPLETION_ALARM_REQ_CODE = 44012
         private const val REPOST_REQ_CODE = 44013
+        private const val END_CONFIRM_REQ_CODE = 44014
 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

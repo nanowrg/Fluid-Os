@@ -74,6 +74,7 @@ import com.example.data.model.EquityTimeframe
 import com.example.ui.components.PulsingHaloDot
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Currency
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -107,11 +108,26 @@ fun DcaConceptHeroCard(
     onToggleLedger: () -> Unit,
     onRefreshPrices: () -> Unit,
     onSyncBitget: () -> Unit,
+    currencyCode: String = "USD",
+    fxRate: Double = 1.0,
     modifier: Modifier = Modifier
 ) {
-    val usdFmt = remember { NumberFormat.getCurrencyInstance(Locale.US) }
-    val compactFmt = remember {
-        NumberFormat.getCurrencyInstance(Locale.US).apply {
+    val safeRate = if (fxRate > 0.0) fxRate else 1.0
+    val displayLocale = remember(currencyCode) {
+        when (currencyCode.uppercase()) {
+            "EUR" -> Locale.GERMANY
+            "MXN" -> Locale.forLanguageTag("es-MX")
+            else -> Locale.US
+        }
+    }
+    val usdFmt = remember(currencyCode, displayLocale) {
+        NumberFormat.getCurrencyInstance(displayLocale).apply {
+            currency = Currency.getInstance(currencyCode.uppercase())
+        }
+    }
+    val compactFmt = remember(currencyCode, displayLocale) {
+        NumberFormat.getCurrencyInstance(displayLocale).apply {
+            currency = Currency.getInstance(currencyCode.uppercase())
             maximumFractionDigits = 0
         }
     }
@@ -462,7 +478,7 @@ fun DcaConceptHeroCard(
 
             // Main Hero Balance Readout
             AnimatedContent(
-                targetState = usdFmt.format(displayEquity),
+                targetState = usdFmt.format(displayEquity * safeRate),
                 transitionSpec = {
                     (fadeIn(tween(240)) + slideInVertically { if (isProfit) it / 4 else -it / 4 }) togetherWith
                         (fadeOut(tween(160)) + slideOutVertically { if (isProfit) -it / 4 else it / 4 })
@@ -503,7 +519,7 @@ fun DcaConceptHeroCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "${if (isProfit) "+" else ""}${usdFmt.format(deltaUsd)} (${String.format(Locale.US, "%.2f%%", deltaPct)})",
+                            text = "${if (isProfit) "+" else ""}${usdFmt.format(deltaUsd * safeRate)} (${String.format(Locale.US, "%.2f%%", deltaPct)})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -570,13 +586,13 @@ fun DcaConceptHeroCard(
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = compactFmt.format(maxVal),
+                            text = compactFmt.format(maxVal * safeRate),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = Color.White.copy(alpha = 0.50f)
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
-                            text = compactFmt.format(minVal),
+                            text = compactFmt.format(minVal * safeRate),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = Color.White.copy(alpha = 0.50f)
                         )
@@ -626,7 +642,7 @@ fun DcaConceptHeroCard(
                             .background(costLineLavender.copy(alpha = 0.75f), RoundedCornerShape(50))
                     )
                     Text(
-                        text = "Invertido: ${usdFmt.format(displayCost)}",
+                        text = "Invertido: ${usdFmt.format(displayCost * safeRate)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White.copy(alpha = 0.88f)

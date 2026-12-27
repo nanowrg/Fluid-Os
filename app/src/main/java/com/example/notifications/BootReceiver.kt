@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED -> {
                 ReminderScheduler(context).rescheduleAllFromStore()
                 FastingNotificationHelper(context).restoreFromPersistedState()
+                EcosystemReminderScheduler(context).syncAllFromPrefs()
             }
         }
     }

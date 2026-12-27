@@ -56,6 +56,7 @@ fun FluidAppSwitcherOverlay(
     activeApp: FluidMiniApp,
     summary: EcosystemSummary,
     onSelectApp: (FluidMiniApp) -> Unit,
+    onOpenOverview: () -> Unit = {},
     onDismiss: () -> Unit,
     topOffsetDp: Int = 62
 ) {
@@ -128,13 +129,34 @@ fun FluidAppSwitcherOverlay(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "ECOSISTEMA FLUID OS",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.labelSecondary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "ECOSISTEMA FLUID OS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.labelSecondary
+                        )
+                        Text(
+                            text = "Resumen",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.accentSolid,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenOverview()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("app_switcher_open_overview")
+                        )
+                    }
 
                     FluidMiniApp.entries.forEach { app ->
                         val isSelected = app == activeApp

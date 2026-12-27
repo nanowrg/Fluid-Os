@@ -69,6 +69,7 @@ object NotificationPermissionHelper {
     fun readSnapshot(context: Context): SystemPermissionSnapshot {
         ReminderReceiver.ensureChannel(context)
         FastingNotificationHelper.ensureChannels(context)
+        EcosystemReminderScheduler.ensureChannels(context)
         val postGranted = hasRuntimePostNotifications(context)
         val sysEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
         val voiceAvailable = runCatching {

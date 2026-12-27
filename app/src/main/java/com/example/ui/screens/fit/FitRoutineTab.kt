@@ -1,5 +1,7 @@
 package com.example.ui.screens.fit
 
+import android.app.TimePickerDialog
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,18 +27,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.ecosystem.RoutineReminderConfig
 import com.example.data.fit.FitRoutinePresets
 import com.example.data.fit.FixedRoutinePreset
 import com.example.data.fit.RoutineSession
@@ -61,12 +79,17 @@ import com.example.ui.components.CalendarHeatmapCard
 import com.example.ui.components.FluidCard
 import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.theme.LocalFluidTokens
+import kotlinx.coroutines.delay
 import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun FitRoutineTab(
     routineLogs: List<FitRoutineLog>,
     accentColor: Color,
+    routineReminder: RoutineReminderConfig = RoutineReminderConfig(),
+    onUpdateRoutineReminder: (RoutineReminderConfig) -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     onToggleSession: (dateKey: String, routineId: String, isMorning: Boolean) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
@@ -76,6 +99,7 @@ fun FitRoutineTab(
 
     var selectedDateKey by remember { mutableStateOf(todayKey) }
     var readerRoutinePair by remember { mutableStateOf<Pair<FixedRoutinePreset, Boolean>?>(null) }
+    var showReminderDialog by remember { mutableStateOf(false) }
 
     val scheduledRoutine = remember(selectedDateKey) { FitRoutinePresets.scheduledForDateKey(selectedDateKey) }
     val dayName = remember(selectedDateKey) { FitRoutinePresets.dayNameSpanish(selectedDateKey) }
@@ -111,22 +135,38 @@ fun FitRoutineTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Rutina híbrida",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.heroTextColor
-                )
-                Text(
-                    text = if (scheduledRoutine != null) {
-                        "$dayName ($selectedDateKey) · ${scheduledRoutine.shortLabel}"
-                    } else {
-                        "$dayName ($selectedDateKey) · Descanso activo"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.labelSecondary
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Rutina híbrida",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.heroTextColor
+                    )
+                    Text(
+                        text = if (scheduledRoutine != null) {
+                            "$dayName ($selectedDateKey) · ${scheduledRoutine.shortLabel}"
+                        } else {
+                            "$dayName ($selectedDateKey) · Descanso activo"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.labelSecondary
+                    )
+                }
+                IconButton(
+                    onClick = { showReminderDialog = true },
+                    modifier = Modifier.testTag("fit_routine_reminder_button")
+                ) {
+                    Icon(
+                        imageVector = if (routineReminder.enabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone,
+                        contentDescription = "Recordatorios de rutina",
+                        tint = if (routineReminder.enabled) accentColor else tokens.labelSecondary
+                    )
+                }
             }
         }
 
@@ -323,6 +363,19 @@ fun FitRoutineTab(
                 }
             },
             onDismiss = { readerRoutinePair = null }
+        )
+    }
+
+    if (showReminderDialog) {
+        RoutineReminderDialog(
+            config = routineReminder,
+            accentColor = accentColor,
+            onSave = { updated ->
+                if (updated.enabled) onRequestNotificationPermission()
+                onUpdateRoutineReminder(updated)
+                showReminderDialog = false
+            },
+            onDismiss = { showReminderDialog = false }
         )
     }
 }
@@ -549,9 +602,17 @@ private fun FullScreenRoutineReaderDialog(
                     }
                 }
 
+                // Integrated rest / stopwatch timer bar
+                RoutineTimerBar(
+                    accentColor = accentColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
@@ -665,6 +726,273 @@ private fun FullScreenRoutineReaderDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RoutineTimerBar(
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalFluidTokens.current
+    val haptic = LocalHapticFeedback.current
+    val presets = remember { listOf(30, 45, 60, 90, 120) }
+
+    var isStopwatch by remember { mutableStateOf(false) }
+    var presetSeconds by remember { mutableIntStateOf(60) }
+    var remainingSeconds by remember { mutableIntStateOf(60) }
+    var elapsedSeconds by remember { mutableLongStateOf(0L) }
+    var isRunning by remember { mutableStateOf(false) }
+    var finishedPulse by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isRunning, isStopwatch, presetSeconds) {
+        while (isRunning) {
+            delay(1000L)
+            if (isStopwatch) {
+                elapsedSeconds++
+            } else {
+                if (remainingSeconds > 1) {
+                    remainingSeconds--
+                } else {
+                    remainingSeconds = 0
+                    isRunning = false
+                    finishedPulse = true
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+        }
+    }
+
+    val progress by animateFloatAsState(
+        targetValue = if (isStopwatch) {
+            ((elapsedSeconds % 60L) / 60f).coerceIn(0f, 1f)
+        } else {
+            (remainingSeconds.toFloat() / presetSeconds.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        },
+        label = "routineTimerProgress"
+    )
+
+    val displayTime = if (isStopwatch) {
+        String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60L, elapsedSeconds % 60L)
+    } else {
+        String.format(Locale.US, "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60)
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (finishedPulse) accentColor.copy(alpha = 0.24f)
+                else if (tokens.isDark) Color.White.copy(alpha = 0.06f)
+                else accentColor.copy(alpha = 0.08f)
+            )
+            .border(
+                1.dp,
+                if (isRunning || finishedPulse) accentColor.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.18f),
+                RoundedCornerShape(18.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("fit_routine_timer_bar"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Outlined.Timer, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
+                Column {
+                    Text(
+                        text = if (isStopwatch) "CRONÓMETRO" else if (finishedPulse) "¡TIEMPO!" else "DESCANSO",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                    Text(
+                        text = displayTime,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            isRunning = false
+                            finishedPulse = false
+                            isStopwatch = !isStopwatch
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isStopwatch) "Descanso" else "Crono",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        isRunning = false
+                        finishedPulse = false
+                        if (isStopwatch) elapsedSeconds = 0L else remainingSeconds = presetSeconds
+                    },
+                    modifier = Modifier.testTag("fit_routine_timer_reset")
+                ) {
+                    Icon(Icons.Outlined.Replay, contentDescription = "Reiniciar temporizador", tint = tokens.labelSecondary)
+                }
+                Surface(
+                    onClick = {
+                        finishedPulse = false
+                        if (!isStopwatch && remainingSeconds <= 0) remainingSeconds = presetSeconds
+                        isRunning = !isRunning
+                    },
+                    shape = CircleShape,
+                    color = accentColor,
+                    modifier = Modifier.size(48.dp).testTag("fit_routine_timer_play_pause")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isRunning) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            contentDescription = if (isRunning) "Pausar" else "Iniciar",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        LinearProgressIndicator(
+            progress = { progress },
+            color = accentColor,
+            trackColor = accentColor.copy(alpha = 0.16f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+        )
+
+        if (!isStopwatch) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(presets) { secs ->
+                    val selected = presetSeconds == secs
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 34.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) accentColor else accentColor.copy(alpha = 0.12f))
+                            .clickable {
+                                isRunning = false
+                                finishedPulse = false
+                                presetSeconds = secs
+                                remainingSeconds = secs
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${secs}s",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.White else accentColor
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoutineReminderDialog(
+    config: RoutineReminderConfig,
+    accentColor: Color,
+    onSave: (RoutineReminderConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var enabled by remember(config) { mutableStateOf(config.enabled) }
+    var mHour by remember(config) { mutableIntStateOf(config.morningHour) }
+    var mMin by remember(config) { mutableIntStateOf(config.morningMinute) }
+    var aHour by remember(config) { mutableIntStateOf(config.afternoonHour) }
+    var aMin by remember(config) { mutableIntStateOf(config.afternoonMinute) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Recordatorios de rutina") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Activar avisos diarios", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                }
+                RoutineTimeRow(
+                    label = "Bloque mañana",
+                    time = String.format(Locale.US, "%02d:%02d", mHour, mMin),
+                    accentColor = accentColor,
+                    onClick = {
+                        TimePickerDialog(context, { _, h, min -> mHour = h; mMin = min }, mHour, mMin, true).show()
+                    }
+                )
+                RoutineTimeRow(
+                    label = "Bloque tarde",
+                    time = String.format(Locale.US, "%02d:%02d", aHour, aMin),
+                    accentColor = accentColor,
+                    onClick = {
+                        TimePickerDialog(context, { _, h, min -> aHour = h; aMin = min }, aHour, aMin, true).show()
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(
+                    RoutineReminderConfig(
+                        enabled = enabled,
+                        morningHour = mHour,
+                        morningMinute = mMin,
+                        afternoonHour = aHour,
+                        afternoonMinute = aMin
+                    )
+                )
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun RoutineTimeRow(label: String, time: String, accentColor: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(time, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = accentColor)
     }
 }
 

@@ -28,5 +28,13 @@
     <string name="shortcut_new_idea_long">Capturar nueva idea</string>
     <string name="shortcut_voice_idea_short">Dictar idea</string>
     <string name="shortcut_voice_idea_long">Dictar una idea por voz</string>
+    <string name="shortcut_fit_short">Fit / Ayuno</string>
+    <string name="shortcut_fit_long">Abrir Fluid Fit y ayuno</string>
+    <string name="shortcut_habits_short">Hábitos</string>
+    <string name="shortcut_habits_long">Abrir hábitos diarios</string>
+    <string name="shortcut_dca_short">DCA Spot</string>
+    <string name="shortcut_dca_long">Abrir Fluid Ledger DCA</string>
+    <string name="eco_widget_title">Fluid OS · Resumen de hoy</string>
+    <string name="eco_widget_description">Muestra tu ayuno, agua, hábitos, rutina e ideas pendientes</string>
     <string name="tile_capture_label">Capturar idea</string>
 </resources>

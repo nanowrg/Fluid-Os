@@ -141,7 +141,9 @@ import com.example.data.repository.NetworkConnectivityObserver
 import com.example.notifications.ReminderScheduler
 import com.example.tasks.GoogleTasksSyncManager
 import com.example.ui.components.AttachmentViewerDialog
-import com.example.ui.components.EnergyCheckInSheet
+import com.example.ui.components.DailyCrossMetricDay
+import com.example.ui.components.EcosystemDashboardData
+import com.example.ui.components.EcosystemOverviewOverlay
 import com.example.ui.components.FluidBackdrop
 import com.example.ui.components.FocusModePickerSheet
 import com.example.ui.components.FocusTarget
@@ -156,17 +158,24 @@ import com.example.viewmodel.ActiveFocusSession
 import com.example.viewmodel.AttachmentAnalysisUiState
 import com.example.viewmodel.FluidViewModel
 import com.example.viewmodel.FocusMode
+import com.example.widget.EcosystemWidgetCache
+import com.example.widget.EcosystemWidgetSnapshot
+import com.example.widget.FluidEcosystemWidgetProvider
 import com.example.widget.FluidIdeasWidgetProvider
 import com.example.widget.WidgetSnapshotCache
 import com.example.data.crypto.BitgetApiKeyStore
 import com.example.data.crypto.BitgetSpotClient
 import com.example.data.crypto.CryptoMarketService
 import com.example.data.crypto.DcaEquityHistoryStore
+import com.example.data.ecosystem.DcaPriceAlert
+import com.example.data.ecosystem.EcosystemPrefsStore
 import com.example.data.fit.FitPrefsStore
 import com.example.data.model.EcosystemSummary
+import com.example.data.model.PriorityLevel
 import com.example.data.model.todayDateKey
 import com.example.data.repository.EcosystemGuestStore
 import com.example.data.repository.EcosystemRepository
+import com.example.notifications.EcosystemReminderScheduler
 import com.example.notifications.FastingNotificationHelper
 import com.example.notifications.NotificationPermissionHelper
 import com.example.ui.components.FluidAppSwitcherOverlay
@@ -181,6 +190,9 @@ import com.example.viewmodel.EcosystemViewModel
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 enum class FluidTab(
     val labelRes: Int,
@@ -209,6 +221,9 @@ fun MainScaffold(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val reminderScheduler = remember(appContext) { ReminderScheduler(appContext) }
     val fastingNotifier = remember(appContext) { FastingNotificationHelper(appContext) }
+    val ecosystemPrefsStore = remember(appContext) { EcosystemPrefsStore(appContext) }
+    val ecosystemReminders = remember(appContext) { EcosystemReminderScheduler(appContext) }
+    val ecoPrefs by ecosystemPrefsStore.state.collectAsStateWithLifecycle()
     val tokens = LocalFluidTokens.current
     val isAuthenticated = !currentUserId.isNullOrBlank()
     val sessionKey = currentUserId ?: "local_guest"
@@ -357,7 +372,8 @@ fun MainScaffold(
     var deepLinkedIdea by remember { mutableStateOf<IdeaItem?>(null) }
     var deepLinkViewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
     var pendingFocusTarget by remember { mutableStateOf<FocusTarget?>(null) }
-    var showEnergyCheckInSheet by remember { mutableStateOf(false) }
+    var showEcosystemOverview by remember { mutableStateOf(false) }
+    var confirmEndFastTrigger by remember { mutableStateOf(0L) }
 
     LaunchedEffect(ecoMessage) {
         val msg = ecoMessage ?: return@LaunchedEffect
@@ -422,8 +438,45 @@ fun MainScaffold(
             if (launchRequest?.hasAction == true) {
                 viewModel.markEnergyCheckInShown()
             } else {
-                showEnergyCheckInSheet = true
+                showEcosystemOverview = true
             }
+        }
+    }
+
+    // Fetch live FX rates (USD -> EUR/MXN) if cache is stale
+    LaunchedEffect(Unit) {
+        ecosystemPrefsStore.refreshFxRatesIfStale()
+    }
+
+    // Evaluate native DCA price alerts whenever live quotes refresh
+    LaunchedEffect(ecoLiveQuotes, ecoPrefs.dcaPriceAlerts) {
+        if (ecoLiveQuotes.isEmpty() || ecoPrefs.dcaPriceAlerts.isEmpty()) return@LaunchedEffect
+        val priceMap = ecoLiveQuotes.mapValues { it.value.priceUsd }
+        val fired = ecosystemPrefsStore.evaluatePriceAlerts(priceMap)
+        fired.forEach { alert ->
+            val currentUsd = priceMap[alert.symbol.uppercase()] ?: return@forEach
+            ecosystemReminders.notifyDcaPriceAlert(
+                alert = alert,
+                currentPriceUsd = currentUsd,
+                formattedCurrent = ecoPrefs.formatMoney(currentUsd),
+                formattedTarget = ecoPrefs.formatMoney(alert.targetPriceUsd)
+            )
+        }
+    }
+
+    // Sync native reminders for Fit (water + routine) and Habits whenever prefs or habit list change
+    LaunchedEffect(ecoPrefs.waterReminder, ecoPrefs.routineReminder, ecoPrefs.habitSchedules, ecoHabits) {
+        val names = ecoHabits.associate { it.id to it.name }
+        ecosystemReminders.syncAllFromPrefs(names)
+    }
+
+    // Optional Bitget auto-sync while app is open
+    LaunchedEffect(ecoPrefs.bitgetAutoSyncMinutes, ecoBitgetConfig.isConfigured) {
+        val mins = ecoPrefs.bitgetAutoSyncMinutes
+        if (mins <= 0 || !ecoBitgetConfig.isConfigured) return@LaunchedEffect
+        while (true) {
+            delay(mins * 60_000L)
+            ecosystemViewModel.syncBitgetSpotBalances()
         }
     }
 
@@ -438,6 +491,7 @@ fun MainScaffold(
                     targetHours = active.targetHours
                 )
             }
+            ecosystemReminders.syncAllFromPrefs(ecoHabits.associate { it.id to it.name })
         } else {
             scope.launch {
                 val res = snackbarHostState.showSnackbar(
@@ -452,13 +506,55 @@ fun MainScaffold(
         }
     }
 
+    val requestNotificationPermIfNeeded: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationPermissionHelper.canPostNotifications(appContext)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     LaunchedEffect(launchRequest?.id) {
         val req = launchRequest ?: return@LaunchedEffect
         when {
             req.openFasting -> {
                 showSettings = false
+                showEcosystemOverview = false
                 activeMiniApp = FluidMiniApp.FIT
                 selectedFitTab = FitTab.FASTING
+                if (req.confirmEndFast) {
+                    confirmEndFastTrigger = req.id
+                }
+            }
+            !req.openMiniApp.isNullOrBlank() -> {
+                showSettings = false
+                showEcosystemOverview = false
+                when (req.openMiniApp.lowercase()) {
+                    "fit" -> {
+                        activeMiniApp = FluidMiniApp.FIT
+                        req.openMiniTab?.let { t ->
+                            FitTab.entries.firstOrNull { it.name.equals(t, ignoreCase = true) }?.let {
+                                selectedFitTab = it
+                            }
+                        }
+                    }
+                    "habits" -> {
+                        activeMiniApp = FluidMiniApp.HABITS
+                        req.openMiniTab?.let { t ->
+                            HabitsTab.entries.firstOrNull { it.name.equals(t, ignoreCase = true) }?.let {
+                                selectedHabitsTab = it
+                            }
+                        }
+                    }
+                    "dca" -> activeMiniApp = FluidMiniApp.DCA
+                    else -> {
+                        activeMiniApp = FluidMiniApp.IDEAS
+                        if (req.openCaptureFocus) {
+                            selectedTab = FluidTab.IDEAS
+                            captureFocusTrigger = req.id
+                        }
+                    }
+                }
             }
             !req.openIdeaId.isNullOrBlank() -> {
                 if (!req.openProjectId.isNullOrBlank()) {
@@ -631,6 +727,141 @@ fun MainScaffold(
             dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData },
             habitsDoneToday = ecoHabitLogs.count { it.dateKey == todayKey && it.completed && activeHabits.any { h -> h.id == it.habitId } },
             habitsTotal = activeHabits.size
+        )
+    }
+
+    // Keep home-screen ecosystem widget in sync with latest counts
+    LaunchedEffect(ecoSummary, ecoFasts, ecoWaterLogs, ecoWaterPrefs) {
+        val activeFast = ecoFasts.firstOrNull { it.active }
+        val fastLabel = if (activeFast != null) {
+            val hrs = ((System.currentTimeMillis() - activeFast.startMillis).coerceAtLeast(0L)) / 3_600_000L
+            "${hrs}h/${activeFast.targetHours}h"
+        } else {
+            "Sin ayuno"
+        }
+        val goalMl = ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.goalMl ?: ecoWaterPrefs.defaultGoalMl
+        EcosystemWidgetCache.save(
+            appContext,
+            EcosystemWidgetSnapshot(
+                fastingActive = activeFast != null,
+                fastingLabel = fastLabel,
+                waterMl = ecoSummary.fitWaterMl,
+                waterGoalMl = goalMl,
+                habitsDone = ecoSummary.habitsDoneToday,
+                habitsTotal = ecoSummary.habitsTotal,
+                routineDone = ecoSummary.fitWorkoutsTodayDone,
+                ideasPending = ecoSummary.ideasPending
+            )
+        )
+        FluidEcosystemWidgetProvider.refreshAll(appContext)
+    }
+
+    val ecosystemDashboardData = remember(
+        allIdeas,
+        ecoRoutineLogs,
+        ecoFasts,
+        ecoWaterLogs,
+        ecoWaterEntries,
+        ecoWaterPrefs,
+        ecoSmokeConfig,
+        ecoSmokeDays,
+        ecoHabits,
+        ecoHabitLogs,
+        ecoDcaHoldings,
+        ecoLiveQuotes,
+        ecoPrefs,
+        todayKey
+    ) {
+        val pendingIdeas = allIdeas.filter { !it.completed }
+        val urgentCount = pendingIdeas.count { it.priority == PriorityLevel.URGENT || it.priority == PriorityLevel.HIGH }
+        val topIdeaTitle = pendingIdeas.sortedByDescending { it.priorityScore }.firstOrNull()?.title
+        val activeFast = ecoFasts.firstOrNull { it.active }
+        val waterGoal = (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.goalMl ?: ecoWaterPrefs.defaultGoalMl).coerceAtLeast(500L)
+        val todayWaterEntries = ecoWaterEntries.filter { it.dateKey == todayKey }.sumOf { it.ml }
+        val waterToday = if (todayWaterEntries > 0L) todayWaterEntries else (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.mlConsumed ?: 0L)
+        val routineToday = ecoRoutineLogs.firstOrNull { it.dateKey == todayKey }
+        val smokeFreeDays = ecoSmokeConfig?.let {
+            ((System.currentTimeMillis() - it.quitMillis).coerceAtLeast(0L) / 86_400_000L).toInt()
+        } ?: ecoSmokeDays.count { it.status == "CLEAN" }
+
+        val activeHabits = ecoHabits.filter { !it.archived }
+        val todayDow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        val scheduledToday = activeHabits.filter { ecoPrefs.habitSchedule(it.id).isScheduledOn(todayDow) }
+        val habitsDoneToday = scheduledToday.count { h -> ecoHabitLogs.any { it.habitId == h.id && it.dateKey == todayKey && it.completed } }
+        val habitsBestStreak = activeHabits.maxOfOrNull { h ->
+            val sched = ecoPrefs.habitSchedule(h.id)
+            val doneSet = ecoHabitLogs.filter { it.habitId == h.id && it.completed }.map { it.dateKey }.toSet()
+            val c = Calendar.getInstance()
+            var s = 0
+            for (i in 0 until 365) {
+                val dk = todayDateKey(c.timeInMillis)
+                if (dk in doneSet) s++ else if (i > 0 && sched.isScheduledOn(c.get(Calendar.DAY_OF_WEEK))) break
+                c.add(Calendar.DAY_OF_YEAR, -1)
+            }
+            s
+        } ?: 0
+
+        val dcaValUsd = ecoDcaHoldings.sumOf { h -> h.quantity * (ecoLiveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd) }
+        val dcaCostUsd = ecoDcaHoldings.sumOf { h -> h.quantity * h.avgBuyPriceUsd }
+        val dcaPnlUsd = dcaValUsd - dcaCostUsd
+        val dcaIsProfit = dcaPnlUsd >= 0.0
+
+        val fitRatioToday = (
+            (if (routineToday?.morningDone == true) 0.25f else 0f) +
+                (if (routineToday?.afternoonDone == true) 0.25f else 0f) +
+                (waterToday.toFloat() / waterGoal.toFloat()).coerceIn(0f, 1f) * 0.35f +
+                (if (activeFast != null) 0.15f else 0f)
+            ).coerceIn(0f, 1f)
+        val habitsRatioToday = if (scheduledToday.isEmpty()) 0f else (habitsDoneToday.toFloat() / scheduledToday.size.toFloat()).coerceIn(0f, 1f)
+        val ideasDoneToday = allIdeas.count { it.completed && (it.updatedAt?.toDate()?.time?.let { ts -> todayDateKey(ts) } == todayKey) }
+        val ideasRatioToday = if (allIdeas.isEmpty()) 0f else (ideasDoneToday.toFloat() / (ideasDoneToday + pendingIdeas.size).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        val scorePct = ((fitRatioToday * 0.4f + habitsRatioToday * 0.35f + ideasRatioToday * 0.25f) * 100f).toInt().coerceIn(0, 100)
+
+        val dayLabelFmt = SimpleDateFormat("EE", Locale.forLanguageTag("es-ES"))
+        val weekSeries = (6 downTo 0).map { ago ->
+            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -ago) }
+            val dk = todayDateKey(cal.timeInMillis)
+            val dow = cal.get(Calendar.DAY_OF_WEEK)
+            val rLog = ecoRoutineLogs.firstOrNull { it.dateKey == dk }
+            val wSum = ecoWaterEntries.filter { it.dateKey == dk }.sumOf { it.ml }.takeIf { it > 0L }
+                ?: (ecoWaterLogs.firstOrNull { it.dateKey == dk }?.mlConsumed ?: 0L)
+            val wGoalDay = (ecoWaterLogs.firstOrNull { it.dateKey == dk }?.goalMl ?: waterGoal).coerceAtLeast(500L)
+            val fitR = ((if (rLog?.morningDone == true) 0.3f else 0f) + (if (rLog?.afternoonDone == true) 0.3f else 0f) + (wSum.toFloat() / wGoalDay.toFloat()).coerceIn(0f, 1f) * 0.4f).coerceIn(0f, 1f)
+            val schedDay = activeHabits.filter { ecoPrefs.habitSchedule(it.id).isScheduledOn(dow) }
+            val habDone = schedDay.count { h -> ecoHabitLogs.any { it.habitId == h.id && it.dateKey == dk && it.completed } }
+            val habR = if (schedDay.isEmpty()) 0f else (habDone.toFloat() / schedDay.size.toFloat()).coerceIn(0f, 1f)
+            val idDone = allIdeas.count { it.completed && (it.updatedAt?.toDate()?.time?.let { ts -> todayDateKey(ts) } == dk) }
+            val idR = (idDone / 3f).coerceIn(0f, 1f)
+            DailyCrossMetricDay(
+                label = dayLabelFmt.format(cal.time).take(1).uppercase(),
+                ideasRatio = idR,
+                fitRatio = fitR,
+                habitsRatio = habR
+            )
+        }
+
+        EcosystemDashboardData(
+            ideasPending = pendingIdeas.size,
+            ideasUrgent = urgentCount,
+            topIdeaTitle = topIdeaTitle,
+            fastingActive = activeFast != null,
+            fastingStartMillis = activeFast?.startMillis ?: 0L,
+            fastingTargetHours = activeFast?.targetHours ?: 16L,
+            waterMl = waterToday,
+            waterGoalMl = waterGoal,
+            routineMorningDone = routineToday?.morningDone == true,
+            routineAfternoonDone = routineToday?.afternoonDone == true,
+            smokeFreeDays = smokeFreeDays,
+            habitsDoneToday = habitsDoneToday,
+            habitsScheduledToday = scheduledToday.size,
+            habitsBestStreak = habitsBestStreak,
+            dcaTotalFormatted = ecoPrefs.formatMoney(dcaValUsd),
+            dcaPnlFormatted = "${if (dcaIsProfit) "+" else ""}${ecoPrefs.formatMoney(dcaPnlUsd)}",
+            dcaIsProfit = dcaIsProfit,
+            dcaActiveAlertsCount = ecoPrefs.dcaPriceAlerts.count { it.enabled },
+            dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData },
+            overallScorePercent = scorePct,
+            weekSeries = weekSeries
         )
     }
 
@@ -971,6 +1202,18 @@ fun MainScaffold(
                                         waterPrefs = ecoWaterPrefs,
                                         smokeConfig = ecoSmokeConfig,
                                         smokeDays = ecoSmokeDays,
+                                        routineReminder = ecoPrefs.routineReminder,
+                                        waterReminder = ecoPrefs.waterReminder,
+                                        confirmEndFastTrigger = confirmEndFastTrigger,
+                                        onConfirmEndFastConsumed = { confirmEndFastTrigger = 0L },
+                                        onUpdateRoutineReminder = { cfg ->
+                                            ecosystemPrefsStore.updateRoutineReminder(cfg)
+                                            ecosystemReminders.syncAllFromPrefs(ecoHabits.associate { it.id to it.name })
+                                        },
+                                        onUpdateWaterReminder = { cfg ->
+                                            ecosystemPrefsStore.updateWaterReminder(cfg)
+                                            ecosystemReminders.syncAllFromPrefs(ecoHabits.associate { it.id to it.name })
+                                        },
                                         onToggleRoutineSession = ecosystemViewModel::toggleRoutineSession,
                                         onStartFast = ecosystemViewModel::startFast,
                                         onUpdateFast = ecosystemViewModel::updateFast,
@@ -992,11 +1235,7 @@ fun MainScaffold(
                                         onSaveSmokeConfig = ecosystemViewModel::saveSmokeConfig,
                                         onSetSmokeDayStatus = ecosystemViewModel::setSmokeDayStatus,
                                         onRegisterSmokeRelapse = ecosystemViewModel::registerSmokeRelapse,
-                                        onRequestNotificationPermission = {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            }
-                                        }
+                                        onRequestNotificationPermission = requestNotificationPermIfNeeded
                                     )
                                     FluidMiniApp.DCA -> DcaScreen(
                                         holdings = ecoDcaHoldings,
@@ -1013,6 +1252,20 @@ fun MainScaffold(
                                         isEquityApproximate = ecoEquityApprox,
                                         bitgetConfigured = ecoBitgetConfig.isConfigured,
                                         isSyncingBitget = ecoSyncingBitget,
+                                        displayCurrency = ecoPrefs.dcaCurrency,
+                                        fxRate = ecoPrefs.rateFor(ecoPrefs.dcaCurrency),
+                                        priceAlerts = ecoPrefs.dcaPriceAlerts,
+                                        onSelectCurrency = { curr ->
+                                            ecosystemPrefsStore.setDcaCurrency(curr)
+                                            scope.launch { ecosystemPrefsStore.refreshFxRatesIfStale() }
+                                        },
+                                        onAddPriceAlert = { sym, targetUsd, above ->
+                                            ecosystemPrefsStore.addOrUpdatePriceAlert(
+                                                DcaPriceAlert(symbol = sym, targetPriceUsd = targetUsd, above = above)
+                                            )
+                                        },
+                                        onDeletePriceAlert = ecosystemPrefsStore::deletePriceAlert,
+                                        onRequestNotificationPermission = requestNotificationPermIfNeeded,
                                         onSelectEquityTimeframe = ecosystemViewModel::selectEquityTimeframe,
                                         onEnsureSamples = ecosystemViewModel::ensureSampleDcaDataIfEmpty,
                                         onRefreshPrices = ecosystemViewModel::refreshCryptoPrices,
@@ -1029,9 +1282,21 @@ fun MainScaffold(
                                         selectedTab = selectedHabitsTab,
                                         habits = ecoHabits,
                                         logs = ecoHabitLogs,
+                                        habitSchedules = ecoPrefs.habitSchedules,
+                                        habitNotes = ecoPrefs.habitNotes,
+                                        onSaveHabitSchedule = { habitId, pref ->
+                                            ecosystemPrefsStore.saveHabitSchedule(habitId, pref)
+                                            ecosystemReminders.syncAllFromPrefs(ecoHabits.associate { it.id to it.name })
+                                        },
+                                        onSaveHabitNote = ecosystemPrefsStore::saveHabitNote,
+                                        onRequestNotificationPermission = requestNotificationPermIfNeeded,
                                         onAddHabit = ecosystemViewModel::addHabit,
                                         onUpdateHabit = ecosystemViewModel::updateHabit,
-                                        onDeleteHabit = ecosystemViewModel::deleteHabit,
+                                        onDeleteHabit = { habit ->
+                                            ecosystemPrefsStore.removeHabitData(habit.id)
+                                            ecosystemReminders.cancelHabitReminder(habit.id)
+                                            ecosystemViewModel.deleteHabit(habit)
+                                        },
                                         onToggleHabitForDate = ecosystemViewModel::toggleHabitForDate
                                     )
                                     FluidMiniApp.IDEAS -> Unit
@@ -1090,6 +1355,8 @@ fun MainScaffold(
                                         bitgetConfig = ecoBitgetConfig,
                                         isSyncingBitget = ecoSyncingBitget,
                                         dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData } || ecoDcaTransactions.any { it.isSampleData },
+                                        bitgetAutoSyncMinutes = ecoPrefs.bitgetAutoSyncMinutes,
+                                        onSetBitgetAutoSyncMinutes = ecosystemPrefsStore::setBitgetAutoSyncMinutes,
                                         onSaveBitgetCredentials = ecosystemViewModel::saveBitgetCredentials,
                                         onClearBitgetCredentials = ecosystemViewModel::clearBitgetCredentials,
                                         onSyncBitget = ecosystemViewModel::syncBitgetSpotBalances,
@@ -1215,23 +1482,20 @@ fun MainScaffold(
             )
         }
 
-        if (showEnergyCheckInSheet) {
-            EnergyCheckInSheet(
-                currentLevel = bioEnergyLevel,
-                allIdeas = allIdeas,
-                onSelectEnergy = viewModel::setBioEnergyLevel,
-                onStartFocus = { idea ->
-                    showEnergyCheckInSheet = false
+        if (showEcosystemOverview) {
+            EcosystemOverviewOverlay(
+                data = ecosystemDashboardData,
+                onJumpToMiniApp = { app, fitTab ->
+                    showEcosystemOverview = false
                     viewModel.markEnergyCheckInShown()
-                    requestFocusForIdea(idea)
-                },
-                onOpenIdea = { idea ->
-                    showEnergyCheckInSheet = false
-                    viewModel.markEnergyCheckInShown()
-                    deepLinkedIdea = idea
+                    showSettings = false
+                    activeMiniApp = app
+                    if (fitTab != null) {
+                        selectedFitTab = fitTab
+                    }
                 },
                 onDismiss = {
-                    showEnergyCheckInSheet = false
+                    showEcosystemOverview = false
                     viewModel.markEnergyCheckInShown()
                 }
             )
@@ -1244,6 +1508,10 @@ fun MainScaffold(
                 activeMiniApp = app
                 showSettings = false
                 showAppSwitcher = false
+            },
+            onOpenOverview = {
+                showAppSwitcher = false
+                showEcosystemOverview = true
             },
             onDismiss = { showAppSwitcher = false }
         )
