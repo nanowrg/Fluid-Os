@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="gemini_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="bitget_secure_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="gemini_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="bitget_secure_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

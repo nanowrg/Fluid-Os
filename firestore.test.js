@@ -204,3 +204,108 @@ test("Allows full long idea titles up to 1200 chars and rejects > 1200 chars", a
     })
   );
 });
+
+test("Owner can CRUD Fit, Habits, and DCA collections while blocking cross-user access", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_workouts").doc("w_1").set({
+      userId: ALICE_UID,
+      name: "Fuerza tren superior",
+      muscleGroup: "Upper",
+      durationMinutes: 45,
+      calories: 320,
+      dateKey: "2026-12-27",
+      completed: true,
+      notes: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_fasts").doc("f_1").set({
+      userId: ALICE_UID,
+      startMillis: Date.now() - 3600000,
+      endMillis: 0,
+      targetHours: 16,
+      active: true,
+      dateKey: "2026-12-27",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_water").doc("2026-12-27").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-27",
+      mlConsumed: 1500,
+      goalMl: 2500,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("habits").doc("h_1").set({
+      userId: ALICE_UID,
+      name: "Leer 20 min",
+      colorIndex: 1,
+      iconKey: "check",
+      targetPerWeek: 7,
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("habit_logs").doc("h_1_2026-12-27").set({
+      userId: ALICE_UID,
+      habitId: "h_1",
+      dateKey: "2026-12-27",
+      completed: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dca_holdings").doc("btc_1").set({
+      userId: ALICE_UID,
+      symbol: "BTC",
+      name: "Bitcoin",
+      coingeckoId: "bitcoin",
+      quantity: 0.0425,
+      avgBuyPriceUsd: 81400.0,
+      colorHex: "#F7931A",
+      isSampleData: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dca_goals").doc("g_1").set({
+      userId: ALICE_UID,
+      title: "DCA BTC Semanal",
+      period: "WEEKLY",
+      targetUsd: 100,
+      currentUsd: 100,
+      achieved: true,
+      isSampleData: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("fit_workouts").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("habits").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("dca_holdings").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("dca_goals").get());
+});
+

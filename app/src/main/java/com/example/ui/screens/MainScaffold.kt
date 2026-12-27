@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -157,6 +158,21 @@ import com.example.viewmodel.FluidViewModel
 import com.example.viewmodel.FocusMode
 import com.example.widget.FluidIdeasWidgetProvider
 import com.example.widget.WidgetSnapshotCache
+import com.example.data.crypto.BitgetApiKeyStore
+import com.example.data.crypto.CryptoMarketService
+import com.example.data.model.EcosystemSummary
+import com.example.data.model.todayDateKey
+import com.example.data.repository.EcosystemGuestStore
+import com.example.data.repository.EcosystemRepository
+import com.example.ui.components.FluidAppSwitcherOverlay
+import com.example.ui.screens.dca.DcaScreen
+import com.example.ui.screens.fit.FitScreen
+import com.example.ui.screens.habits.HabitsScreen
+import com.example.ui.theme.FitTab
+import com.example.ui.theme.FluidMiniApp
+import com.example.ui.theme.HabitsTab
+import com.example.ui.theme.LocalActiveMiniApp
+import com.example.viewmodel.EcosystemViewModel
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -195,8 +211,11 @@ fun MainScaffold(
         if (!currentUserId.isNullOrBlank()) {
             val app = context.applicationContext
             val databaseId = app.getString(R.string.firestore_database_id)
-            val cloudRepo = FluidRepository(FirebaseFirestore.getInstance(databaseId))
+            val fs = FirebaseFirestore.getInstance(databaseId)
+            val cloudRepo = FluidRepository(fs)
             LocalGuestRepository(app).migrateToCloudAndClear(cloudRepo, currentUserId)
+            val ecoCloudRepo = EcosystemRepository(fs)
+            EcosystemGuestStore(app).migrateToCloudAndClear(ecoCloudRepo, currentUserId)
         }
     }
 
@@ -226,6 +245,27 @@ fun MainScaffold(
                         WidgetSnapshotCache.saveSnapshot(app, snapshot)
                         FluidIdeasWidgetProvider.refreshAll(app)
                     }
+                )
+            }
+        }
+    )
+
+    val ecosystemViewModel: EcosystemViewModel = viewModel(
+        key = "eco_$sessionKey",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val ecoSource = if (!currentUserId.isNullOrBlank()) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    EcosystemRepository(FirebaseFirestore.getInstance(databaseId))
+                } else {
+                    EcosystemGuestStore(app)
+                }
+                EcosystemViewModel(
+                    dataSource = ecoSource,
+                    marketService = CryptoMarketService(),
+                    bitgetKeyStore = BitgetApiKeyStore(app),
+                    currentUserId = sessionKey
                 )
             }
         }
@@ -263,8 +303,26 @@ fun MainScaffold(
     val attachmentAnalysisState by viewModel.attachmentAnalysisState.collectAsStateWithLifecycle()
     val attachmentsByIdea by viewModel.attachmentsByIdea.collectAsStateWithLifecycle()
 
+    val ecoWorkouts by ecosystemViewModel.workouts.collectAsStateWithLifecycle()
+    val ecoFasts by ecosystemViewModel.fasts.collectAsStateWithLifecycle()
+    val ecoWaterLogs by ecosystemViewModel.waterLogs.collectAsStateWithLifecycle()
+    val ecoHabits by ecosystemViewModel.habits.collectAsStateWithLifecycle()
+    val ecoHabitLogs by ecosystemViewModel.habitLogs.collectAsStateWithLifecycle()
+    val ecoDcaHoldings by ecosystemViewModel.dcaHoldings.collectAsStateWithLifecycle()
+    val ecoDcaGoals by ecosystemViewModel.dcaGoals.collectAsStateWithLifecycle()
+    val ecoBitgetConfig by ecosystemViewModel.bitgetConfig.collectAsStateWithLifecycle()
+    val ecoLiveQuotes by ecosystemViewModel.liveQuotes.collectAsStateWithLifecycle()
+    val ecoRefreshingPrices by ecosystemViewModel.isRefreshingPrices.collectAsStateWithLifecycle()
+    val ecoAssetChart by ecosystemViewModel.selectedAssetChart.collectAsStateWithLifecycle()
+    val ecoLoadingChart by ecosystemViewModel.isLoadingChart.collectAsStateWithLifecycle()
+    val ecoMessage by ecosystemViewModel.message.collectAsStateWithLifecycle()
+
     val snackbarHostState = remember { SnackbarHostState() }
+    var activeMiniApp by rememberSaveable { mutableStateOf(FluidMiniApp.IDEAS) }
     var selectedTab by rememberSaveable { mutableStateOf(FluidTab.IDEAS) }
+    var selectedFitTab by rememberSaveable { mutableStateOf(FitTab.WORKOUT) }
+    var selectedHabitsTab by rememberSaveable { mutableStateOf(HabitsTab.TODAY) }
+    var showAppSwitcher by remember { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val pagerState = rememberPagerState(
         initialPage = selectedTab.ordinal,
@@ -279,6 +337,12 @@ fun MainScaffold(
     var deepLinkViewingAttachment by remember { mutableStateOf<IdeaAttachment?>(null) }
     var pendingFocusTarget by remember { mutableStateOf<FocusTarget?>(null) }
     var showEnergyCheckInSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(ecoMessage) {
+        val msg = ecoMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        ecosystemViewModel.clearMessage()
+    }
 
     val requestFocusForIdea: (IdeaItem) -> Unit = { idea ->
         if (activeFocus?.ideaId == idea.id) {
@@ -402,11 +466,19 @@ fun MainScaffold(
         }
     }
 
-    BackHandler(enabled = showSettings) {
+    BackHandler(enabled = showAppSwitcher) {
+        showAppSwitcher = false
+    }
+
+    BackHandler(enabled = !showAppSwitcher && showSettings) {
         showSettings = false
     }
 
-    BackHandler(enabled = !showSettings && selectedTab != FluidTab.IDEAS && !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null)) {
+    BackHandler(enabled = !showAppSwitcher && !showSettings && activeMiniApp != FluidMiniApp.IDEAS) {
+        activeMiniApp = FluidMiniApp.IDEAS
+    }
+
+    BackHandler(enabled = !showAppSwitcher && !showSettings && activeMiniApp == FluidMiniApp.IDEAS && selectedTab != FluidTab.IDEAS && !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null)) {
         selectedTab = FluidTab.IDEAS
     }
 
@@ -476,6 +548,27 @@ fun MainScaffold(
         allIdeas.count { it.projectId.isBlank() && !it.completed }
     }
 
+    val todayKey = remember { todayDateKey() }
+    val ecoSummary = remember(allIdeas, ecoWorkouts, ecoFasts, ecoWaterLogs, ecoDcaHoldings, ecoLiveQuotes, ecoHabits, ecoHabitLogs, todayKey) {
+        val dcaTotal = ecoDcaHoldings.sumOf { h ->
+            h.quantity * (ecoLiveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd)
+        }
+        val waterToday = ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.mlConsumed ?: 0L
+        EcosystemSummary(
+            ideasPending = allIdeas.count { !it.completed },
+            fitFastingActive = ecoFasts.any { it.active },
+            fitWaterMl = waterToday,
+            fitWorkoutsTodayDone = ecoWorkouts.count { it.dateKey == todayKey && it.completed },
+            dcaTotalUsd = dcaTotal,
+            dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData },
+            habitsDoneToday = ecoHabitLogs.count { it.dateKey == todayKey && it.completed },
+            habitsTotal = ecoHabits.size
+        )
+    }
+
+    val activeAppAccent = activeMiniApp.accentForTheme(tokens.isDark, tokens.accentSolid)
+
+    CompositionLocalProvider(LocalActiveMiniApp provides activeMiniApp) {
     Box(modifier = Modifier.fillMaxSize()) {
         FluidBackdrop(
             bioEnergyLevel = bioEnergyLevel,
@@ -486,7 +579,7 @@ fun MainScaffold(
             val useRail = maxWidth >= 600.dp
 
             Row(modifier = Modifier.fillMaxSize()) {
-                if (useRail) {
+                if (useRail && activeMiniApp.hasMultiTabBar) {
                     NavigationRail(
                         containerColor = Color.Transparent,
                         modifier = Modifier
@@ -494,25 +587,62 @@ fun MainScaffold(
                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
                     ) {
                         Spacer(Modifier.size(12.dp))
-                        FluidTab.entries.forEach { tab ->
-                            val isSelected = !showSettings && selectedTab == tab
-                            NavigationRailItem(
-                                selected = isSelected,
-                                onClick = {
-                                    showSettings = false
-                                    if (tab == FluidTab.PROJECTS && selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null) {
-                                        viewModel.setProjectFilter(null)
-                                    }
-                                    selectedTab = tab
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
-                                },
-                                label = { Text(text = stringResource(tab.labelRes)) }
-                            )
+                        when (activeMiniApp) {
+                            FluidMiniApp.IDEAS -> FluidTab.entries.forEach { tab ->
+                                val isSelected = !showSettings && selectedTab == tab
+                                NavigationRailItem(
+                                    selected = isSelected,
+                                    onClick = {
+                                        showSettings = false
+                                        if (tab == FluidTab.PROJECTS && selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null) {
+                                            viewModel.setProjectFilter(null)
+                                        }
+                                        selectedTab = tab
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = stringResource(tab.labelRes)
+                                        )
+                                    },
+                                    label = { Text(text = stringResource(tab.labelRes)) }
+                                )
+                            }
+                            FluidMiniApp.FIT -> FitTab.entries.forEach { tab ->
+                                val isSelected = !showSettings && selectedFitTab == tab
+                                NavigationRailItem(
+                                    selected = isSelected,
+                                    onClick = {
+                                        showSettings = false
+                                        selectedFitTab = tab
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(text = tab.label) }
+                                )
+                            }
+                            FluidMiniApp.HABITS -> HabitsTab.entries.forEach { tab ->
+                                val isSelected = !showSettings && selectedHabitsTab == tab
+                                NavigationRailItem(
+                                    selected = isSelected,
+                                    onClick = {
+                                        showSettings = false
+                                        selectedHabitsTab = tab
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(text = tab.label) }
+                                )
+                            }
+                            FluidMiniApp.DCA -> Unit
                         }
                     }
                 }
@@ -523,10 +653,14 @@ fun MainScaffold(
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         ExpressiveTopBar(
+                            activeMiniApp = activeMiniApp,
+                            activeAppAccent = activeAppAccent,
+                            isSwitcherOpen = showAppSwitcher,
                             isInSettings = showSettings,
                             activeFocus = activeFocus,
                             isSymbiosisActive = currentNeuralPulse.isAiGenerated || activeFocus != null,
                             statusBanner = statusBanner,
+                            onToggleSwitcher = { showAppSwitcher = !showAppSwitcher },
                             onStopFocus = viewModel::stopAndSaveFocusSession,
                             onOpenSettings = { showSettings = true },
                             onCloseSettings = { showSettings = false },
@@ -542,16 +676,35 @@ fun MainScaffold(
                     bottomBar = {
                         @OptIn(ExperimentalLayoutApi::class)
                         val imeOpen = WindowInsets.isImeVisible
-                        if (!useRail && !imeOpen && !showSettings) {
-                            ExpressiveBottomBar(
-                                selectedTab = selectedTab,
-                                onSelectTab = { tab ->
-                                    if (tab == FluidTab.PROJECTS && selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null) {
-                                        viewModel.setProjectFilter(null)
+                        if (!useRail && !imeOpen && !showSettings && activeMiniApp.hasMultiTabBar) {
+                            when (activeMiniApp) {
+                                FluidMiniApp.IDEAS -> ExpressiveBottomBar(
+                                    selectedTab = selectedTab,
+                                    onSelectTab = { tab ->
+                                        if (tab == FluidTab.PROJECTS && selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null) {
+                                            viewModel.setProjectFilter(null)
+                                        }
+                                        selectedTab = tab
                                     }
-                                    selectedTab = tab
-                                }
-                            )
+                                )
+                                FluidMiniApp.FIT -> DynamicAppBottomBar(
+                                    items = FitTab.entries.map {
+                                        DynamicBarItem(it.name.lowercase(), it.label, it.selectedIcon, it.unselectedIcon)
+                                    },
+                                    selectedIndex = selectedFitTab.ordinal,
+                                    accentColor = activeAppAccent,
+                                    onSelectIndex = { idx -> selectedFitTab = FitTab.entries[idx] }
+                                )
+                                FluidMiniApp.HABITS -> DynamicAppBottomBar(
+                                    items = HabitsTab.entries.map {
+                                        DynamicBarItem(it.name.lowercase(), it.label, it.selectedIcon, it.unselectedIcon)
+                                    },
+                                    selectedIndex = selectedHabitsTab.ordinal,
+                                    accentColor = activeAppAccent,
+                                    onSelectIndex = { idx -> selectedHabitsTab = HabitsTab.entries[idx] }
+                                )
+                                FluidMiniApp.DCA -> Unit
+                            }
                         }
                     }
                 ) { innerPadding ->
@@ -565,6 +718,7 @@ fun MainScaffold(
                                     .fillMaxSize()
                                     .widthIn(max = 760.dp)
                             ) {
+                            if (activeMiniApp == FluidMiniApp.IDEAS) {
                             HorizontalPager(
                                 state = pagerState,
                                 userScrollEnabled = !showSettings && !(selectedTab == FluidTab.PROJECTS && selectedProjectFilterId != null),
@@ -736,6 +890,50 @@ fun MainScaffold(
                                         onOpenSettings = { showSettings = true },
                                         onAutoTagUntagged = viewModel::autoTagUntaggedIdeasWithGemini
                                     )
+                                }
+                            }
+                            } else if (!showSettings) {
+                                when (activeMiniApp) {
+                                    FluidMiniApp.FIT -> FitScreen(
+                                        selectedTab = selectedFitTab,
+                                        workouts = ecoWorkouts,
+                                        fasts = ecoFasts,
+                                        waterLogs = ecoWaterLogs,
+                                        onAddWorkout = ecosystemViewModel::addWorkout,
+                                        onToggleWorkout = ecosystemViewModel::toggleWorkout,
+                                        onDeleteWorkout = ecosystemViewModel::deleteWorkout,
+                                        onStartFast = ecosystemViewModel::startFast,
+                                        onFinishFast = ecosystemViewModel::finishActiveFast,
+                                        onAdjustWater = ecosystemViewModel::adjustTodayWater,
+                                        onSetWaterGoal = ecosystemViewModel::setTodayWaterGoal
+                                    )
+                                    FluidMiniApp.DCA -> DcaScreen(
+                                        holdings = ecoDcaHoldings,
+                                        goals = ecoDcaGoals,
+                                        liveQuotes = ecoLiveQuotes,
+                                        isRefreshingPrices = ecoRefreshingPrices,
+                                        selectedAssetChart = ecoAssetChart,
+                                        isLoadingChart = ecoLoadingChart,
+                                        bitgetConfig = ecoBitgetConfig,
+                                        onEnsureSamples = ecosystemViewModel::ensureSampleDcaDataIfEmpty,
+                                        onRefreshPrices = ecosystemViewModel::refreshCryptoPrices,
+                                        onLoadAssetChart = ecosystemViewModel::loadAssetChart,
+                                        onSaveHolding = ecosystemViewModel::saveDcaHolding,
+                                        onDeleteHolding = ecosystemViewModel::deleteDcaHolding,
+                                        onSaveBitgetCredentials = ecosystemViewModel::saveBitgetCredentials,
+                                        onClearBitgetCredentials = ecosystemViewModel::clearBitgetCredentials,
+                                        onClearSampleData = ecosystemViewModel::clearSampleDcaData,
+                                        onRestoreSampleData = ecosystemViewModel::restoreSampleDcaData
+                                    )
+                                    FluidMiniApp.HABITS -> HabitsScreen(
+                                        selectedTab = selectedHabitsTab,
+                                        habits = ecoHabits,
+                                        logs = ecoHabitLogs,
+                                        onAddHabit = ecosystemViewModel::addHabit,
+                                        onDeleteHabit = ecosystemViewModel::deleteHabit,
+                                        onToggleHabitForDate = ecosystemViewModel::toggleHabitForDate
+                                    )
+                                    FluidMiniApp.IDEAS -> Unit
                                 }
                             }
 
@@ -926,15 +1124,31 @@ fun MainScaffold(
                 }
             )
         }
+        FluidAppSwitcherOverlay(
+            visible = showAppSwitcher,
+            activeApp = activeMiniApp,
+            summary = ecoSummary,
+            onSelectApp = { app ->
+                activeMiniApp = app
+                showSettings = false
+                showAppSwitcher = false
+            },
+            onDismiss = { showAppSwitcher = false }
+        )
+    }
     }
 }
 
 @Composable
 private fun ExpressiveTopBar(
+    activeMiniApp: FluidMiniApp,
+    activeAppAccent: Color,
+    isSwitcherOpen: Boolean,
     isInSettings: Boolean,
     activeFocus: ActiveFocusSession?,
     isSymbiosisActive: Boolean = false,
     statusBanner: String?,
+    onToggleSwitcher: () -> Unit,
     onStopFocus: () -> Unit,
     onOpenSettings: () -> Unit,
     onCloseSettings: () -> Unit,
@@ -986,18 +1200,19 @@ private fun ExpressiveTopBar(
             } else {
                 Row(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(50))
                         .background(
                             Brush.linearGradient(
                                 colors = if (tokens.isDark) {
                                     listOf(
-                                        Color.White.copy(alpha = 0.11f),
-                                        tokens.accentSolid.copy(alpha = 0.08f)
+                                        Color.White.copy(alpha = 0.12f),
+                                        activeAppAccent.copy(alpha = 0.14f)
                                     )
                                 } else {
                                     listOf(
-                                        Color.White.copy(alpha = 0.88f),
-                                        tokens.accentSolid.copy(alpha = 0.06f)
+                                        Color.White.copy(alpha = 0.90f),
+                                        activeAppAccent.copy(alpha = 0.10f)
                                     )
                                 }
                             )
@@ -1008,46 +1223,74 @@ private fun ExpressiveTopBar(
                                 colors = if (tokens.isDark) {
                                     listOf(
                                         Color.White.copy(alpha = 0.32f),
-                                        tokens.accentSolid.copy(alpha = 0.28f),
+                                        activeAppAccent.copy(alpha = 0.34f),
                                         Color.White.copy(alpha = 0.08f)
                                     )
                                 } else {
-                                    listOf(Color.White, tokens.accentSolid.copy(alpha = 0.22f))
+                                    listOf(Color.White, activeAppAccent.copy(alpha = 0.28f))
                                 }
                             ),
                             shape = RoundedCornerShape(50)
                         )
-                        .padding(start = 5.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .clickable(onClick = onToggleSwitcher)
+                        .padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+                        .testTag("topbar_app_switcher_pill"),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_fluid_os_icon),
-                        contentDescription = "Fluid OS",
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .border(
-                                width = 0.9.dp,
-                                color = glassChipBorder,
-                                shape = CircleShape
-                            ),
-                        contentScale = ContentScale.Crop
-                    )
+                    if (activeMiniApp == FluidMiniApp.IDEAS) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_fluid_os_icon),
+                            contentDescription = activeMiniApp.displayName,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = 0.9.dp,
+                                    color = glassChipBorder,
+                                    shape = CircleShape
+                                ),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(activeAppAccent.copy(alpha = 0.22f))
+                                .border(0.9.dp, activeAppAccent.copy(alpha = 0.45f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = activeMiniApp.icon,
+                                contentDescription = activeMiniApp.displayName,
+                                tint = activeAppAccent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
                     Text(
-                        text = stringResource(R.string.app_name),
+                        text = activeMiniApp.displayName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = tokens.heroTextColor
                     )
-                    if (isSymbiosisActive) {
+                    if (isSymbiosisActive || activeMiniApp != FluidMiniApp.IDEAS) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(activeAppAccent)
                         )
                     }
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Cambiar app",
+                        tint = tokens.heroSubTextColor,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = if (isSwitcherOpen) 180f else 0f }
+                    )
                 }
             }
 
@@ -1360,6 +1603,158 @@ private fun ExpressiveBottomBar(
                             )
                             PulsingHaloDot(
                                 color = tokens.onAccentSolid.copy(alpha = 0.85f),
+                                dotSize = 4.dp,
+                                haloSize = 10.dp,
+                                durationMillis = 2800
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class DynamicBarItem(
+    val id: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+@Composable
+private fun DynamicAppBottomBar(
+    items: List<DynamicBarItem>,
+    selectedIndex: Int,
+    accentColor: Color,
+    onSelectIndex: (Int) -> Unit
+) {
+    val tokens = LocalFluidTokens.current
+    val haptic = LocalHapticFeedback.current
+    val outerShape = remember { RoundedCornerShape(50) }
+    val activePillShape = remember { RoundedCornerShape(50) }
+
+    val pulseTransition = rememberInfiniteTransition(label = "dynamicDockPulse")
+    val dockPulse by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dynamicDockPulseVal"
+    )
+
+    val dockBrush = remember(tokens.isDark) {
+        if (tokens.isDark) {
+            Brush.linearGradient(
+                listOf(
+                    Color(0xFF2C2C2E).copy(alpha = 0.82f),
+                    Color(0xFF1C1C1E).copy(alpha = 0.86f)
+                )
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color(0xFFF6F6F9).copy(alpha = 0.82f)
+                )
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .widthIn(max = 392.dp)
+                .shadow(
+                    elevation = (if (tokens.isDark) 12f else 16f).dp,
+                    shape = outerShape,
+                    ambientColor = Color.Black.copy(alpha = if (tokens.isDark) 0.40f else 0.10f),
+                    spotColor = accentColor.copy(alpha = 0.18f)
+                )
+                .clip(outerShape)
+                .background(dockBrush)
+                .border(
+                    width = (0.85f + 0.18f * dockPulse).dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (tokens.isDark) 0.24f else 0.85f),
+                            accentColor.copy(alpha = 0.26f + 0.16f * dockPulse)
+                        )
+                    ),
+                    shape = outerShape
+                )
+                .padding(horizontal = 6.dp, vertical = 5.dp)
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { idx, tab ->
+                val isSelected = idx == selectedIndex
+                val fgTint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .height(40.dp)
+                                    .clip(activePillShape)
+                                    .background(accentColor)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectIndex(idx)
+                                    }
+                                    .padding(horizontal = 14.dp)
+                            } else {
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (tokens.isDark) Color.White.copy(alpha = 0.08f)
+                                        else Color.Black.copy(alpha = 0.045f)
+                                    )
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectIndex(idx)
+                                    }
+                            }
+                        )
+                        .testTag("eco_nav_tab_${tab.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = fgTint,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        if (isSelected) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            PulsingHaloDot(
+                                color = Color.White.copy(alpha = 0.88f),
                                 dotSize = 4.dp,
                                 haloSize = 10.dp,
                                 durationMillis = 2800

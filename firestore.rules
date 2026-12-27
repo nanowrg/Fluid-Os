@@ -165,5 +165,187 @@ service cloud.firestore {
 
       allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ideaId);
     }
+
+    // ==================== FIT ECOSYSTEM RULES ====================
+
+    function isValidFitWorkout(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.muscleGroup is string && data.muscleGroup.size() <= 40 &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 600 &&
+             data.calories is int && data.calories >= 0 && data.calories <= 5000 &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.completed is bool &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/fit_workouts/{workoutId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(workoutId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(workoutId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'muscleGroup', 'durationMinutes', 'calories', 'dateKey', 'completed', 'notes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'muscleGroup', 'durationMinutes', 'calories', 'dateKey', 'completed', 'notes', 'createdAt', 'updatedAt']) &&
+                       isValidFitWorkout(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(workoutId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFitWorkout(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(workoutId);
+    }
+
+    function isValidFitFast(data, userId) {
+      return data.userId == userId &&
+             data.startMillis is int && data.startMillis >= 0 &&
+             data.endMillis is int && data.endMillis >= 0 &&
+             data.targetHours is int && data.targetHours >= 1 && data.targetHours <= 72 &&
+             data.active is bool &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/fit_fasts/{fastId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(fastId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(fastId) &&
+                       incoming().keys().hasAll(['userId', 'startMillis', 'endMillis', 'targetHours', 'active', 'dateKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'startMillis', 'endMillis', 'targetHours', 'active', 'dateKey', 'createdAt', 'updatedAt']) &&
+                       isValidFitFast(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(fastId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFitFast(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(fastId);
+    }
+
+    function isValidFitWater(data, userId) {
+      return data.userId == userId &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.mlConsumed is int && data.mlConsumed >= 0 && data.mlConsumed <= 15000 &&
+             data.goalMl is int && data.goalMl >= 500 && data.goalMl <= 10000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/fit_water/{dayKey} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(dayKey);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(dayKey) &&
+                       incoming().keys().hasAll(['userId', 'dateKey', 'mlConsumed', 'goalMl', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'dateKey', 'mlConsumed', 'goalMl', 'createdAt', 'updatedAt']) &&
+                       isValidFitWater(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(dayKey) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFitWater(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(dayKey);
+    }
+
+    // ==================== HÁBITOS ECOSYSTEM RULES ====================
+
+    function isValidHabit(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 7 &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 24 &&
+             data.targetPerWeek is int && data.targetPerWeek >= 1 && data.targetPerWeek <= 7 &&
+             data.archived is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/habits/{habitId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(habitId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(habitId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'colorIndex', 'iconKey', 'targetPerWeek', 'archived', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'colorIndex', 'iconKey', 'targetPerWeek', 'archived', 'createdAt', 'updatedAt']) &&
+                       isValidHabit(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(habitId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidHabit(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(habitId);
+    }
+
+    function isValidHabitLog(data, userId) {
+      return data.userId == userId &&
+             data.habitId is string && data.habitId.size() >= 1 && data.habitId.size() <= 128 &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.completed is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/habit_logs/{logId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(logId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(logId) &&
+                       incoming().keys().hasAll(['userId', 'habitId', 'dateKey', 'completed', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'habitId', 'dateKey', 'completed', 'createdAt', 'updatedAt']) &&
+                       isValidHabitLog(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(logId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidHabitLog(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(logId);
+    }
+
+    // ==================== DCA ECOSYSTEM RULES ====================
+
+    function isValidDcaHolding(data, userId) {
+      return data.userId == userId &&
+             data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 12 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.coingeckoId is string && data.coingeckoId.size() >= 1 && data.coingeckoId.size() <= 48 &&
+             (data.quantity is int || data.quantity is float) && data.quantity >= 0 && data.quantity <= 1000000000 &&
+             (data.avgBuyPriceUsd is int || data.avgBuyPriceUsd is float) && data.avgBuyPriceUsd >= 0 && data.avgBuyPriceUsd <= 10000000 &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 9 &&
+             data.isSampleData is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/dca_holdings/{holdingId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(holdingId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(holdingId) &&
+                       incoming().keys().hasAll(['userId', 'symbol', 'name', 'coingeckoId', 'quantity', 'avgBuyPriceUsd', 'colorHex', 'isSampleData', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'symbol', 'name', 'coingeckoId', 'quantity', 'avgBuyPriceUsd', 'colorHex', 'isSampleData', 'createdAt', 'updatedAt']) &&
+                       isValidDcaHolding(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(holdingId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDcaHolding(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(holdingId);
+    }
+
+    function isValidDcaGoal(data, userId) {
+      return data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.period in ['WEEKLY', 'MONTHLY'] &&
+             (data.targetUsd is int || data.targetUsd is float) && data.targetUsd >= 1 && data.targetUsd <= 10000000 &&
+             (data.currentUsd is int || data.currentUsd is float) && data.currentUsd >= 0 && data.currentUsd <= 10000000 &&
+             data.achieved is bool &&
+             data.isSampleData is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/dca_goals/{goalId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(goalId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(goalId) &&
+                       incoming().keys().hasAll(['userId', 'title', 'period', 'targetUsd', 'currentUsd', 'achieved', 'isSampleData', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'period', 'targetUsd', 'currentUsd', 'achieved', 'isSampleData', 'createdAt', 'updatedAt']) &&
+                       isValidDcaGoal(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(goalId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDcaGoal(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(goalId);
+    }
   }
 }
