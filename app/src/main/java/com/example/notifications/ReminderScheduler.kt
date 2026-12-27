@@ -1,14 +1,11 @@
 package com.example.notifications
 
-import android.Manifest
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.example.data.model.IdeaItem
 import java.util.Calendar
 import java.util.TimeZone
@@ -21,16 +18,8 @@ class ReminderScheduler(context: Context) {
         ReminderReceiver.ensureChannel(appContext)
     }
 
-    fun hasNotificationPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
+    fun hasNotificationPermission(): Boolean =
+        NotificationPermissionHelper.canPostNotifications(appContext)
 
     fun scheduleReminder(
         ideaId: String,

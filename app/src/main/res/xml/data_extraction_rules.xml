@@ -3,9 +3,11 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="gemini_secure_prefs.xml" />
         <exclude domain="sharedpref" path="bitget_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="fluid_fasting_alarm_state.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="gemini_secure_prefs.xml" />
         <exclude domain="sharedpref" path="bitget_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="fluid_fasting_alarm_state.xml" />
     </device-transfer>
 </data-extraction-rules>

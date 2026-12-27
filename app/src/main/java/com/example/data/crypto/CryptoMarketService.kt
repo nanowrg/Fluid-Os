@@ -33,14 +33,14 @@ class CryptoMarketService {
         val symbolById = assets.associate { it.second.trim().lowercase() to it.first.uppercase() }
 
         // 1. Primary: CoinGecko simple/price
-        val cgResult = runCatching {
+        val quotes = mutableMapOf<String, CryptoMarketQuote>()
+        val now = System.currentTimeMillis()
+        runCatching {
             val encodedIds = URLEncoder.encode(uniqueIds.joinToString(","), "UTF-8")
             val endpoint = "https://api.coingecko.com/api/v3/simple/price" +
                 "?ids=$encodedIds&vs_currencies=usd&include_24hr_change=true"
             val body = httpGet(endpoint)
             val json = JSONObject(body)
-            val now = System.currentTimeMillis()
-            val quotes = mutableMapOf<String, CryptoMarketQuote>()
             uniqueIds.forEach { id ->
                 val obj = json.optJSONObject(id) ?: return@forEach
                 val price = obj.optDouble("usd", Double.NaN)
@@ -58,69 +58,79 @@ class CryptoMarketService {
                     priceCache[sym] = quote
                 }
             }
-            quotes
-        }.getOrNull()
-
-        if (!cgResult.isNullOrEmpty()) {
-            return@withContext Result.success(cgResult)
         }
 
-        // 2. Fallback: Bitget public spot tickers (no auth required)
-        val bitgetResult = runCatching {
-            val quotes = mutableMapOf<String, CryptoMarketQuote>()
-            val now = System.currentTimeMillis()
-            assets.distinctBy { it.first.uppercase() }.forEach { (rawSym, cgId) ->
+        // 2. Per-symbol fallback: Bitget public spot tickers (no auth required)
+        val missingAssets = assets.distinctBy { it.first.uppercase() }
+            .filter { !quotes.containsKey(it.first.uppercase()) }
+        var lastError: Throwable? = null
+        if (missingAssets.isNotEmpty()) {
+            missingAssets.forEach { (rawSym, cgId) ->
                 val sym = rawSym.uppercase()
                 if (sym == "USDC" || sym == "USDT") {
                     val q = CryptoMarketQuote(cgId, sym, 1.0, 0.0, now)
                     quotes[sym] = q
                     priceCache[sym] = q
                 } else {
-                    val pair = "${sym}USDT"
-                    val body = httpGet("https://api.bitget.com/api/v2/spot/market/tickers?symbol=$pair")
-                    val root = JSONObject(body)
-                    val data = root.optJSONArray("data")
-                    val first = data?.optJSONObject(0)
-                    val lastPr = first?.optString("lastPr")?.toDoubleOrNull()
-                    val changeUtc = first?.optString("change24h")?.toDoubleOrNull() ?: 0.0
-                    if (lastPr != null && lastPr > 0.0) {
-                        val q = CryptoMarketQuote(
-                            coingeckoId = cgId,
-                            symbol = sym,
-                            priceUsd = lastPr,
-                            change24hPct = changeUtc * 100.0,
-                            updatedAtMillis = now
-                        )
-                        quotes[sym] = q
-                        priceCache[sym] = q
-                    }
+                    runCatching {
+                        val pair = "${sym}USDT"
+                        val body = httpGet("https://api.bitget.com/api/v2/spot/market/tickers?symbol=$pair")
+                        val root = JSONObject(body)
+                        val data = root.optJSONArray("data")
+                        val first = data?.optJSONObject(0)
+                        val lastPr = first?.optString("lastPr")?.toDoubleOrNull()
+                        val changeUtc = first?.optString("change24h")?.toDoubleOrNull() ?: 0.0
+                        if (lastPr != null && lastPr > 0.0) {
+                            val q = CryptoMarketQuote(
+                                coingeckoId = cgId,
+                                symbol = sym,
+                                priceUsd = lastPr,
+                                change24hPct = changeUtc * 100.0,
+                                updatedAtMillis = now
+                            )
+                            quotes[sym] = q
+                            priceCache[sym] = q
+                        }
+                    }.onFailure { lastError = it }
                 }
             }
-            quotes
         }
 
-        val fallback = bitgetResult.getOrNull()
-        if (!fallback.isNullOrEmpty()) {
-            return@withContext Result.success(fallback)
+        if (quotes.isNotEmpty()) {
+            return@withContext Result.success(quotes)
         }
         if (priceCache.isNotEmpty()) {
             return@withContext Result.success(priceCache.toMap())
         }
-        Result.failure(bitgetResult.exceptionOrNull() ?: Exception("No se pudieron cargar precios en vivo."))
+        Result.failure(lastError ?: Exception("No se pudieron cargar precios en vivo."))
     }
+
+    data class ChartSeriesResult(
+        val points: List<CryptoChartPoint>,
+        val isApproximate: Boolean
+    )
 
     suspend fun fetchChartSeries(
         coingeckoId: String,
         symbol: String,
         timeframe: CryptoTimeframe,
         currentPriceFallback: Double
-    ): List<CryptoChartPoint> = withContext(Dispatchers.IO) {
+    ): List<CryptoChartPoint> =
+        fetchChartSeriesWithMeta(coingeckoId, symbol, timeframe, currentPriceFallback).points
+
+    suspend fun fetchChartSeriesWithMeta(
+        coingeckoId: String,
+        symbol: String,
+        timeframe: CryptoTimeframe,
+        currentPriceFallback: Double
+    ): ChartSeriesResult = withContext(Dispatchers.IO) {
         val safeId = coingeckoId.trim().lowercase()
         val cacheKey = "${safeId}_${timeframe.name}"
         val now = System.currentTimeMillis()
         val cached = chartCache[cacheKey]
-        if (cached != null && now - cached.first < 90_000L && cached.second.size >= 4) {
-            return@withContext cached.second
+        val cacheMaxAge = if (timeframe == CryptoTimeframe.H1) 30_000L else 90_000L
+        if (cached != null && now - cached.first < cacheMaxAge && cached.second.size >= 4) {
+            return@withContext ChartSeriesResult(cached.second, isApproximate = false)
         }
 
         // Try CoinGecko public market_chart
@@ -145,7 +155,7 @@ class CryptoMarketService {
 
         if (!live.isNullOrEmpty() && live.size >= 4) {
             chartCache[cacheKey] = now to live
-            return@withContext live
+            return@withContext ChartSeriesResult(live, isApproximate = false)
         }
 
         // Try Bitget public candles fallback
@@ -182,17 +192,20 @@ class CryptoMarketService {
 
         if (!bitgetCandles.isNullOrEmpty() && bitgetCandles.size >= 4) {
             chartCache[cacheKey] = now to bitgetCandles
-            return@withContext bitgetCandles
+            return@withContext ChartSeriesResult(bitgetCandles, isApproximate = false)
         }
 
         // Graceful fallback anchored to latest live/reference price (never crashes offline)
         if (cached != null && cached.second.isNotEmpty()) {
-            return@withContext cached.second
+            return@withContext ChartSeriesResult(cached.second, isApproximate = false)
         }
-        buildStableFallbackSeries(
-            anchorPrice = priceCache[symbol.uppercase()]?.priceUsd ?: currentPriceFallback.coerceAtLeast(0.01),
-            isStable = symbol.uppercase() in setOf("USDC", "USDT"),
-            timeframe = timeframe
+        ChartSeriesResult(
+            points = buildStableFallbackSeries(
+                anchorPrice = priceCache[symbol.uppercase()]?.priceUsd ?: currentPriceFallback.coerceAtLeast(0.01),
+                isStable = symbol.uppercase() in setOf("USDC", "USDT"),
+                timeframe = timeframe
+            ),
+            isApproximate = true
         )
     }
 

@@ -4,15 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.crypto.BitgetApiKeyStore
 import com.example.data.crypto.BitgetConfigState
+import com.example.data.crypto.BitgetSpotClient
 import com.example.data.crypto.CryptoMarketService
+import com.example.data.crypto.DcaEquityHistoryStore
 import com.example.data.fit.FitPrefsStore
 import com.example.data.fit.WaterQuickPrefs
 import com.example.data.model.CryptoChartPoint
 import com.example.data.model.CryptoMarketQuote
 import com.example.data.model.CryptoTimeframe
+import com.example.data.model.DcaEquityPoint
 import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
 import com.example.data.model.DcaTransaction
+import com.example.data.model.EquityTimeframe
 import com.example.data.model.FitFast
 import com.example.data.model.FitRoutineLog
 import com.example.data.model.FitSmokeConfig
@@ -24,11 +28,15 @@ import com.example.data.model.HabitItem
 import com.example.data.model.HabitLog
 import com.example.data.model.todayDateKey
 import com.example.data.repository.EcosystemDataSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -37,7 +45,9 @@ class EcosystemViewModel(
     private val marketService: CryptoMarketService,
     private val bitgetKeyStore: BitgetApiKeyStore,
     private val currentUserId: String,
-    private val fitPrefsStore: FitPrefsStore? = null
+    private val fitPrefsStore: FitPrefsStore? = null,
+    private val equityHistoryStore: DcaEquityHistoryStore? = null,
+    private val bitgetSpotClient: BitgetSpotClient = BitgetSpotClient()
 ) : ViewModel() {
 
     val routineLogs: StateFlow<List<FitRoutineLog>> = dataSource.observeRoutineLogs(currentUserId)
@@ -48,8 +58,15 @@ class EcosystemViewModel(
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _fastsLoaded = MutableStateFlow(false)
+    val fastsLoaded: StateFlow<Boolean> = _fastsLoaded.asStateFlow()
+
     val fasts: StateFlow<List<FitFast>> = dataSource.observeFasts(currentUserId)
-        .catch { _message.value = it.localizedMessage }
+        .onEach { _fastsLoaded.value = true }
+        .catch {
+            _fastsLoaded.value = true
+            _message.value = it.localizedMessage
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val waterLogs: StateFlow<List<FitWaterLog>> = dataSource.observeWaterLogs(currentUserId)
@@ -79,11 +96,33 @@ class EcosystemViewModel(
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private var hasLoadedDcaHoldings = false
+    private var hasLoadedDcaTransactions = false
+    private var pendingSampleSeedCheck = false
+
     val dcaHoldings: StateFlow<List<DcaHolding>> = dataSource.observeDcaHoldings(currentUserId)
+        .onEach { list ->
+            hasLoadedDcaHoldings = true
+            if (pendingSampleSeedCheck && hasLoadedDcaTransactions) {
+                pendingSampleSeedCheck = false
+                if (list.isEmpty() && dcaTransactions.value.isEmpty()) {
+                    ensureSampleDcaDataIfEmpty()
+                }
+            }
+        }
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dcaTransactions: StateFlow<List<DcaTransaction>> = dataSource.observeDcaTransactions(currentUserId)
+        .onEach { list ->
+            hasLoadedDcaTransactions = true
+            if (pendingSampleSeedCheck && hasLoadedDcaHoldings) {
+                pendingSampleSeedCheck = false
+                if (dcaHoldings.value.isEmpty() && list.isEmpty()) {
+                    ensureSampleDcaDataIfEmpty()
+                }
+            }
+        }
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -111,6 +150,26 @@ class EcosystemViewModel(
 
     private val _isLoadingChart = MutableStateFlow(false)
     val isLoadingChart: StateFlow<Boolean> = _isLoadingChart.asStateFlow()
+
+    private val _selectedEquityTimeframe = MutableStateFlow(EquityTimeframe.LIVE)
+    val selectedEquityTimeframe: StateFlow<EquityTimeframe> = _selectedEquityTimeframe.asStateFlow()
+
+    private val _equityCurve = MutableStateFlow<List<DcaEquityPoint>>(emptyList())
+    val equityCurve: StateFlow<List<DcaEquityPoint>> = _equityCurve.asStateFlow()
+
+    private val _isLoadingEquityCurve = MutableStateFlow(false)
+    val isLoadingEquityCurve: StateFlow<Boolean> = _isLoadingEquityCurve.asStateFlow()
+
+    private val _isEquityApproximate = MutableStateFlow(false)
+    val isEquityApproximate: StateFlow<Boolean> = _isEquityApproximate.asStateFlow()
+
+    private val _isSyncingBitget = MutableStateFlow(false)
+    val isSyncingBitget: StateFlow<Boolean> = _isSyncingBitget.asStateFlow()
+
+    private val liveEquityTicks = mutableListOf<DcaEquityPoint>().apply {
+        equityHistoryStore?.loadTicks()?.let { addAll(it.takeLast(MAX_LIVE_EQUITY_TICKS)) }
+    }
+    private var lastEquitySeriesCache: List<DcaEquityPoint> = emptyList()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -177,30 +236,36 @@ class EcosystemViewModel(
 
     fun addWaterIntake(ml: Long, dateKey: String = todayDateKey()) {
         val now = System.currentTimeMillis()
+        val safeMl = ml.coerceIn(10L, 5000L)
         viewModelScope.launch {
-            dataSource.addWaterEntry(currentUserId, dateKey, ml.coerceIn(10L, 5000L), now)
-                .onSuccess {
-                    val newTotal = waterEntries.value
-                        .filter { it.dateKey == dateKey }
-                        .sumOf { it.ml } + ml.coerceIn(10L, 5000L)
-                    val existingGoal = waterLogs.value.firstOrNull { it.dateKey == dateKey }?.goalMl
-                        ?: waterPrefs.value.defaultGoalMl
-                    dataSource.setWaterLog(currentUserId, dateKey, newTotal.coerceAtLeast(0L), existingGoal)
+            dataSource.addWaterEntry(currentUserId, dateKey, safeMl, now)
+                .onSuccess { newId ->
+                    recomputeWaterSummary(
+                        dateKey = dateKey,
+                        pendingEntry = FitWaterEntry(
+                            id = newId,
+                            userId = currentUserId,
+                            dateKey = dateKey,
+                            ml = safeMl,
+                            timeMillis = now
+                        ),
+                        removedId = null
+                    )
                 }
                 .onFailure { _message.value = "Error al registrar agua." }
         }
     }
 
     fun updateWaterEntry(entry: FitWaterEntry, newMl: Long, newTimeMillis: Long) {
+        val safeMl = newMl.coerceIn(10L, 5000L)
         viewModelScope.launch {
-            dataSource.updateWaterEntry(currentUserId, entry.id, newMl, newTimeMillis)
+            dataSource.updateWaterEntry(currentUserId, entry.id, safeMl, newTimeMillis)
                 .onSuccess {
-                    val updatedSum = waterEntries.value
-                        .filter { it.dateKey == entry.dateKey }
-                        .sumOf { if (it.id == entry.id) newMl.coerceIn(10L, 5000L) else it.ml }
-                    val existingGoal = waterLogs.value.firstOrNull { it.dateKey == entry.dateKey }?.goalMl
-                        ?: waterPrefs.value.defaultGoalMl
-                    dataSource.setWaterLog(currentUserId, entry.dateKey, updatedSum, existingGoal)
+                    recomputeWaterSummary(
+                        dateKey = entry.dateKey,
+                        pendingEntry = entry.copy(ml = safeMl, timeMillis = newTimeMillis),
+                        removedId = null
+                    )
                 }
                 .onFailure { _message.value = "Error al editar toma de agua." }
         }
@@ -210,15 +275,28 @@ class EcosystemViewModel(
         viewModelScope.launch {
             dataSource.deleteWaterEntry(currentUserId, entry.id)
                 .onSuccess {
-                    val updatedSum = waterEntries.value
-                        .filter { it.dateKey == entry.dateKey && it.id != entry.id }
-                        .sumOf { it.ml }
-                    val existingGoal = waterLogs.value.firstOrNull { it.dateKey == entry.dateKey }?.goalMl
-                        ?: waterPrefs.value.defaultGoalMl
-                    dataSource.setWaterLog(currentUserId, entry.dateKey, updatedSum, existingGoal)
+                    recomputeWaterSummary(
+                        dateKey = entry.dateKey,
+                        pendingEntry = null,
+                        removedId = entry.id
+                    )
                 }
                 .onFailure { _message.value = "Error al eliminar toma de agua." }
         }
+    }
+
+    private suspend fun recomputeWaterSummary(
+        dateKey: String,
+        pendingEntry: FitWaterEntry?,
+        removedId: String?
+    ) {
+        val base = waterEntries.value
+            .filter { it.dateKey == dateKey && it.id != removedId && it.id != pendingEntry?.id }
+        val all = if (pendingEntry != null) base + pendingEntry else base
+        val total = all.sumOf { it.ml }.coerceAtLeast(0L)
+        val existingGoal = waterLogs.value.firstOrNull { it.dateKey == dateKey }?.goalMl
+            ?: waterPrefs.value.defaultGoalMl
+        dataSource.setWaterLog(currentUserId, dateKey, total, existingGoal)
     }
 
     fun setTodayWaterGoal(goalMl: Long, dateKey: String = todayDateKey()) {
@@ -309,6 +387,10 @@ class EcosystemViewModel(
 
     fun ensureSampleDcaDataIfEmpty() {
         if (hasSeededSamplesThisSession || bitgetKeyStore.isDemoDataDismissed()) return
+        if (!hasLoadedDcaHoldings || !hasLoadedDcaTransactions) {
+            pendingSampleSeedCheck = true
+            return
+        }
         if (dcaHoldings.value.isNotEmpty() || dcaTransactions.value.isNotEmpty()) {
             hasSeededSamplesThisSession = true
             return
@@ -358,6 +440,7 @@ class EcosystemViewModel(
                 )
             }
             refreshCryptoPrices(silent = true)
+            loadEquityCurve(_selectedEquityTimeframe.value, silent = true)
         }
     }
 
@@ -387,12 +470,168 @@ class EcosystemViewModel(
                 }
                 _priceTickDirection.value = directions
                 _liveQuotes.value = old + newQuotes
-                _lastPriceUpdateMillis.value = System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                _lastPriceUpdateMillis.value = now
+                recordLiveEquityTick(now)
+                if (_selectedEquityTimeframe.value == EquityTimeframe.LIVE && _equityCurve.value.size < 2) {
+                    loadEquityCurve(EquityTimeframe.LIVE, silent = true)
+                }
             }.onFailure {
                 if (!silent) _message.value = "Sin conexión para precios en vivo; usando últimos valores."
             }
             if (!silent) _isRefreshingPrices.value = false
         }
+    }
+
+    fun selectEquityTimeframe(timeframe: EquityTimeframe) {
+        _selectedEquityTimeframe.value = timeframe
+        loadEquityCurve(timeframe, silent = false)
+    }
+
+    fun recordLiveEquityTick(timestampMillis: Long = System.currentTimeMillis()) {
+        val holdings = dcaHoldings.value
+        if (holdings.isEmpty()) {
+            liveEquityTicks.clear()
+            if (_selectedEquityTimeframe.value == EquityTimeframe.LIVE) {
+                _equityCurve.value = emptyList()
+            }
+            return
+        }
+        val quotes = _liveQuotes.value
+        val totalEquity = holdings.sumOf { h ->
+            h.quantity * (quotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd)
+        }
+        val totalCost = holdings.sumOf { h -> h.quantity * h.avgBuyPriceUsd }
+        if (totalEquity <= 0.0) return
+
+        val last = liveEquityTicks.lastOrNull()
+        val isDuplicate = last != null &&
+            (timestampMillis - last.timestampMillis < 1_500L) &&
+            kotlin.math.abs(last.equityUsd - totalEquity) < 0.005
+        if (!isDuplicate) {
+            liveEquityTicks.add(DcaEquityPoint(timestampMillis, totalEquity, totalCost))
+            if (liveEquityTicks.size > MAX_LIVE_EQUITY_TICKS) {
+                liveEquityTicks.removeAt(0)
+            }
+            equityHistoryStore?.saveTicks(liveEquityTicks)
+        }
+
+        if (_selectedEquityTimeframe.value == EquityTimeframe.LIVE) {
+            val base = lastEquitySeriesCache.filter { it.timestampMillis < (liveEquityTicks.firstOrNull()?.timestampMillis ?: timestampMillis) }
+            val merged = (base + liveEquityTicks).takeLast(MAX_EQUITY_RENDER_POINTS)
+            if (merged.size >= 2) {
+                _equityCurve.value = merged
+            }
+        } else if (_equityCurve.value.isNotEmpty()) {
+            // Keep final point of historical curve pinned to real-time live equity
+            val updated = _equityCurve.value.dropLast(1) + DcaEquityPoint(timestampMillis, totalEquity, totalCost)
+            _equityCurve.value = updated
+        }
+    }
+
+    fun loadEquityCurve(timeframe: EquityTimeframe = _selectedEquityTimeframe.value, silent: Boolean = false) {
+        val holdings = dcaHoldings.value
+        if (holdings.isEmpty()) {
+            _equityCurve.value = emptyList()
+            return
+        }
+        val txs = dcaTransactions.value.sortedBy { it.timestampMillis }
+        val quotes = _liveQuotes.value
+        val now = System.currentTimeMillis()
+        val liveEquity = holdings.sumOf { h -> h.quantity * (quotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd) }
+        val liveCost = holdings.sumOf { h -> h.quantity * h.avgBuyPriceUsd }
+
+        viewModelScope.launch {
+            if (!silent) _isLoadingEquityCurve.value = true
+            val metaBySymbol: Map<String, CryptoMarketService.ChartSeriesResult> = coroutineScope {
+                holdings.distinctBy { it.symbol.uppercase() }.map { h ->
+                    async {
+                        val fallback = quotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd.coerceAtLeast(0.01)
+                        val result = marketService.fetchChartSeriesWithMeta(
+                            coingeckoId = h.coingeckoId,
+                            symbol = h.symbol,
+                            timeframe = timeframe.cryptoTimeframe,
+                            currentPriceFallback = fallback
+                        )
+                        h.symbol.uppercase() to result
+                    }
+                }.awaitAll().toMap()
+            }
+            val seriesBySymbol = metaBySymbol.mapValues { it.value.points }
+            _isEquityApproximate.value = metaBySymbol.values.any { it.isApproximate }
+
+            val referenceSeries = seriesBySymbol.values.maxByOrNull { it.size }.orEmpty()
+            val computed: List<DcaEquityPoint> = if (referenceSeries.size < 2) {
+                listOf(
+                    DcaEquityPoint(now - 60_000L, liveEquity, liveCost),
+                    DcaEquityPoint(now, liveEquity, liveCost)
+                )
+            } else {
+                val useHistoricalTxQuantities = timeframe == EquityTimeframe.M1 || timeframe == EquityTimeframe.ALL
+                val basePoints = referenceSeries.mapIndexed { idx, refPt ->
+                    val ts = if (idx == referenceSeries.lastIndex) now else refPt.timestampMillis
+                    if (useHistoricalTxQuantities && txs.isNotEmpty()) {
+                        val txUpTo = txs.filter { it.timestampMillis <= ts }
+                        if (txUpTo.isEmpty()) {
+                            DcaEquityPoint(ts, 0.0, 0.0)
+                        } else {
+                            val qtyBySym = txUpTo.groupBy { it.symbol.uppercase() }.mapValues { (_, list) -> list.sumOf { it.quantity } }
+                            val cost = txUpTo.sumOf { it.quantity * it.priceUsd + it.feeUsd }
+                            val eq = qtyBySym.entries.sumOf { (sym, qty) ->
+                                val priceAtTs = interpolatePriceAt(seriesBySymbol[sym], ts)
+                                    ?: quotes[sym]?.priceUsd
+                                    ?: holdings.firstOrNull { it.symbol.equals(sym, true) }?.avgBuyPriceUsd
+                                    ?: 0.0
+                                qty * priceAtTs
+                            }
+                            DcaEquityPoint(ts, eq, cost)
+                        }
+                    } else {
+                        val eq = holdings.sumOf { h ->
+                            val sym = h.symbol.uppercase()
+                            val priceAtTs = interpolatePriceAt(seriesBySymbol[sym], ts)
+                                ?: quotes[sym]?.priceUsd
+                                ?: h.avgBuyPriceUsd
+                            h.quantity * priceAtTs
+                        }
+                        DcaEquityPoint(ts, eq, liveCost)
+                    }
+                }.filterIndexed { idx, pt ->
+                    // Trim leading zero-equity points in TODO mode so the curve starts from first buy
+                    idx == referenceSeries.lastIndex || timeframe != EquityTimeframe.ALL || pt.equityUsd > 0.0 || pt.costBasisUsd > 0.0
+                }
+
+                // Ensure curve ends at exact real-time portfolio balance & cost
+                val trimmed = if (basePoints.isEmpty()) listOf(DcaEquityPoint(now, liveEquity, liveCost)) else basePoints
+                trimmed.dropLast(1) + DcaEquityPoint(now, liveEquity, liveCost)
+            }
+
+            if (timeframe == EquityTimeframe.LIVE) {
+                lastEquitySeriesCache = computed.takeLast(32)
+                if (liveEquityTicks.isEmpty() && liveEquity > 0.0) {
+                    liveEquityTicks.add(DcaEquityPoint(now, liveEquity, liveCost))
+                }
+                val base = lastEquitySeriesCache.filter { it.timestampMillis < (liveEquityTicks.firstOrNull()?.timestampMillis ?: now) }
+                _equityCurve.value = (base + liveEquityTicks).takeLast(MAX_EQUITY_RENDER_POINTS)
+            } else {
+                _equityCurve.value = computed
+            }
+            if (!silent) _isLoadingEquityCurve.value = false
+        }
+    }
+
+    private fun interpolatePriceAt(series: List<CryptoChartPoint>?, tsMillis: Long): Double? {
+        if (series.isNullOrEmpty()) return null
+        if (tsMillis <= series.first().timestampMillis) return series.first().priceUsd
+        if (tsMillis >= series.last().timestampMillis) return series.last().priceUsd
+        val idx = series.indexOfFirst { it.timestampMillis >= tsMillis }
+        if (idx <= 0) return series.first().priceUsd
+        val prev = series[idx - 1]
+        val curr = series[idx]
+        val span = (curr.timestampMillis - prev.timestampMillis).toDouble()
+        if (span <= 0.0) return curr.priceUsd
+        val frac = (tsMillis - prev.timestampMillis).toDouble() / span
+        return prev.priceUsd + (curr.priceUsd - prev.priceUsd) * frac
     }
 
     fun loadAssetChart(holding: DcaHolding, timeframe: CryptoTimeframe) {
@@ -425,6 +664,10 @@ class EcosystemViewModel(
         timestampMillis: Long = System.currentTimeMillis()
     ) {
         val cleanSym = symbol.trim().uppercase()
+        val previousTx = if (!existingId.isNullOrBlank()) {
+            dcaTransactions.value.firstOrNull { it.id == existingId }
+        } else null
+        val previousSym = previousTx?.symbol?.trim()?.uppercase()
         val (cgId, colorHex) = resolveCoinMeta(cleanSym)
         val cleanName = name.ifBlank { resolveCoinName(cleanSym) }
         viewModelScope.launch {
@@ -461,7 +704,19 @@ class EcosystemViewModel(
                     ),
                     removedTxId = null
                 )
+                if (!previousSym.isNullOrBlank() && previousSym != cleanSym) {
+                    val (oldCgId, oldHex) = resolveCoinMeta(previousSym)
+                    recomputeHoldingForSymbol(
+                        symbol = previousSym,
+                        name = resolveCoinName(previousSym),
+                        coingeckoId = oldCgId,
+                        colorHex = oldHex,
+                        pendingTx = null,
+                        removedTxId = existingId
+                    )
+                }
                 refreshCryptoPrices(silent = true)
+                loadEquityCurve(_selectedEquityTimeframe.value, silent = true)
                 _message.value = "Compra registrada · Precio promedio recalculado."
             }.onFailure {
                 _message.value = "Error al guardar compra spot."
@@ -482,6 +737,7 @@ class EcosystemViewModel(
                         pendingTx = null,
                         removedTxId = tx.id
                     )
+                    loadEquityCurve(_selectedEquityTimeframe.value, silent = true)
                     _message.value = "Compra eliminada · Promedio actualizado."
                 }
                 .onFailure { _message.value = "Error al eliminar compra." }
@@ -494,6 +750,9 @@ class EcosystemViewModel(
                 .filter { it.symbol.equals(holding.symbol, ignoreCase = true) }
                 .forEach { dataSource.deleteDcaTransaction(currentUserId, it.id) }
             dataSource.deleteDcaHolding(currentUserId, holding.id)
+                .onSuccess {
+                    loadEquityCurve(_selectedEquityTimeframe.value, silent = true)
+                }
                 .onFailure { _message.value = "Error al eliminar crypto." }
         }
     }
@@ -543,6 +802,56 @@ class EcosystemViewModel(
         return ok
     }
 
+    fun syncBitgetSpotBalances() {
+        val creds = bitgetKeyStore.readCredentials()
+        if (creds == null) {
+            _message.value = "Configura primero tu API de solo lectura de Bitget en Ajustes."
+            return
+        }
+        if (_isSyncingBitget.value) return
+        viewModelScope.launch {
+            _isSyncingBitget.value = true
+            bitgetSpotClient.fetchSpotBalances(creds)
+                .onSuccess { balances ->
+                    if (balances.isEmpty()) {
+                        _message.value = "Bitget conectado, pero no se encontraron balances Spot > 0."
+                    } else {
+                        val existingMap = dcaHoldings.value.associateBy { it.symbol.uppercase() }
+                        val liveQuotesResult = marketService.fetchLivePrices(
+                            balances.map { b -> b.symbol to resolveCoinMeta(b.symbol).first }
+                        ).getOrDefault(emptyMap())
+                        balances.forEach { bal ->
+                            val sym = bal.symbol.uppercase()
+                            val existing = existingMap[sym]
+                            val (cgId, hex) = resolveCoinMeta(sym)
+                            val fallbackAvg = existing?.avgBuyPriceUsd?.takeIf { it > 0.0 }
+                                ?: liveQuotesResult[sym]?.priceUsd
+                                ?: _liveQuotes.value[sym]?.priceUsd
+                                ?: 0.0
+                            dataSource.saveDcaHolding(
+                                userId = currentUserId,
+                                existingId = existing?.id,
+                                symbol = sym,
+                                name = existing?.name ?: resolveCoinName(sym),
+                                coingeckoId = cgId,
+                                quantity = bal.totalQuantity,
+                                avgBuyPriceUsd = fallbackAvg,
+                                colorHex = existing?.colorHex ?: hex,
+                                isSampleData = false
+                            )
+                        }
+                        refreshCryptoPrices(silent = true)
+                        loadEquityCurve(_selectedEquityTimeframe.value, silent = true)
+                        _message.value = "Bitget sincronizado · ${balances.size} activos Spot actualizados."
+                    }
+                }
+                .onFailure { err ->
+                    _message.value = err.localizedMessage ?: "No se pudo sincronizar con Bitget."
+                }
+            _isSyncingBitget.value = false
+        }
+    }
+
     fun clearBitgetCredentials() {
         bitgetKeyStore.clearCredentials()
         _message.value = "Credenciales de Bitget eliminadas del dispositivo."
@@ -552,7 +861,14 @@ class EcosystemViewModel(
         bitgetKeyStore.setDemoDataDismissed(true)
         viewModelScope.launch {
             dataSource.clearAllSampleDcaData(currentUserId, dcaHoldings.value, dcaTransactions.value, dcaGoals.value)
-                .onSuccess { _message.value = "Datos de ejemplo DCA eliminados." }
+                .onSuccess {
+                    liveEquityTicks.clear()
+                    equityHistoryStore?.clear()
+                    lastEquitySeriesCache = emptyList()
+                    _equityCurve.value = emptyList()
+                    _isEquityApproximate.value = false
+                    _message.value = "Datos de ejemplo DCA eliminados."
+                }
                 .onFailure { _message.value = "No se pudieron borrar algunos ejemplos." }
         }
     }
@@ -560,6 +876,10 @@ class EcosystemViewModel(
     fun restoreSampleDcaData() {
         bitgetKeyStore.setDemoDataDismissed(false)
         hasSeededSamplesThisSession = false
+        liveEquityTicks.clear()
+        equityHistoryStore?.clear()
+        lastEquitySeriesCache = emptyList()
+        _isEquityApproximate.value = false
         ensureSampleDcaDataIfEmpty()
     }
 
@@ -589,5 +909,10 @@ class EcosystemViewModel(
         "LINK" -> "Chainlink"
         "AVAX" -> "Avalanche"
         else -> symbol.trim().uppercase()
+    }
+
+    companion object {
+        private const val MAX_LIVE_EQUITY_TICKS = 90
+        private const val MAX_EQUITY_RENDER_POINTS = 64
     }
 }

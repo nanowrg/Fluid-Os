@@ -213,6 +213,20 @@ data class CryptoChartPoint(
     val priceUsd: Double
 )
 
+enum class EquityTimeframe(val label: String, val cryptoTimeframe: CryptoTimeframe) {
+    LIVE("LIVE", CryptoTimeframe.H1),
+    D1("1D", CryptoTimeframe.D1),
+    W1("1W", CryptoTimeframe.W1),
+    M1("1M", CryptoTimeframe.M1),
+    ALL("TODO", CryptoTimeframe.Y1)
+}
+
+data class DcaEquityPoint(
+    val timestampMillis: Long,
+    val equityUsd: Double,
+    val costBasisUsd: Double
+)
+
 data class EcosystemSummary(
     val ideasPending: Int = 0,
     val fitFastingActive: Boolean = false,

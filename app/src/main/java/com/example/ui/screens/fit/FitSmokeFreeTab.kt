@@ -355,13 +355,19 @@ private fun SmokeHeatmapCalendar(
                             Spacer(Modifier.weight(1f).aspectRatio(1f))
                         } else {
                             val (dayNum, dk) = cell
+                            val isFuture = dk > todayKey
                             val st = statusByDate[dk]
-                            val bg = when (st) {
-                                "CLEAN" -> cleanColor
-                                "SMOKED" -> smokedColor
+                            val bg = when {
+                                isFuture -> if (tokens.isDark) Color.White.copy(alpha = 0.025f) else Color.Black.copy(alpha = 0.025f)
+                                st == "CLEAN" -> cleanColor
+                                st == "SMOKED" -> smokedColor
                                 else -> if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
                             }
-                            val fg = if (st != null) Color.White else MaterialTheme.colorScheme.onSurface
+                            val fg = when {
+                                isFuture -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f)
+                                st != null -> Color.White
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -369,7 +375,7 @@ private fun SmokeHeatmapCalendar(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(bg)
                                     .then(if (dk == todayKey) Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(10.dp)) else Modifier)
-                                    .clickable { onTapDay(dk) },
+                                    .clickable(enabled = !isFuture) { onTapDay(dk) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(dayNum.toString(), fontSize = 11.sp, fontWeight = if (dk == todayKey) FontWeight.Bold else FontWeight.Medium, color = fg)

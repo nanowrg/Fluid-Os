@@ -1,5 +1,7 @@
 package com.example.ui.screens.dca
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CryptoChartPoint
@@ -56,6 +61,9 @@ import com.example.ui.components.IosSheetGrabber
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.LocalFluidTokens
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 private val EXCHANGE_PRESETS = listOf("Bitget", "Binance", "Bybit", "Kraken", "Coinbase", "Otro")
@@ -168,22 +176,29 @@ fun AssetDetailSheet(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CryptoTimeframe.entries.forEach { tf ->
                     val active = tf == timeframe
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(if (active) Color(0xFF7C3AED) else if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
+                            .height(48.dp)
                             .clickable {
                                 timeframe = tf
                                 onTimeframeSelected(tf)
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(tf.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (active) Color.White else MaterialTheme.colorScheme.onSurface)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) Color(0xFF7C3AED) else if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(tf.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (active) Color.White else MaterialTheme.colorScheme.onSurface)
+                        }
                     }
                 }
             }
@@ -223,12 +238,31 @@ fun AssetDetailSheet(
                 )
             } else {
                 transactions.forEach { tx ->
-                    LedgerTransactionRow(
-                        tx = tx,
-                        brandColor = brandColor,
-                        usdFmt = usdFmt,
-                        onClick = { onEditTransaction(tx) }
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            LedgerTransactionRow(
+                                tx = tx,
+                                brandColor = brandColor,
+                                usdFmt = usdFmt,
+                                onClick = { onEditTransaction(tx) }
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDeleteTransaction(tx) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = "Eliminar compra",
+                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -260,12 +294,16 @@ fun RecordSpotPurchaseSheet(
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var symbol by remember(existing?.id, defaultSymbol) { mutableStateOf(existing?.symbol ?: defaultSymbol) }
     var exchange by remember(existing?.id) { mutableStateOf(existing?.exchange ?: "Bitget") }
     var qtyText by remember(existing?.id) { mutableStateOf(existing?.quantity?.toString().orEmpty()) }
     var priceText by remember(existing?.id) { mutableStateOf(existing?.priceUsd?.toString().orEmpty()) }
     var feeText by remember(existing?.id) { mutableStateOf(existing?.feeUsd?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var validationError by remember(existing?.id) { mutableStateOf<String?>(null) }
+    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.forLanguageTag("es-ES")) }
+    var effectiveTs by remember(existing?.id) { mutableStateOf(existing?.timestampMillis ?: System.currentTimeMillis()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -358,13 +396,71 @@ fun RecordSpotPurchaseSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    .clickable {
+                        val cal = Calendar.getInstance().apply { timeInMillis = effectiveTs }
+                        DatePickerDialog(
+                            context,
+                            { _, y, m, d ->
+                                cal.set(Calendar.YEAR, y)
+                                cal.set(Calendar.MONTH, m)
+                                cal.set(Calendar.DAY_OF_MONTH, d)
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, min ->
+                                        cal.set(Calendar.HOUR_OF_DAY, h)
+                                        cal.set(Calendar.MINUTE, min)
+                                        cal.set(Calendar.SECOND, 0)
+                                        effectiveTs = cal.timeInMillis
+                                    },
+                                    cal.get(Calendar.HOUR_OF_DAY),
+                                    cal.get(Calendar.MINUTE),
+                                    true
+                                ).show()
+                            },
+                            cal.get(Calendar.YEAR),
+                            cal.get(Calendar.MONTH),
+                            cal.get(Calendar.DAY_OF_MONTH)
+                        ).show()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Fecha y hora de compra", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(dateFmt.format(Date(effectiveTs)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Icon(Icons.Outlined.CalendarToday, contentDescription = "Cambiar fecha y hora", tint = Color(0xFF7C3AED), modifier = Modifier.size(20.dp))
+            }
+
+            validationError?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
             Button(
                 onClick = {
                     val q = qtyText.replace(",", ".").toDoubleOrNull() ?: 0.0
                     val p = priceText.replace(",", ".").toDoubleOrNull() ?: 0.0
                     val f = feeText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                    if (symbol.isNotBlank() && q > 0.0 && p > 0.0) {
-                        onSave(symbol.trim().uppercase(), "", exchange.trim().ifEmpty { "Otro" }, q, p, f.coerceAtLeast(0.0), existing?.timestampMillis ?: System.currentTimeMillis())
+                    when {
+                        symbol.isBlank() -> validationError = "Ingresa el símbolo de la criptomoneda (ej. BTC)."
+                        q <= 0.0 -> validationError = "Ingresa una cantidad comprada mayor a 0."
+                        p <= 0.0 -> validationError = "Ingresa un precio de compra válido en USD."
+                        f < 0.0 -> validationError = "La comisión no puede ser negativa."
+                        else -> {
+                            validationError = null
+                            onSave(symbol.trim().uppercase(), "", exchange.trim().ifEmpty { "Otro" }, q, p, f, effectiveTs)
+                        }
                     }
                 },
                 shape = RoundedCornerShape(50),

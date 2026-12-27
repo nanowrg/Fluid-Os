@@ -19,6 +19,12 @@ data class BitgetConfigState(
     val maskedKeyHint: String = ""
 )
 
+data class BitgetCredentials(
+    val apiKey: String,
+    val secretKey: String,
+    val passphrase: String
+)
+
 /**
  * Stores optional Read-Only Bitget API credentials locally on-device, encrypted
  * via Android Keystore (AES/GCM/NoPadding). Never uploaded to Firestore or logged.
@@ -108,6 +114,22 @@ class BitgetApiKeyStore(context: Context) {
         maskedKeyHint = prefs.getString(KEY_MASKED_HINT, "").orEmpty()
     )
 
+    fun readCredentials(): BitgetCredentials? = synchronized(lock) {
+        val kIv = prefs.getString(KEY_API_KEY_IV, null) ?: return null
+        val kCipher = prefs.getString(KEY_API_KEY_CIPHER, null) ?: return null
+        val sIv = prefs.getString(KEY_SECRET_IV, null) ?: return null
+        val sCipher = prefs.getString(KEY_SECRET_CIPHER, null) ?: return null
+        val pIv = prefs.getString(KEY_PASSPHRASE_IV, null) ?: return null
+        val pCipher = prefs.getString(KEY_PASSPHRASE_CIPHER, null) ?: return null
+        return runCatching {
+            BitgetCredentials(
+                apiKey = decrypt(kIv, kCipher),
+                secretKey = decrypt(sIv, sCipher),
+                passphrase = decrypt(pIv, pCipher)
+            )
+        }.getOrNull()
+    }
+
     private fun encrypt(plainText: String): Pair<String, String> {
         val secretKey = getOrCreateSecretKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -115,6 +137,15 @@ class BitgetApiKeyStore(context: Context) {
         val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
         val bytes = Base64.encodeToString(cipher.doFinal(plainText.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
         return iv to bytes
+    }
+
+    private fun decrypt(ivBase64: String, cipherBase64: String): String {
+        val secretKey = getExistingSecretKey() ?: throw IllegalStateException("Keystore key missing")
+        val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+        val cipherBytes = Base64.decode(cipherBase64, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
     }
 
     private fun getExistingSecretKey(): SecretKey? {

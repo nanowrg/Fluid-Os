@@ -308,15 +308,19 @@ fun FitRoutineTab(
     }
 
     readerRoutinePair?.let { (preset, startWithMorning) ->
+        val isScheduledForSelectedDay = scheduledRoutine?.id == preset.id
         FullScreenRoutineReaderDialog(
             preset = preset,
             initialMorning = startWithMorning,
             accentColor = accentColor,
-            morningDone = dayLog?.morningDone == true && scheduledRoutine?.id == preset.id,
-            afternoonDone = dayLog?.afternoonDone == true && scheduledRoutine?.id == preset.id,
+            morningDone = dayLog?.morningDone == true && isScheduledForSelectedDay,
+            afternoonDone = dayLog?.afternoonDone == true && isScheduledForSelectedDay,
+            canToggleCompletion = isScheduledForSelectedDay,
             onToggleComplete = { isMorning ->
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleSession(selectedDateKey, preset.id, isMorning)
+                if (isScheduledForSelectedDay) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleSession(selectedDateKey, preset.id, isMorning)
+                }
             },
             onDismiss = { readerRoutinePair = null }
         )
@@ -470,6 +474,7 @@ private fun FullScreenRoutineReaderDialog(
     accentColor: Color,
     morningDone: Boolean,
     afternoonDone: Boolean,
+    canToggleCompletion: Boolean,
     onToggleComplete: (isMorning: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -628,16 +633,34 @@ private fun FullScreenRoutineReaderDialog(
                         .fillMaxWidth()
                         .padding(16.dp)
                 ) {
-                    Button(
-                        onClick = { onToggleComplete(showMorning) },
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) {
-                        Text(
-                            text = if (isDone) "Completada ✓ (tocar para desmarcar)" else "Marcar ${if (showMorning) "Mañana" else "Tarde"} completada",
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (canToggleCompletion) {
+                        Button(
+                            onClick = { onToggleComplete(showMorning) },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) {
+                            Text(
+                                text = if (isDone) "Completada ✓ (tocar para desmarcar)" else "Marcar ${if (showMorning) "Mañana" else "Tarde"} completada",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(50))
+                                .background(accentColor.copy(alpha = 0.12f))
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Solo lectura · Programada para ${preset.daysLabel}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentColor
+                            )
+                        }
                     }
                 }
             }

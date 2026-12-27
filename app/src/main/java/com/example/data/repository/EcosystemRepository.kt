@@ -603,8 +603,15 @@ class EcosystemRepository(
         val docPath = "users/$userId/habits/$habitId"
         return try {
             val uid = requireUserId(userId)
-            db.collection("users").document(uid).collection("habits").document(habitId)
-                .delete().await()
+            val userRef = db.collection("users").document(uid)
+            val logsSnap = userRef.collection("habit_logs")
+                .whereEqualTo("habitId", habitId)
+                .get()
+                .await()
+            val batch = db.batch()
+            logsSnap.documents.forEach { batch.delete(it.reference) }
+            batch.delete(userRef.collection("habits").document(habitId))
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: Exception) {
             if (e is CancellationException) throw e

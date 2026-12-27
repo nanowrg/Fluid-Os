@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -186,6 +187,7 @@ fun HabitsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(if (isDone) Modifier.border(1.dp, hColor.copy(alpha = 0.45f), RoundedCornerShape(22.dp)) else Modifier)
+                                .clickable { editingHabit = habit; showHabitDialog = true }
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -547,10 +549,11 @@ private fun HabitEditorDialog(
                     }
                 }
                 Text("Color", style = MaterialTheme.typography.labelSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     HABIT_COLORS.take(6).forEachIndexed { idx, col ->
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(28.dp)
                                 .clip(CircleShape)
                                 .background(col)
@@ -623,7 +626,7 @@ private fun computeBestHabitStreak(habitId: String, logs: List<HabitLog>): Int {
     for (i in 1 until sorted.size) {
         val prev = fmt.parse(sorted[i - 1])?.time ?: continue
         val curr = fmt.parse(sorted[i])?.time ?: continue
-        val diffDays = ((curr - prev) / 86_400_000L)
+        val diffDays = kotlin.math.round((curr - prev) / 86_400_000.0).toLong()
         if (diffDays == 1L) {
             run++
             if (run > best) best = run

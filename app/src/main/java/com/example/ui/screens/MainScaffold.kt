@@ -159,13 +159,16 @@ import com.example.viewmodel.FocusMode
 import com.example.widget.FluidIdeasWidgetProvider
 import com.example.widget.WidgetSnapshotCache
 import com.example.data.crypto.BitgetApiKeyStore
+import com.example.data.crypto.BitgetSpotClient
 import com.example.data.crypto.CryptoMarketService
+import com.example.data.crypto.DcaEquityHistoryStore
 import com.example.data.fit.FitPrefsStore
 import com.example.data.model.EcosystemSummary
 import com.example.data.model.todayDateKey
 import com.example.data.repository.EcosystemGuestStore
 import com.example.data.repository.EcosystemRepository
 import com.example.notifications.FastingNotificationHelper
+import com.example.notifications.NotificationPermissionHelper
 import com.example.ui.components.FluidAppSwitcherOverlay
 import com.example.ui.screens.dca.DcaScreen
 import com.example.ui.screens.fit.FitScreen
@@ -269,7 +272,9 @@ fun MainScaffold(
                     marketService = CryptoMarketService(),
                     bitgetKeyStore = BitgetApiKeyStore(app),
                     currentUserId = sessionKey,
-                    fitPrefsStore = FitPrefsStore(app)
+                    fitPrefsStore = FitPrefsStore(app),
+                    equityHistoryStore = DcaEquityHistoryStore(app),
+                    bitgetSpotClient = BitgetSpotClient()
                 )
             }
         }
@@ -309,6 +314,7 @@ fun MainScaffold(
 
     val ecoRoutineLogs by ecosystemViewModel.routineLogs.collectAsStateWithLifecycle()
     val ecoFasts by ecosystemViewModel.fasts.collectAsStateWithLifecycle()
+    val ecoFastsLoaded by ecosystemViewModel.fastsLoaded.collectAsStateWithLifecycle()
     val ecoWaterLogs by ecosystemViewModel.waterLogs.collectAsStateWithLifecycle()
     val ecoWaterEntries by ecosystemViewModel.waterEntries.collectAsStateWithLifecycle()
     val ecoWaterPrefs by ecosystemViewModel.waterPrefs.collectAsStateWithLifecycle()
@@ -325,6 +331,11 @@ fun MainScaffold(
     val ecoRefreshingPrices by ecosystemViewModel.isRefreshingPrices.collectAsStateWithLifecycle()
     val ecoAssetChart by ecosystemViewModel.selectedAssetChart.collectAsStateWithLifecycle()
     val ecoLoadingChart by ecosystemViewModel.isLoadingChart.collectAsStateWithLifecycle()
+    val ecoEquityCurve by ecosystemViewModel.equityCurve.collectAsStateWithLifecycle()
+    val ecoEquityTimeframe by ecosystemViewModel.selectedEquityTimeframe.collectAsStateWithLifecycle()
+    val ecoLoadingEquity by ecosystemViewModel.isLoadingEquityCurve.collectAsStateWithLifecycle()
+    val ecoEquityApprox by ecosystemViewModel.isEquityApproximate.collectAsStateWithLifecycle()
+    val ecoSyncingBitget by ecosystemViewModel.isSyncingBitget.collectAsStateWithLifecycle()
     val ecoMessage by ecosystemViewModel.message.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -354,8 +365,10 @@ fun MainScaffold(
         ecosystemViewModel.clearMessage()
     }
 
-    // Keep persistent status-bar notification synced with active fast
-    LaunchedEffect(ecoFasts) {
+    // Keep persistent status-bar notification synced with active fast.
+    // Wait until initial repository emission completes so cold start never cancels an active fast.
+    LaunchedEffect(ecoFasts, ecoFastsLoaded) {
+        if (!ecoFastsLoaded) return@LaunchedEffect
         val activeFast = ecoFasts.firstOrNull { it.active }
         if (activeFast != null) {
             fastingNotifier.syncOngoingFastNotification(
@@ -416,11 +429,37 @@ fun MainScaffold(
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ -> }
+    ) { granted ->
+        if (granted && NotificationPermissionHelper.canPostNotifications(appContext)) {
+            ecoFasts.firstOrNull { it.active }?.let { active ->
+                fastingNotifier.syncOngoingFastNotification(
+                    fastId = active.id,
+                    startMillis = active.startMillis,
+                    targetHours = active.targetHours
+                )
+            }
+        } else {
+            scope.launch {
+                val res = snackbarHostState.showSnackbar(
+                    message = "Activa las notificaciones para recibir alertas y el ayuno persistente.",
+                    actionLabel = "Ajustes",
+                    duration = SnackbarDuration.Long
+                )
+                if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    NotificationPermissionHelper.openNotificationSettings(appContext)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(launchRequest?.id) {
         val req = launchRequest ?: return@LaunchedEffect
         when {
+            req.openFasting -> {
+                showSettings = false
+                activeMiniApp = FluidMiniApp.FIT
+                selectedFitTab = FitTab.FASTING
+            }
             !req.openIdeaId.isNullOrBlank() -> {
                 if (!req.openProjectId.isNullOrBlank()) {
                     viewModel.setProjectFilter(req.openProjectId)
@@ -935,7 +974,15 @@ fun MainScaffold(
                                         onToggleRoutineSession = ecosystemViewModel::toggleRoutineSession,
                                         onStartFast = ecosystemViewModel::startFast,
                                         onUpdateFast = ecosystemViewModel::updateFast,
-                                        onFinishFast = ecosystemViewModel::finishActiveFast,
+                                        onFinishFast = { fast ->
+                                            val now = System.currentTimeMillis()
+                                            ecosystemViewModel.finishActiveFast(fast)
+                                            fastingNotifier.notifyFastEndedSummary(
+                                                startMillis = fast.startMillis,
+                                                endMillis = now,
+                                                targetHours = fast.targetHours
+                                            )
+                                        },
                                         onDeleteFast = ecosystemViewModel::deleteFast,
                                         onAddWaterIntake = ecosystemViewModel::addWaterIntake,
                                         onUpdateWaterEntry = ecosystemViewModel::updateWaterEntry,
@@ -960,8 +1007,19 @@ fun MainScaffold(
                                         isRefreshingPrices = ecoRefreshingPrices,
                                         selectedAssetChart = ecoAssetChart,
                                         isLoadingChart = ecoLoadingChart,
+                                        equityCurve = ecoEquityCurve,
+                                        equityTimeframe = ecoEquityTimeframe,
+                                        isLoadingEquityCurve = ecoLoadingEquity,
+                                        isEquityApproximate = ecoEquityApprox,
+                                        bitgetConfigured = ecoBitgetConfig.isConfigured,
+                                        isSyncingBitget = ecoSyncingBitget,
+                                        onSelectEquityTimeframe = ecosystemViewModel::selectEquityTimeframe,
                                         onEnsureSamples = ecosystemViewModel::ensureSampleDcaDataIfEmpty,
                                         onRefreshPrices = ecosystemViewModel::refreshCryptoPrices,
+                                        onRefreshEquityCurveSilent = {
+                                            ecosystemViewModel.loadEquityCurve(ecoEquityTimeframe, silent = true)
+                                        },
+                                        onSyncBitget = ecosystemViewModel::syncBitgetSpotBalances,
                                         onLoadAssetChart = ecosystemViewModel::loadAssetChart,
                                         onSaveTransaction = ecosystemViewModel::saveDcaTransaction,
                                         onDeleteTransaction = ecosystemViewModel::deleteDcaTransaction,
@@ -1000,6 +1058,9 @@ fun MainScaffold(
                                         onToggleAutoReminders = { enabled ->
                                             scope.launch { preferencesRepository.setSmartRemindersAutoSchedule(enabled) }
                                         },
+                                        onToggleBiometricLock = { enabled ->
+                                            scope.launch { preferencesRepository.setBiometricLockEnabled(enabled) }
+                                        },
                                         onTestNotification = {
                                             reminderScheduler.triggerImmediatePreviewNotification(
                                                 title = "Pulso inteligente Fluid OS",
@@ -1027,9 +1088,11 @@ fun MainScaffold(
                                         onClearGeminiApiKey = viewModel::clearGeminiApiKey,
                                         onTestGeminiConnection = viewModel::testGeminiConnection,
                                         bitgetConfig = ecoBitgetConfig,
+                                        isSyncingBitget = ecoSyncingBitget,
                                         dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData } || ecoDcaTransactions.any { it.isSampleData },
                                         onSaveBitgetCredentials = ecosystemViewModel::saveBitgetCredentials,
                                         onClearBitgetCredentials = ecosystemViewModel::clearBitgetCredentials,
+                                        onSyncBitget = ecosystemViewModel::syncBitgetSpotBalances,
                                         onClearSampleDcaData = ecosystemViewModel::clearSampleDcaData,
                                         onRestoreSampleDcaData = ecosystemViewModel::restoreSampleDcaData,
                                         onAuthSuccess = onAuthSuccess,

@@ -1,5 +1,7 @@
 package com.example.ui.screens.fit
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -70,6 +74,7 @@ import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.theme.LocalFluidTokens
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
@@ -520,30 +525,60 @@ private fun EditFastDialog(
     onSave: (startMillis: Long, endMillis: Long, targetHours: Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var startOffsetHoursText by remember(fast.id) {
-        val diffHrs = ((System.currentTimeMillis() - fast.startMillis) / 3_600_000.0).coerceAtLeast(0.0)
-        mutableStateOf(String.format(Locale.US, "%.1f", diffHrs))
+    val context = LocalContext.current
+    val fmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.forLanguageTag("es-ES")) }
+    var startMillis by remember(fast.id) { mutableLongStateOf(fast.startMillis) }
+    var endMillis by remember(fast.id) {
+        mutableLongStateOf(if (!fast.active && fast.endMillis > fast.startMillis) fast.endMillis else System.currentTimeMillis())
     }
     var targetHoursText by remember(fast.id) { mutableStateOf(fast.targetHours.toString()) }
-    var durationHoursText by remember(fast.id) {
-        val dur = if (!fast.active && fast.endMillis > fast.startMillis) {
-            (fast.endMillis - fast.startMillis) / 3_600_000.0
-        } else 0.0
-        mutableStateOf(String.format(Locale.US, "%.1f", dur))
+
+    fun pickDateTime(initial: Long, onPicked: (Long) -> Unit) {
+        val cal = Calendar.getInstance().apply { timeInMillis = initial }
+        DatePickerDialog(
+            context,
+            { _, y, m, d ->
+                cal.set(Calendar.YEAR, y)
+                cal.set(Calendar.MONTH, m)
+                cal.set(Calendar.DAY_OF_MONTH, d)
+                TimePickerDialog(
+                    context,
+                    { _, h, min ->
+                        cal.set(Calendar.HOUR_OF_DAY, h)
+                        cal.set(Calendar.MINUTE, min)
+                        cal.set(Calendar.SECOND, 0)
+                        onPicked(cal.timeInMillis)
+                    },
+                    cal.get(Calendar.HOUR_OF_DAY),
+                    cal.get(Calendar.MINUTE),
+                    true
+                ).show()
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
     }
+
+    val durHours = if (!fast.active) ((endMillis - startMillis).coerceAtLeast(0L) / 3_600_000.0) else 0.0
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (fast.active) "Editar ayuno activo" else "Editar ayuno completado") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = startOffsetHoursText,
-                    onValueChange = { startOffsetHoursText = it },
-                    label = { Text("Empezó hace (horas atrás)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                FastTimestampRow(
+                    label = "Inicio del ayuno",
+                    value = fmt.format(Date(startMillis)),
+                    onClick = { pickDateTime(startMillis) { startMillis = it.coerceAtMost(System.currentTimeMillis()) } }
                 )
+                if (!fast.active) {
+                    FastTimestampRow(
+                        label = "Fin del ayuno (${String.format(Locale.US, "%.1f h", durHours)})",
+                        value = fmt.format(Date(endMillis)),
+                        onClick = { pickDateTime(endMillis) { endMillis = it.coerceAtLeast(startMillis + 60_000L) } }
+                    )
+                }
                 OutlinedTextField(
                     value = targetHoursText,
                     onValueChange = { targetHoursText = it },
@@ -551,34 +586,44 @@ private fun EditFastDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (!fast.active) {
-                    OutlinedTextField(
-                        value = durationHoursText,
-                        onValueChange = { durationHoursText = it },
-                        label = { Text("Duración total completada (horas)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val now = System.currentTimeMillis()
-                val offsetHrs = startOffsetHoursText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                val newStart = (now - (offsetHrs * 3_600_000.0).toLong()).coerceAtLeast(0L)
                 val newTarget = targetHoursText.toLongOrNull()?.coerceIn(1L, 72L) ?: fast.targetHours
-                val newEnd = if (fast.active) 0L else {
-                    val durHrs = durationHoursText.replace(",", ".").toDoubleOrNull() ?: 16.0
-                    newStart + (durHrs.coerceIn(0.1, 72.0) * 3_600_000.0).toLong()
-                }
-                onSave(newStart, newEnd, newTarget)
+                val safeEnd = if (fast.active) 0L else endMillis.coerceAtLeast(startMillis + 60_000L)
+                onSave(startMillis, safeEnd, newTarget)
             }) { Text("Guardar") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancelar") }
         }
     )
+}
+
+@Composable
+private fun FastTimestampRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        Icon(Icons.Outlined.Edit, contentDescription = label, modifier = Modifier.size(18.dp))
+    }
 }
 
 private fun formatHms(ms: Long): String {

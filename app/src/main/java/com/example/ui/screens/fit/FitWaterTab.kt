@@ -1,7 +1,9 @@
 package com.example.ui.screens.fit
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -387,8 +391,8 @@ fun FitWaterTab(
     editingEntry?.let { entry ->
         EditWaterEntryDialog(
             entry = entry,
-            onSave = { newMl ->
-                onUpdateEntry(entry, newMl, entry.timeMillis)
+            onSave = { newMl, newTimeMillis ->
+                onUpdateEntry(entry, newMl, newTimeMillis)
                 editingEntry = null
             },
             onDismiss = { editingEntry = null }
@@ -435,6 +439,9 @@ private fun WaterPresetsDialog(currentPresetsMl: List<Long>, onSave: (List<Long>
     var p1 by remember { mutableStateOf(String.format(Locale.US, "%.2f", (currentPresetsMl.getOrNull(0) ?: 250L) / 1000.0)) }
     var p2 by remember { mutableStateOf(String.format(Locale.US, "%.2f", (currentPresetsMl.getOrNull(1) ?: 500L) / 1000.0)) }
     var p3 by remember { mutableStateOf(String.format(Locale.US, "%.2f", (currentPresetsMl.getOrNull(2) ?: 750L) / 1000.0)) }
+    var p4 by remember {
+        mutableStateOf(currentPresetsMl.getOrNull(3)?.let { String.format(Locale.US, "%.2f", it / 1000.0) }.orEmpty())
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar botones rápidos (L)") },
@@ -443,11 +450,13 @@ private fun WaterPresetsDialog(currentPresetsMl: List<Long>, onSave: (List<Long>
                 OutlinedTextField(value = p1, onValueChange = { p1 = it }, label = { Text("Botón 1 (L)") }, singleLine = true)
                 OutlinedTextField(value = p2, onValueChange = { p2 = it }, label = { Text("Botón 2 (L)") }, singleLine = true)
                 OutlinedTextField(value = p3, onValueChange = { p3 = it }, label = { Text("Botón 3 (L)") }, singleLine = true)
+                OutlinedTextField(value = p4, onValueChange = { p4 = it }, label = { Text("Botón 4 opcional (L)") }, singleLine = true)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val list = listOf(p1, p2, p3)
+                val list = listOf(p1, p2, p3, p4)
+                    .filter { it.isNotBlank() }
                     .mapNotNull { it.replace(",", ".").toDoubleOrNull() }
                     .map { (it * 1000.0).toLong().coerceIn(50L, 3000L) }
                     .ifEmpty { listOf(250L, 500L, 750L) }
@@ -459,24 +468,58 @@ private fun WaterPresetsDialog(currentPresetsMl: List<Long>, onSave: (List<Long>
 }
 
 @Composable
-private fun EditWaterEntryDialog(entry: FitWaterEntry, onSave: (Long) -> Unit, onDismiss: () -> Unit) {
+private fun EditWaterEntryDialog(entry: FitWaterEntry, onSave: (Long, Long) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
     var litersText by remember(entry.id) { mutableStateOf(String.format(Locale.US, "%.2f", entry.ml / 1000.0)) }
+    var selectedTimeMillis by remember(entry.id) { mutableStateOf(entry.timeMillis) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar toma de agua") },
         text = {
-            OutlinedTextField(
-                value = litersText,
-                onValueChange = { litersText = it },
-                label = { Text("Cantidad en litros (L)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = litersText,
+                    onValueChange = { litersText = it },
+                    label = { Text("Cantidad en litros (L)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .clickable {
+                            val cal = Calendar.getInstance().apply { timeInMillis = selectedTimeMillis }
+                            TimePickerDialog(
+                                context,
+                                { _, h, min ->
+                                    cal.set(Calendar.HOUR_OF_DAY, h)
+                                    cal.set(Calendar.MINUTE, min)
+                                    cal.set(Calendar.SECOND, 0)
+                                    selectedTimeMillis = cal.timeInMillis
+                                },
+                                cal.get(Calendar.HOUR_OF_DAY),
+                                cal.get(Calendar.MINUTE),
+                                true
+                            ).show()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hora registrada", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(timeFmt.format(Date(selectedTimeMillis)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+            }
         },
         confirmButton = {
             TextButton(onClick = {
                 val liters = litersText.replace(",", ".").toDoubleOrNull() ?: (entry.ml / 1000.0)
-                onSave((liters * 1000.0).toLong().coerceIn(10L, 5000L))
+                onSave((liters * 1000.0).toLong().coerceIn(10L, 5000L), selectedTimeMillis)
             }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }

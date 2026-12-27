@@ -16,27 +16,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -47,8 +55,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,11 +79,19 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.ai.GeminiConfigState
 import com.example.auth.onGoogleSignInClicked
 import com.example.data.crypto.BitgetConfigState
 import com.example.data.preferences.UserVisualPreferences
+import com.example.notifications.FastingNotificationHelper
+import com.example.notifications.NotificationPermissionHelper
+import com.example.notifications.ReminderReceiver
+import com.example.security.BiometricAuthHelper
 import com.example.tasks.GoogleTasksAuth
 import com.example.tasks.TasksAuthOutcome
 import com.example.ui.components.FluidCard
@@ -97,6 +116,7 @@ fun SettingsScreen(
     totalProjectsCount: Int = 0,
     onSelectAppearanceMode: (ThemeAppearanceMode) -> Unit,
     onToggleAutoReminders: (Boolean) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit = {},
     onTestNotification: () -> Unit,
     onSyncPendingOffline: () -> Unit,
     googleTasksState: GoogleTasksUiState,
@@ -109,9 +129,11 @@ fun SettingsScreen(
     onClearGeminiApiKey: () -> Unit = {},
     onTestGeminiConnection: (String, String) -> Unit = { _, _ -> },
     bitgetConfig: BitgetConfigState = BitgetConfigState(),
+    isSyncingBitget: Boolean = false,
     dcaHasSampleData: Boolean = false,
     onSaveBitgetCredentials: (String, String, String) -> Boolean = { _, _, _ -> false },
     onClearBitgetCredentials: () -> Unit = {},
+    onSyncBitget: () -> Unit = {},
     onClearSampleDcaData: () -> Unit = {},
     onRestoreSampleDcaData: () -> Unit = {},
     onAuthSuccess: () -> Unit,
@@ -133,12 +155,39 @@ fun SettingsScreen(
     var bgKeyInput by remember { mutableStateOf("") }
     var bgSecretInput by remember { mutableStateOf("") }
     var bgPassInput by remember { mutableStateOf("") }
+    var bgSecretVisible by remember { mutableStateOf(false) }
+    var bgPassVisible by remember { mutableStateOf(false) }
+    var biometricError by remember { mutableStateOf<String?>(null) }
+    var permissionSnapshot by remember(context) {
+        mutableStateOf(NotificationPermissionHelper.readSnapshot(context))
+    }
+    var pendingTestNotification by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionSnapshot = NotificationPermissionHelper.readSnapshot(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        permissionSnapshot = NotificationPermissionHelper.readSnapshot(context)
         if (granted) {
-            onToggleAutoReminders(true)
+            if (pendingTestNotification) {
+                pendingTestNotification = false
+                onTestNotification()
+            } else {
+                onToggleAutoReminders(true)
+            }
+        } else {
+            pendingTestNotification = false
+            NotificationPermissionHelper.openNotificationSettings(context)
         }
     }
 
@@ -546,8 +595,14 @@ fun SettingsScreen(
                     subtitle = "Ideas sin hora: solo 8:00 AM y 3:00 PM",
                     checked = preferences.smartRemindersAutoSchedule,
                     onCheckedChange = { enabled ->
-                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        if (enabled && !NotificationPermissionHelper.canPostNotifications(context)) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !permissionSnapshot.postNotificationGranted
+                            ) {
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                NotificationPermissionHelper.openNotificationSettings(context)
+                            }
                         }
                         onToggleAutoReminders(enabled)
                     }
@@ -557,12 +612,147 @@ fun SettingsScreen(
                     title = "Probar notificación ahora",
                     subtitle = "Envía un pulso contextual de prueba",
                     onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        if (NotificationPermissionHelper.canPostNotifications(context)) {
+                            onTestNotification()
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !permissionSnapshot.postNotificationGranted
+                        ) {
+                            pendingTestNotification = true
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            NotificationPermissionHelper.openNotificationSettings(context)
                         }
-                        onTestNotification()
                     }
                 )
+                SagePillRow(
+                    icon = Icons.Outlined.Fingerprint,
+                    title = "Bloqueo biométrico",
+                    subtitle = if (preferences.biometricLockEnabled) {
+                        "Protegido con huella, rostro o PIN (sin capturas)"
+                    } else {
+                        "Pide autenticación al abrir Fluid OS"
+                    },
+                    checked = preferences.biometricLockEnabled,
+                    onCheckedChange = { enable ->
+                        val activity = context as? FragmentActivity
+                        if (activity == null) {
+                            biometricError = "No se pudo acceder a la biometría del sistema."
+                            return@SagePillRow
+                        }
+                        if (enable && !BiometricAuthHelper.canAuthenticate(activity)) {
+                            biometricError = BiometricAuthHelper.availabilityMessage(activity)
+                            return@SagePillRow
+                        }
+                        biometricError = null
+                        BiometricAuthHelper.authenticate(
+                            activity = activity,
+                            title = if (enable) "Activar bloqueo biométrico" else "Desactivar bloqueo biométrico",
+                            subtitle = "Confirma tu identidad para cambiar esta opción",
+                            onSuccess = { onToggleBiometricLock(enable) },
+                            onError = { msg -> biometricError = msg }
+                        )
+                    },
+                    testTag = "settings_biometric_lock_toggle"
+                )
+                AnimatedVisibility(visible = !biometricError.isNullOrBlank()) {
+                    Text(
+                        text = biometricError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
+                }
+            }
+        }
+
+        // System Permissions & Security Health Card
+        item(key = "system_permissions_health") {
+            val notifOk = permissionSnapshot.postNotificationGranted && permissionSnapshot.notificationsEnabledInSystem
+            val fastingOk = permissionSnapshot.fastingOngoingChannelEnabled && permissionSnapshot.fastingDoneChannelEnabled
+            FluidCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_permissions_health_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Security,
+                            contentDescription = null,
+                            tint = if (permissionSnapshot.allNotificationsHealthy) tokens.successColor else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Permisos del sistema y seguridad",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    PermissionStatusRow(
+                        icon = Icons.Outlined.NotificationsActive,
+                        label = "Notificaciones del sistema",
+                        status = if (notifOk) "Activas" else "Activar",
+                        isHealthy = notifOk,
+                        testTag = "perm_row_notifications",
+                        onClick = {
+                            if (!permissionSnapshot.postNotificationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                NotificationPermissionHelper.openNotificationSettings(context)
+                            }
+                        }
+                    )
+                    PermissionStatusRow(
+                        icon = Icons.Outlined.Timer,
+                        label = "Ayuno persistente y alertas",
+                        status = if (fastingOk) "Activo" else "Revisar",
+                        isHealthy = fastingOk,
+                        testTag = "perm_row_fasting_channel",
+                        onClick = {
+                            val channel = if (!permissionSnapshot.fastingOngoingChannelEnabled) {
+                                FastingNotificationHelper.CHANNEL_ONGOING_ID
+                            } else {
+                                FastingNotificationHelper.CHANNEL_DONE_ID
+                            }
+                            NotificationPermissionHelper.openNotificationSettings(context, channel)
+                        }
+                    )
+                    PermissionStatusRow(
+                        icon = Icons.Outlined.NotificationsActive,
+                        label = "Recordatorios de ideas",
+                        status = if (permissionSnapshot.remindersChannelEnabled) "Activo" else "Revisar",
+                        isHealthy = permissionSnapshot.remindersChannelEnabled,
+                        testTag = "perm_row_reminders_channel",
+                        onClick = {
+                            NotificationPermissionHelper.openNotificationSettings(context, ReminderReceiver.CHANNEL_ID)
+                        }
+                    )
+                    PermissionStatusRow(
+                        icon = Icons.Outlined.Fingerprint,
+                        label = "Biometría / bloqueo",
+                        status = if (permissionSnapshot.biometricAvailable) "Lista" else "Configurar",
+                        isHealthy = permissionSnapshot.biometricAvailable,
+                        testTag = "perm_row_biometric",
+                        onClick = {
+                            NotificationPermissionHelper.openSecuritySettings(context)
+                        }
+                    )
+                    PermissionStatusRow(
+                        icon = Icons.Outlined.Mic,
+                        label = "Dictado por voz (sistema)",
+                        status = if (permissionSnapshot.voiceRecognizerAvailable) "Disponible" else "Sin servicio",
+                        isHealthy = permissionSnapshot.voiceRecognizerAvailable,
+                        testTag = "perm_row_voice",
+                        onClick = null
+                    )
+                }
             }
         }
 
@@ -789,7 +979,18 @@ fun SettingsScreen(
                                 onValueChange = { bgSecretInput = it },
                                 label = { Text("Bitget Secret Key") },
                                 singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
+                                visualTransformation = if (bgSecretVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { bgSecretVisible = !bgSecretVisible },
+                                        modifier = Modifier.testTag("toggle_bitget_secret_visibility")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (bgSecretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (bgSecretVisible) "Ocultar Secret Key" else "Mostrar Secret Key"
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
@@ -797,7 +998,18 @@ fun SettingsScreen(
                                 onValueChange = { bgPassInput = it },
                                 label = { Text("Bitget Passphrase") },
                                 singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
+                                visualTransformation = if (bgPassVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { bgPassVisible = !bgPassVisible },
+                                        modifier = Modifier.testTag("toggle_bitget_pass_visibility")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (bgPassVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (bgPassVisible) "Ocultar Passphrase" else "Mostrar Passphrase"
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Button(
@@ -814,6 +1026,25 @@ fun SettingsScreen(
                                 Text("Guardar API cifrada")
                             }
                             if (bitgetConfig.isConfigured) {
+                                OutlinedButton(
+                                    onClick = onSyncBitget,
+                                    enabled = !isSyncingBitget,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_sync_bitget_button")
+                                ) {
+                                    if (isSyncingBitget) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Sincronizando Bitget…")
+                                    } else {
+                                        Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Sincronizar balances Bitget")
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = onClearBitgetCredentials,
                                     shape = tokens.buttonShape,
@@ -846,3 +1077,82 @@ fun SettingsScreen(
         }
     }
 }
+
+@Composable
+private fun PermissionStatusRow(
+    icon: ImageVector,
+    label: String,
+    status: String,
+    isHealthy: Boolean,
+    testTag: String,
+    onClick: (() -> Unit)?
+) {
+    val tokens = LocalFluidTokens.current
+    val badgeColor = if (isHealthy) tokens.successColor else MaterialTheme.colorScheme.error
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.labelSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (isHealthy) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                    contentDescription = if (isHealthy) "$label activo" else "$label requiere atención",
+                    tint = badgeColor,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeColor
+                )
+            }
+        }
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(14.dp),
+            color = badgeColor.copy(alpha = 0.06f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag)
+        ) {
+            content()
+        }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = badgeColor.copy(alpha = 0.05f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag)
+        ) {
+            content()
+        }
+    }
+}
+

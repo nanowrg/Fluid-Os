@@ -197,8 +197,11 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
 
     override suspend fun deleteHabit(userId: String, habitId: String): Result<Unit> {
         val updated = _habits.value.filterNot { it.id == habitId }
+        val updatedLogs = _habitLogs.value.filterNot { it.habitId == habitId }
         _habits.value = updated
+        _habitLogs.value = updatedLogs
         saveHabits(updated)
+        saveHabitLogs(updatedLogs)
         return Result.success(Unit)
     }
 

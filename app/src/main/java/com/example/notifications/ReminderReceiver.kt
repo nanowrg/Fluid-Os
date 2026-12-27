@@ -131,7 +131,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val displayTitle = if (projectName.isNotBlank()) "[$projectName] $title" else title
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.img_fluid_os_icon)
+            .setSmallIcon(R.drawable.img_fluid_os_monochrome_fg)
             .setContentTitle(displayTitle)
             .setContentText(body)
             .setStyle(
@@ -140,6 +140,8 @@ class ReminderReceiver : BroadcastReceiver() {
                     .bigText(body)
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setGroup(NOTIFICATION_GROUP_KEY)

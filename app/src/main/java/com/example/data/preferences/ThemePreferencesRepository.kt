@@ -16,7 +16,8 @@ private val Context.fluidDataStore: DataStore<Preferences> by preferencesDataSto
 data class UserVisualPreferences(
     val appearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.AUTO,
     val smartRemindersAutoSchedule: Boolean = true,
-    val googleTasksEnabled: Boolean = false
+    val googleTasksEnabled: Boolean = false,
+    val biometricLockEnabled: Boolean = false
 )
 
 class ThemePreferencesRepository(context: Context) {
@@ -26,13 +27,15 @@ class ThemePreferencesRepository(context: Context) {
         val APPEARANCE_MODE = stringPreferencesKey("appearance_mode")
         val SMART_REMINDERS_AUTO = booleanPreferencesKey("smart_reminders_auto")
         val GOOGLE_TASKS_ENABLED = booleanPreferencesKey("google_tasks_enabled")
+        val BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
     }
 
     val preferencesFlow: Flow<UserVisualPreferences> = appContext.fluidDataStore.data.map { prefs ->
         UserVisualPreferences(
             appearanceMode = ThemeAppearanceMode.fromId(prefs[Keys.APPEARANCE_MODE]),
             smartRemindersAutoSchedule = prefs[Keys.SMART_REMINDERS_AUTO] ?: true,
-            googleTasksEnabled = prefs[Keys.GOOGLE_TASKS_ENABLED] ?: false
+            googleTasksEnabled = prefs[Keys.GOOGLE_TASKS_ENABLED] ?: false,
+            biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK_ENABLED] ?: false
         )
     }
 
@@ -51,6 +54,12 @@ class ThemePreferencesRepository(context: Context) {
     suspend fun setGoogleTasksEnabled(enabled: Boolean) {
         appContext.fluidDataStore.edit { prefs ->
             prefs[Keys.GOOGLE_TASKS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setBiometricLockEnabled(enabled: Boolean) {
+        appContext.fluidDataStore.edit { prefs ->
+            prefs[Keys.BIOMETRIC_LOCK_ENABLED] = enabled
         }
     }
 }
