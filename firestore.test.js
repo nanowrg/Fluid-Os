@@ -309,3 +309,102 @@ test("Owner can CRUD Fit, Habits, and DCA collections while blocking cross-user 
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("dca_goals").get());
 });
 
+
+test("Owner can CRUD new Fit routines, water entries, smoke-free, habits timeOfDay, and DCA transactions", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_routine_logs").doc("2026-12-27").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-27",
+      routineId: "routine_a",
+      morningDone: true,
+      afternoonDone: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_water_entries").doc("we_1").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-27",
+      ml: 500,
+      timeMillis: Date.now() - 10000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_smoke_config").doc("profile").set({
+      userId: ALICE_UID,
+      quitMillis: Date.now() - 86400000,
+      cigsPerDay: 10,
+      packPrice: 5.5,
+      cigsPerPack: 20,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_smoke_days").doc("2026-12-27").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-27",
+      status: "CLEAN",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("habits").doc("h_morning").set({
+      userId: ALICE_UID,
+      name: "Meditar 10m",
+      colorIndex: 2,
+      iconKey: "check",
+      targetPerWeek: 7,
+      timeOfDay: "MORNING",
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dca_transactions").doc("tx_1").set({
+      userId: ALICE_UID,
+      symbol: "BTC",
+      name: "Bitcoin",
+      coingeckoId: "bitcoin",
+      exchange: "Binance",
+      quantity: 0.01,
+      priceUsd: 84000.0,
+      feeUsd: 1.2,
+      timestampMillis: Date.now() - 5000,
+      isSampleData: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject cross-user reads and invalid status enum
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("fit_routine_logs").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("fit_water_entries").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("fit_smoke_config").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("dca_transactions").get());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("fit_smoke_days").doc("2026-12-28").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-28",
+      status: "INVALID",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+

@@ -1,5 +1,18 @@
 package com.example.ui.screens.dca
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,22 +34,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.outlined.TrendingDown
+import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,443 +54,182 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.crypto.BitgetConfigState
 import com.example.data.model.CryptoChartPoint
 import com.example.data.model.CryptoMarketQuote
 import com.example.data.model.CryptoTimeframe
-import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
+import com.example.data.model.DcaTransaction
 import com.example.ui.components.CryptoCoinBadge
-import com.example.ui.components.FluidCard
 import com.example.ui.components.LocalFluidContentPadding
+import com.example.ui.components.PulsingHaloDot
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.LocalFluidTokens
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
+/**
+ * Distinct bank/Ledger fintech experience for Spot DCA tracking.
+ * Features rich pulsing purple/obsidian gradients, live animated quote polling,
+ * multi-exchange manual purchase history, and auto-recomputed average buy price.
+ * Achievements/goals and API settings are intentionally omitted (Bitget API lives in global Settings).
+ */
 @Composable
 fun DcaScreen(
     holdings: List<DcaHolding>,
-    goals: List<DcaGoal>,
+    transactions: List<DcaTransaction>,
     liveQuotes: Map<String, CryptoMarketQuote>,
+    priceTickDirection: Map<String, Int>,
+    lastPriceUpdateMillis: Long,
     isRefreshingPrices: Boolean,
     selectedAssetChart: List<CryptoChartPoint>,
     isLoadingChart: Boolean,
-    bitgetConfig: BitgetConfigState,
     onEnsureSamples: () -> Unit,
-    onRefreshPrices: () -> Unit,
+    onRefreshPrices: (silent: Boolean) -> Unit,
     onLoadAssetChart: (DcaHolding, CryptoTimeframe) -> Unit,
-    onSaveHolding: (String?, String, String, Double, Double) -> Unit,
-    onDeleteHolding: (DcaHolding) -> Unit,
-    onSaveBitgetCredentials: (String, String, String) -> Boolean,
-    onClearBitgetCredentials: () -> Unit,
-    onClearSampleData: () -> Unit,
-    onRestoreSampleData: () -> Unit
+    onSaveTransaction: (existingId: String?, symbol: String, name: String, exchange: String, qty: Double, priceUsd: Double, feeUsd: Double, tsMillis: Long) -> Unit,
+    onDeleteTransaction: (DcaTransaction) -> Unit,
+    onDeleteHolding: (DcaHolding) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    val haptic = LocalHapticFeedback.current
-    val shellPadding = LocalFluidContentPadding.current
+    val contentPadding = LocalFluidContentPadding.current
+
+    val usdFmt = remember { NumberFormat.getCurrencyInstance(Locale.US) }
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedHolding by remember { mutableStateOf<DcaHolding?>(null) }
-    var editingHolding by remember { mutableStateOf<DcaHolding?>(null) }
-    var showAddHoldingSheet by remember { mutableStateOf(false) }
-    var showDcaSettingsSheet by remember { mutableStateOf(false) }
-    var showGoalsSection by remember { mutableStateOf(true) }
+    var showAddTxSheet by remember { mutableStateOf(false) }
+    var editingTx by remember { mutableStateOf<DcaTransaction?>(null) }
+    var prefillSymbolForTx by remember { mutableStateOf("BTC") }
+    var showAllTransactions by remember { mutableStateOf(false) }
 
+    // Seed sample ledger once if empty, and poll live prices every 18s while screen is visible
     LaunchedEffect(Unit) {
         onEnsureSamples()
-        onRefreshPrices()
+        onRefreshPrices(false)
+        while (true) {
+            delay(18_000L)
+            onRefreshPrices(true)
+        }
     }
 
-    val accentGlow = if (tokens.isDark) Color(0xFF7C4DFF) else Color(0xFF6D4AFF)
-    val positiveColor = if (tokens.isDark) Color(0xFF30D158) else Color(0xFF1F9D55)
-    val negativeColor = if (tokens.isDark) Color(0xFFFF453A) else Color(0xFFD92D20)
+    val pulseTransition = rememberInfiniteTransition(label = "dcaLedgerPulse")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "dcaLedgerPulseVal"
+    )
 
     val filteredHoldings = remember(holdings, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) holdings
-        else holdings.filter {
-            it.symbol.lowercase().contains(q) || it.name.lowercase().contains(q)
-        }
+        holdings
+            .filter { q.isEmpty() || it.symbol.lowercase().contains(q) || it.name.lowercase().contains(q) }
+            .sortedByDescending { h -> h.quantity * (liveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd) }
     }
 
-    val summary = remember(holdings, liveQuotes) {
-        var totalValue = 0.0
-        var totalCost = 0.0
-        holdings.forEach { h ->
-            val livePrice = liveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd
-            totalValue += h.quantity * livePrice
-            totalCost += h.quantity * h.avgBuyPriceUsd
-        }
-        val pnl = totalValue - totalCost
-        val pct = if (totalCost > 0.0) (pnl / totalCost) * 100.0 else 0.0
-        Triple(totalValue, pnl, pct)
+    val totalValueUsd = remember(holdings, liveQuotes) {
+        holdings.sumOf { h -> h.quantity * (liveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd) }
+    }
+    val totalCostUsd = remember(holdings) {
+        holdings.sumOf { h -> h.quantity * h.avgBuyPriceUsd }
+    }
+    val totalPnlUsd = totalValueUsd - totalCostUsd
+    val totalPnlPct = if (totalCostUsd > 0.0) (totalPnlUsd / totalCostUsd) * 100.0 else 0.0
+    val isUp = totalPnlUsd >= 0.0
+    val gainGreen = Color(0xFF22C55E)
+    val lossRed = Color(0xFFEF4444)
+    val pnlAccent by animateColorAsState(if (isUp) gainGreen else lossRed, tween(450), label = "dcaPnlColor")
+
+    val hasSamples = remember(holdings, transactions) {
+        holdings.any { it.isSampleData } || transactions.any { it.isSampleData }
     }
 
-    val hasSampleData = remember(holdings, goals) {
-        holdings.any { it.isSampleData } || goals.any { it.isSampleData }
+    val sortedTransactions = remember(transactions) {
+        transactions.sortedByDescending { it.timestampMillis }
     }
 
-    val usdFmt = remember {
-        NumberFormat.getCurrencyInstance(Locale.US).apply {
-            minimumFractionDigits = 2
-            maximumFractionDigits = 2
-        }
-    }
+    // Distinct full-screen bank/ledger gradient tint inspired by the attached purple wallet reference
+    val heroPurple = Color(0xFF7C3AED)
+    val heroIndigo = Color(0xFF4F46E5)
+    val heroMagenta = Color(0xFFEC4899)
+    val cardDarkBg = if (tokens.isDark) Color(0xFF14111F) else Color(0xFF1B1530)
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .testTag("dca_screen"),
-        contentPadding = PaddingValues(
-            top = shellPadding.calculateTopPadding() + 6.dp,
-            bottom = shellPadding.calculateBottomPadding() + 36.dp,
-            start = 16.dp,
-            end = 16.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // HERO BALANCE CARD (adapted from the attached crypto wallet reference)
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accentGlow.copy(alpha = if (tokens.isDark) 0.42f else 0.22f),
-                                accentGlow.copy(alpha = if (tokens.isDark) 0.14f else 0.08f),
-                                if (tokens.isDark) Color(0xFF141418) else Color.White
-                            )
+            .background(
+                Brush.verticalGradient(
+                    colors = if (tokens.isDark) {
+                        listOf(
+                            Color(0xFF2A145A).copy(alpha = 0.85f),
+                            Color(0xFF0D0A16),
+                            Color(0xFF08070C)
                         )
-                    )
-                    .border(
-                        width = 0.9.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (tokens.isDark) 0.26f else 0.90f),
-                                accentGlow.copy(alpha = 0.14f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(30.dp)
-                    )
-                    .padding(horizontal = 20.dp, vertical = 24.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (bitgetConfig.isConfigured) {
-                                positiveColor.copy(alpha = 0.18f)
-                            } else {
-                                Color.White.copy(alpha = if (tokens.isDark) 0.12f else 0.72f)
-                            }
-                        ) {
-                            Text(
-                                text = when {
-                                    bitgetConfig.isConfigured -> "Bitget conectada · ${bitgetConfig.maskedKeyHint}"
-                                    hasSampleData -> "Ejemplo · Precios en vivo"
-                                    else -> "Portfolio Spot"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (bitgetConfig.isConfigured) positiveColor else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-
-                        if (isRefreshingPrices) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-
-                    Text(
-                        text = usdFmt.format(summary.first),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontSize = 40.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.0).sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-
-                    val isPos = summary.second >= 0.0
-                    val pnlColor = if (isPos) positiveColor else negativeColor
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${if (isPos) "+" else "-"}${usdFmt.format(abs(summary.second))}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = pnlColor
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = pnlColor.copy(alpha = 0.18f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (isPos) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
-                                    contentDescription = null,
-                                    tint = pnlColor,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.2f%%", abs(summary.third)),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = pnlColor
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // 4 Circular Action Buttons (matches attached reference)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        DcaCircleAction(
-                            icon = Icons.Outlined.Add,
-                            label = "Agregar",
-                            testTag = "dca_add_holding_button",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                editingHolding = null
-                                showAddHoldingSheet = true
-                            }
-                        )
-                        DcaCircleAction(
-                            icon = Icons.Outlined.Refresh,
-                            label = "Actualizar",
-                            testTag = "dca_refresh_button",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onRefreshPrices()
-                            }
-                        )
-                        DcaCircleAction(
-                            icon = Icons.Outlined.EmojiEvents,
-                            label = "Logros",
-                            testTag = "dca_goals_toggle_button",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showGoalsSection = !showGoalsSection
-                            }
-                        )
-                        DcaCircleAction(
-                            icon = Icons.Outlined.Settings,
-                            label = "API Bitget",
-                            testTag = "dca_settings_button",
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showDcaSettingsSheet = true
-                            }
+                    } else {
+                        listOf(
+                            Color(0xFFEDE9FE),
+                            Color(0xFFF5F3FF),
+                            Color(0xFFFAF9FF)
                         )
                     }
-                }
-            }
-        }
-
-        // SEARCH BAR (matches reference)
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(
-                        text = "Buscar crypto o par (BTC, ETH...)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.labelSecondary
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = tokens.labelSecondary
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(50),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = if (tokens.isDark) Color(0xFF1C1C1E) else Color.White,
-                    unfocusedContainerColor = if (tokens.isDark) Color(0xFF1C1C1E) else Color.White,
-                    focusedBorderColor = accentGlow.copy(alpha = 0.65f),
-                    unfocusedBorderColor = tokens.borderColor
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("dca_search_input")
+                )
             )
-        }
-
-        // SPOT HOLDINGS HEADER
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Spot Portfolio",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "${filteredHoldings.size} activos",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tokens.labelSecondary
-                )
-            }
-        }
-
-        if (filteredHoldings.isEmpty()) {
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Hero Ledger Vault Card (distinct bank-like look with pulsing aura)
             item {
-                FluidCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (hasSampleData) "Sin coincidencias" else "Tu portafolio Spot está vacío",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Agrega una crypto manualmente o conecta tu API de solo lectura en Bitget desde Ajustes.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            items(filteredHoldings, key = { it.id.ifBlank { it.symbol } }) { holding ->
-                val quote = liveQuotes[holding.symbol.uppercase()]
-                val livePrice = quote?.priceUsd ?: holding.avgBuyPriceUsd
-                val valueUsd = holding.quantity * livePrice
-                val costUsd = holding.quantity * holding.avgBuyPriceUsd
-                val pnlUsd = valueUsd - costUsd
-                val isGain = pnlUsd >= 0.0
-                val brandColor = parseHexColor(holding.colorHex)
-
-                FluidCard(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedHolding = holding
-                            onLoadAssetChart(holding, CryptoTimeframe.D1)
-                        }
-                        .testTag("dca_holding_row_${holding.symbol.lowercase()}")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        CryptoCoinBadge(
-                            symbol = holding.symbol,
-                            brandColor = brandColor,
-                            size = 44.dp
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(heroPurple, heroIndigo, cardDarkBg)
+                            )
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = holding.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        .drawWithCache {
+                            val aura = Brush.radialGradient(
+                                colors = listOf(heroMagenta.copy(alpha = 0.35f), Color.Transparent),
+                                center = Offset(size.width * 0.85f, size.height * 0.15f),
+                                radius = size.width * 0.72f
                             )
-                            Text(
-                                text = "${formatCryptoQty(holding.quantity)} ${holding.symbol.uppercase()}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.labelSecondary
-                            )
+                            onDrawBehind {
+                                drawRect(aura, alpha = 0.45f + 0.45f * pulse)
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = usdFmt.format(valueUsd),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${if (isGain) "+" else "-"}${usdFmt.format(abs(pnlUsd))}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isGain) positiveColor else negativeColor
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // INTEGRATED LOGROS (SEMANAL / MENSUAL)
-        if (showGoalsSection && goals.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Logros DCA",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            items(goals, key = { it.id.ifBlank { it.title } }) { goal ->
-                val pct = if (goal.targetUsd > 0.0) (goal.currentUsd / goal.targetUsd).toFloat().coerceIn(0f, 1f) else 0f
-                FluidCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                        .border(
+                            width = (1.0f + 0.6f * pulse).dp,
+                            brush = Brush.linearGradient(
+                                listOf(Color.White.copy(alpha = 0.35f + 0.25f * pulse), heroMagenta.copy(alpha = 0.55f))
+                            ),
+                            shape = RoundedCornerShape(30.dp)
+                        )
+                        .padding(22.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -492,57 +239,341 @@ fun DcaScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (goal.achieved || pct >= 1f) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "Logro completado",
-                                        tint = positiveColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                PulsingHaloDot(color = gainGreen, dotSize = 6.dp, haloSize = 14.dp, durationMillis = 1800)
                                 Text(
-                                    text = goal.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = "FLUID LEDGER · SPOT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    letterSpacing = 1.sp
                                 )
                             }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = accentGlow.copy(alpha = 0.16f)
+                            if (hasSamples) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "DEMO",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        // Animated Balance Display
+                        AnimatedContent(
+                            targetState = usdFmt.format(totalValueUsd),
+                            transitionSpec = {
+                                (fadeIn(tween(260)) + slideInVertically { if (isUp) it / 3 else -it / 3 }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically { if (isUp) -it / 3 else it / 3 })
+                            },
+                            label = "dcaTotalBalanceAnim"
+                        ) { formatted ->
+                            Text(
+                                text = formatted,
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-1).sp
+                                ),
+                                color = Color.White
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(pnlAccent.copy(alpha = 0.24f))
+                                        .border(0.8.dp, pnlAccent.copy(alpha = 0.65f), RoundedCornerShape(50))
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isUp) Icons.Outlined.TrendingUp else Icons.Outlined.TrendingDown,
+                                            contentDescription = null,
+                                            tint = pnlAccent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "${if (isUp) "+" else ""}${usdFmt.format(totalPnlUsd)} (${String.format(Locale.US, "%.2f%%", totalPnlPct)})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                            if (lastPriceUpdateMillis > 0L) {
                                 Text(
-                                    text = if (goal.period == "MONTHLY") "Mensual" else "Semanal",
+                                    text = timeFmt.format(Date(lastPriceUpdateMillis)),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = accentGlow,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    color = Color.White.copy(alpha = 0.68f)
                                 )
                             }
                         }
-                        LinearProgressIndicator(
-                            progress = { pct },
-                            color = if (goal.achieved || pct >= 1f) positiveColor else accentGlow,
-                            trackColor = tokens.fillTertiary,
+
+                        // Compact Costo Invertido vs Valor
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.Black.copy(alpha = 0.22f))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "${usdFmt.format(goal.currentUsd)} de ${usdFmt.format(goal.targetUsd)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.labelSecondary
+                            Column {
+                                Text("Costo invertido", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
+                                Text(usdFmt.format(totalCostUsd), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Activos / Compras", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
+                                Text("${holdings.size} monedas · ${transactions.size} movs", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+
+                        // Bank-style circular quick actions (NO API settings icon, NO logros!)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            LedgerCircleAction(
+                                icon = Icons.Outlined.Add,
+                                label = "Registrar",
+                                accent = Color.White,
+                                onClick = {
+                                    prefillSymbolForTx = "BTC"
+                                    editingTx = null
+                                    showAddTxSheet = true
+                                },
+                                testTag = "dca_add_tx_button"
                             )
+                            LedgerCircleAction(
+                                icon = Icons.Outlined.ReceiptLong,
+                                label = "Movs",
+                                accent = Color.White,
+                                onClick = { showAllTransactions = !showAllTransactions },
+                                testTag = "dca_toggle_ledger_button"
+                            )
+                            LedgerCircleAction(
+                                icon = Icons.Outlined.Refresh,
+                                label = if (isRefreshingPrices) "Live..." else "Actualizar",
+                                accent = Color.White,
+                                isBusy = isRefreshingPrices,
+                                onClick = { onRefreshPrices(false) },
+                                testTag = "dca_refresh_button"
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Search bar
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Buscar activo en Spot...") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null, tint = heroPurple) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = heroPurple,
+                        unfocusedBorderColor = heroPurple.copy(alpha = 0.25f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Section Title
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (showAllTransactions) "Historial de compras (${sortedTransactions.size})" else "Posiciones Spot (${filteredHoldings.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (showAllTransactions) "Ver activos" else "Ver movs",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = heroPurple,
+                        modifier = Modifier.clickable { showAllTransactions = !showAllTransactions }
+                    )
+                }
+            }
+
+            if (showAllTransactions) {
+                if (sortedTransactions.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No hay compras registradas. Pulsa «Registrar» para añadir desde Bitget, Binance, Bybit u otro broker.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.labelSecondary
+                        )
+                    }
+                } else {
+                    items(sortedTransactions, key = { it.id }) { tx ->
+                        val brandColor = parseHexColor(
+                            holdings.firstOrNull { it.symbol.equals(tx.symbol, true) }?.colorHex ?: "#8B5CF6"
+                        )
+                        LedgerTransactionRow(
+                            tx = tx,
+                            brandColor = brandColor,
+                            usdFmt = usdFmt,
+                            onClick = {
+                                editingTx = tx
+                                prefillSymbolForTx = tx.symbol
+                                showAddTxSheet = true
+                            }
+                        )
+                    }
+                }
+            } else {
+                if (filteredHoldings.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(heroPurple.copy(alpha = 0.12f))
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = "${(pct * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
+                                text = "Tu ledger está vacío. Registra tu primera compra Spot y el precio promedio se calculará solo.",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                        }
+                    }
+                } else {
+                    items(filteredHoldings, key = { it.id }) { holding ->
+                        val quote = liveQuotes[holding.symbol.uppercase()]
+                        val livePrice = quote?.priceUsd ?: holding.avgBuyPriceUsd
+                        val tickDir = priceTickDirection[holding.symbol.uppercase()] ?: 0
+                        val valueUsd = holding.quantity * livePrice
+                        val costUsd = holding.quantity * holding.avgBuyPriceUsd
+                        val gainUsd = valueUsd - costUsd
+                        val brandColor = parseHexColor(holding.colorHex)
+
+                        val flashColor by animateColorAsState(
+                            targetValue = when (tickDir) {
+                                1 -> gainGreen.copy(alpha = 0.28f)
+                                -1 -> lossRed.copy(alpha = 0.28f)
+                                else -> brandColor.copy(alpha = 0.22f)
+                            },
+                            animationSpec = tween(550),
+                            label = "dcaCardBorderFlash_${holding.symbol}"
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        if (tokens.isDark) {
+                                            listOf(brandColor.copy(alpha = 0.16f), Color(0xFF171324))
+                                        } else {
+                                            listOf(Color.White, brandColor.copy(alpha = 0.08f))
+                                        }
+                                    )
+                                )
+                                .border(
+                                    width = (0.9f + 0.35f * pulse).dp,
+                                    color = flashColor,
+                                    shape = RoundedCornerShape(24.dp)
+                                )
+                                .clickable {
+                                    selectedHolding = holding
+                                    onLoadAssetChart(holding, CryptoTimeframe.D1)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .testTag("dca_holding_card_${holding.symbol.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CryptoCoinBadge(
+                                symbol = holding.symbol,
+                                brandColor = brandColor,
+                                size = 46.dp,
+                                modifier = Modifier.graphicsLayer {
+                                    val s = 1f + 0.025f * pulse
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = holding.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = holding.symbol,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = brandColor
+                                    )
+                                }
+                                Text(
+                                    text = "${formatQty(holding.quantity)} ${holding.symbol} · Prom ${usdFmt.format(holding.avgBuyPriceUsd)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.labelSecondary
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                AnimatedContent(
+                                    targetState = usdFmt.format(valueUsd),
+                                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                                    label = "dcaVal_${holding.symbol}"
+                                ) { txt ->
+                                    Text(
+                                        text = txt,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when (tickDir) {
+                                            1 -> gainGreen
+                                            -1 -> lossRed
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
+                                Text(
+                                    text = "${if (gainUsd >= 0) "+" else ""}${usdFmt.format(gainUsd)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (gainUsd >= 0) gainGreen else lossRed
+                                )
+                            }
                         }
                     }
                 }
@@ -550,20 +581,28 @@ fun DcaScreen(
         }
     }
 
-    // Asset Detail Sheet (Screen 2 of the attached reference!)
-    selectedHolding?.let { holding ->
-        val fresh = holdings.firstOrNull { it.id == holding.id } ?: holding
-        DcaAssetDetailSheet(
+    selectedHolding?.let { current ->
+        val fresh = holdings.firstOrNull { it.id == current.id } ?: current
+        val coinTxs = transactions.filter { it.symbol.equals(fresh.symbol, true) }
+            .sortedByDescending { it.timestampMillis }
+        AssetDetailSheet(
             holding = fresh,
+            transactions = coinTxs,
             quote = liveQuotes[fresh.symbol.uppercase()],
             chartPoints = selectedAssetChart,
             isLoadingChart = isLoadingChart,
             onTimeframeSelected = { tf -> onLoadAssetChart(fresh, tf) },
-            onEditHolding = {
-                selectedHolding = null
-                editingHolding = fresh
-                showAddHoldingSheet = true
+            onAddBuy = {
+                prefillSymbolForTx = fresh.symbol
+                editingTx = null
+                showAddTxSheet = true
             },
+            onEditTransaction = { tx ->
+                prefillSymbolForTx = tx.symbol
+                editingTx = tx
+                showAddTxSheet = true
+            },
+            onDeleteTransaction = onDeleteTransaction,
             onDeleteHolding = {
                 onDeleteHolding(fresh)
                 selectedHolding = null
@@ -572,83 +611,125 @@ fun DcaScreen(
         )
     }
 
-    if (showAddHoldingSheet) {
-        DcaAddEditHoldingSheet(
-            initial = editingHolding,
-            onSave = { id, symbol, name, qty, avg ->
-                onSaveHolding(id, symbol, name, qty, avg)
-                showAddHoldingSheet = false
-                editingHolding = null
+    if (showAddTxSheet) {
+        RecordSpotPurchaseSheet(
+            existing = editingTx,
+            defaultSymbol = prefillSymbolForTx,
+            onSave = { sym, name, ex, qty, price, fee, ts ->
+                onSaveTransaction(editingTx?.id, sym, name, ex, qty, price, fee, ts)
+                showAddTxSheet = false
+                editingTx = null
+            },
+            onDelete = editingTx?.let { tx ->
+                {
+                    onDeleteTransaction(tx)
+                    showAddTxSheet = false
+                    editingTx = null
+                }
             },
             onDismiss = {
-                showAddHoldingSheet = false
-                editingHolding = null
+                showAddTxSheet = false
+                editingTx = null
             }
-        )
-    }
-
-    if (showDcaSettingsSheet) {
-        DcaSettingsSheet(
-            bitgetConfig = bitgetConfig,
-            hasSampleData = hasSampleData,
-            onSaveBitget = onSaveBitgetCredentials,
-            onClearBitget = onClearBitgetCredentials,
-            onClearSampleData = onClearSampleData,
-            onRestoreSampleData = onRestoreSampleData,
-            onDismiss = { showDcaSettingsSheet = false }
         )
     }
 }
 
 @Composable
-private fun DcaCircleAction(
-    icon: ImageVector,
+private fun LedgerCircleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    testTag: String,
-    onClick: () -> Unit
+    accent: Color,
+    isBusy: Boolean = false,
+    onClick: () -> Unit,
+    testTag: String
 ) {
-    val tokens = LocalFluidTokens.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.clickable(onClick = onClick).testTag(testTag)
     ) {
         Box(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(50.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(
-                    if (tokens.isDark) Color.White.copy(alpha = 0.11f)
-                    else Color.White.copy(alpha = 0.85f)
-                )
-                .border(
-                    width = 0.8.dp,
-                    color = if (tokens.isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f),
-                    shape = CircleShape
-                )
-                .clickable(onClick = onClick)
-                .testTag(testTag),
+                .background(Color.White.copy(alpha = 0.16f))
+                .border(0.9.dp, Color.White.copy(alpha = 0.28f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
-            )
+            if (isBusy) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
+            } else {
+                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(22.dp))
+            }
         }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            color = Color.White.copy(alpha = 0.88f),
+            fontWeight = FontWeight.Medium
         )
     }
 }
 
-internal fun formatCryptoQty(qty: Double): String = when {
-    qty == 0.0 -> "0"
-    qty >= 100.0 -> String.format(Locale.US, "%.2f", qty)
-    qty >= 1.0 -> String.format(Locale.US, "%.4f", qty)
-    else -> String.format(Locale.US, "%.5f", qty).trimEnd('0').trimEnd('.')
+@Composable
+internal fun LedgerTransactionRow(
+    tx: DcaTransaction,
+    brandColor: Color,
+    usdFmt: NumberFormat,
+    onClick: () -> Unit
+) {
+    val tokens = LocalFluidTokens.current
+    val dateFmt = remember { SimpleDateFormat("dd MMM yy", Locale.forLanguageTag("es-ES")) }
+    val cost = tx.quantity * tx.priceUsd + tx.feeUsd
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.White)
+            .border(0.8.dp, brandColor.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            CryptoCoinBadge(symbol = tx.symbol, brandColor = brandColor, size = 38.dp)
+            Column {
+                Text(
+                    text = "${tx.symbol} · ${tx.exchange}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${formatQty(tx.quantity)} @ ${usdFmt.format(tx.priceUsd)} · ${dateFmt.format(Date(tx.timestampMillis))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.labelSecondary
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = usdFmt.format(cost),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (tx.feeUsd > 0.0) {
+                Text(
+                    text = "Fee ${usdFmt.format(tx.feeUsd)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.labelSecondary
+                )
+            }
+        }
+    }
+}
+
+internal fun formatQty(qty: Double): String = when {
+    qty >= 100 -> String.format(Locale.US, "%.2f", qty)
+    qty >= 1 -> String.format(Locale.US, "%.4f", qty)
+    else -> String.format(Locale.US, "%.6f", qty)
 }

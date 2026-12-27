@@ -141,13 +141,17 @@ fun FluidAppSwitcherOverlay(
                         val appAccent = app.accentForTheme(tokens.isDark, tokens.accentSolid)
                         val subtitle = when (app) {
                             FluidMiniApp.IDEAS -> "${summary.ideasPending} pendientes"
-                            FluidMiniApp.FIT -> if (summary.fitFastingActive) {
-                                "Ayuno activo · ${summary.fitWaterMl}ml"
-                            } else {
-                                "${summary.fitWorkoutsTodayDone} rutinas · ${summary.fitWaterMl}ml"
+                            FluidMiniApp.FIT -> {
+                                val liters = String.format(Locale.US, "%.1fL", summary.fitWaterMl / 1000.0)
+                                val rDone = (if (summary.fitRoutineMorningDone) 1 else 0) + (if (summary.fitRoutineAfternoonDone) 1 else 0)
+                                if (summary.fitFastingActive) {
+                                    "Ayuno activo · $liters"
+                                } else {
+                                    "Rutina $rDone/2 · $liters"
+                                }
                             }
                             FluidMiniApp.DCA -> buildString {
-                                append(if (summary.dcaTotalUsd > 0) usdFmt.format(summary.dcaTotalUsd) else "Spot BTC/ETH")
+                                append(if (summary.dcaTotalUsd > 0) usdFmt.format(summary.dcaTotalUsd) else "Ledger Spot")
                                 if (summary.dcaHasSampleData) append(" · Demo")
                             }
                             FluidMiniApp.HABITS -> if (summary.habitsTotal > 0) {

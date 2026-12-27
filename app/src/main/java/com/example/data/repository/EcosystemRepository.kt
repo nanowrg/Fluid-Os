@@ -4,7 +4,12 @@ import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
+import com.example.data.model.DcaTransaction
 import com.example.data.model.FitFast
+import com.example.data.model.FitRoutineLog
+import com.example.data.model.FitSmokeConfig
+import com.example.data.model.FitSmokeDay
+import com.example.data.model.FitWaterEntry
 import com.example.data.model.FitWaterLog
 import com.example.data.model.FitWorkout
 import com.example.data.model.HabitItem
@@ -68,16 +73,59 @@ class EcosystemRepository(
         )
     }
 
-    // ==================== FIT ====================
+    // ==================== FIT: FIXED ROUTINES ====================
+
+    override fun observeRoutineLogs(userId: String): Flow<List<FitRoutineLog>> =
+        observeCollection(userId, "fit_routine_logs", FitRoutineLog::class.java)
+
+    override suspend fun setRoutineSessionDone(
+        userId: String,
+        dateKey: String,
+        routineId: String,
+        morningDone: Boolean,
+        afternoonDone: Boolean
+    ): Result<Unit> {
+        val safeKey = dateKey.trim().take(10)
+        val docPath = "users/$userId/fit_routine_logs/$safeKey"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = db.collection("users").document(uid).collection("fit_routine_logs").document(safeKey)
+            val snap = docRef.get().await()
+            val cleanRoutine = routineId.trim().take(24).ifEmpty { "routine_a" }
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "routineId" to cleanRoutine,
+                        "morningDone" to morningDone,
+                        "afternoonDone" to afternoonDone,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "dateKey" to safeKey,
+                        "routineId" to cleanRoutine,
+                        "morningDone" to morningDone,
+                        "afternoonDone" to afternoonDone,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ==================== FIT: LEGACY WORKOUTS ====================
 
     override fun observeWorkouts(userId: String): Flow<List<FitWorkout>> =
         observeCollection(userId, "fit_workouts", FitWorkout::class.java)
-
-    override fun observeFasts(userId: String): Flow<List<FitFast>> =
-        observeCollection(userId, "fit_fasts", FitFast::class.java)
-
-    override fun observeWaterLogs(userId: String): Flow<List<FitWaterLog>> =
-        observeCollection(userId, "fit_water", FitWaterLog::class.java)
 
     override suspend fun addWorkout(
         userId: String,
@@ -92,19 +140,20 @@ class EcosystemRepository(
             val uid = requireUserId(userId)
             val docRef = db.collection("users").document(uid).collection("fit_workouts").document()
             docPath = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "name" to name.trim().take(80).ifEmpty { "Entrenamiento" },
-                "muscleGroup" to muscleGroup.trim().take(40).ifEmpty { "Full Body" },
-                "durationMinutes" to durationMinutes.coerceIn(1L, 600L),
-                "calories" to calories.coerceIn(0L, 5000L),
-                "dateKey" to dateKey.trim().take(10),
-                "completed" to false,
-                "notes" to "",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "name" to name.trim().take(80).ifEmpty { "Entrenamiento" },
+                    "muscleGroup" to muscleGroup.trim().take(40).ifEmpty { "Full Body" },
+                    "durationMinutes" to durationMinutes.coerceIn(1L, 600L),
+                    "calories" to calories.coerceIn(0L, 5000L),
+                    "dateKey" to dateKey.trim().take(10),
+                    "completed" to false,
+                    "notes" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(docRef.id)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -122,12 +171,8 @@ class EcosystemRepository(
         return try {
             val uid = requireUserId(userId)
             db.collection("users").document(uid).collection("fit_workouts").document(workoutId)
-                .update(
-                    mapOf(
-                        "completed" to completed,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                .update(mapOf("completed" to completed, "updatedAt" to FieldValue.serverTimestamp()))
+                .await()
             Result.success(Unit)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -150,6 +195,11 @@ class EcosystemRepository(
         }
     }
 
+    // ==================== FIT: FASTING ====================
+
+    override fun observeFasts(userId: String): Flow<List<FitFast>> =
+        observeCollection(userId, "fit_fasts", FitFast::class.java)
+
     override suspend fun startFast(
         userId: String,
         targetHours: Long,
@@ -161,21 +211,53 @@ class EcosystemRepository(
             val uid = requireUserId(userId)
             val docRef = db.collection("users").document(uid).collection("fit_fasts").document()
             docPath = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "startMillis" to startMillis.coerceAtLeast(0L),
-                "endMillis" to 0L,
-                "targetHours" to targetHours.coerceIn(1L, 72L),
-                "active" to true,
-                "dateKey" to dateKey.trim().take(10),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "startMillis" to startMillis.coerceAtLeast(0L),
+                    "endMillis" to 0L,
+                    "targetHours" to targetHours.coerceIn(1L, 72L),
+                    "active" to true,
+                    "dateKey" to dateKey.trim().take(10),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(docRef.id)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateFast(
+        userId: String,
+        fastId: String,
+        startMillis: Long,
+        endMillis: Long,
+        targetHours: Long,
+        active: Boolean,
+        dateKey: String
+    ): Result<Unit> {
+        val docPath = "users/$userId/fit_fasts/$fastId"
+        return try {
+            val uid = requireUserId(userId)
+            db.collection("users").document(uid).collection("fit_fasts").document(fastId)
+                .update(
+                    mapOf(
+                        "startMillis" to startMillis.coerceAtLeast(0L),
+                        "endMillis" to endMillis.coerceAtLeast(0L),
+                        "targetHours" to targetHours.coerceIn(1L, 72L),
+                        "active" to active,
+                        "dateKey" to dateKey.trim().take(10),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -199,6 +281,28 @@ class EcosystemRepository(
             Result.failure(e)
         }
     }
+
+    override suspend fun deleteFast(userId: String, fastId: String): Result<Unit> {
+        val docPath = "users/$userId/fit_fasts/$fastId"
+        return try {
+            val uid = requireUserId(userId)
+            db.collection("users").document(uid).collection("fit_fasts").document(fastId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ==================== FIT: HYDRATION ====================
+
+    override fun observeWaterLogs(userId: String): Flow<List<FitWaterLog>> =
+        observeCollection(userId, "fit_water", FitWaterLog::class.java)
+
+    override fun observeWaterEntries(userId: String): Flow<List<FitWaterEntry>> =
+        observeCollection(userId, "fit_water_entries", FitWaterEntry::class.java)
 
     override suspend fun setWaterLog(
         userId: String,
@@ -242,6 +346,184 @@ class EcosystemRepository(
         }
     }
 
+    override suspend fun addWaterEntry(
+        userId: String,
+        dateKey: String,
+        ml: Long,
+        timeMillis: Long
+    ): Result<String> {
+        var docPath = "users/$userId/fit_water_entries"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = db.collection("users").document(uid).collection("fit_water_entries").document()
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "dateKey" to dateKey.trim().take(10),
+                    "ml" to ml.coerceIn(10L, 5000L),
+                    "timeMillis" to timeMillis.coerceAtLeast(0L),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(docRef.id)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateWaterEntry(
+        userId: String,
+        entryId: String,
+        ml: Long,
+        timeMillis: Long
+    ): Result<Unit> {
+        val docPath = "users/$userId/fit_water_entries/$entryId"
+        return try {
+            val uid = requireUserId(userId)
+            db.collection("users").document(uid).collection("fit_water_entries").document(entryId)
+                .update(
+                    mapOf(
+                        "ml" to ml.coerceIn(10L, 5000L),
+                        "timeMillis" to timeMillis.coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteWaterEntry(userId: String, entryId: String): Result<Unit> {
+        val docPath = "users/$userId/fit_water_entries/$entryId"
+        return try {
+            val uid = requireUserId(userId)
+            db.collection("users").document(uid).collection("fit_water_entries").document(entryId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ==================== FIT: SMOKE-FREE ====================
+
+    override fun observeSmokeConfig(userId: String): Flow<FitSmokeConfig?> = flow {
+        val uid = requireUserId(userId)
+        val path = "users/$uid/fit_smoke_config/profile"
+        emitAll(
+            db.collection("users").document(uid).collection("fit_smoke_config").document("profile")
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(FitSmokeConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    val toLog = fsErr ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    override fun observeSmokeDays(userId: String): Flow<List<FitSmokeDay>> =
+        observeCollection(userId, "fit_smoke_days", FitSmokeDay::class.java)
+
+    override suspend fun saveSmokeConfig(
+        userId: String,
+        quitMillis: Long,
+        cigsPerDay: Long,
+        packPrice: Double,
+        cigsPerPack: Long
+    ): Result<Unit> {
+        val docPath = "users/$userId/fit_smoke_config/profile"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = db.collection("users").document(uid).collection("fit_smoke_config").document("profile")
+            val snap = docRef.get().await()
+            val clampedCigs = cigsPerDay.coerceIn(1L, 120L)
+            val clampedPrice = packPrice.coerceIn(0.0, 500.0)
+            val clampedPack = cigsPerPack.coerceIn(1L, 100L)
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "quitMillis" to quitMillis.coerceAtLeast(0L),
+                        "cigsPerDay" to clampedCigs,
+                        "packPrice" to clampedPrice,
+                        "cigsPerPack" to clampedPack,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "quitMillis" to quitMillis.coerceAtLeast(0L),
+                        "cigsPerDay" to clampedCigs,
+                        "packPrice" to clampedPrice,
+                        "cigsPerPack" to clampedPack,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setSmokeDayStatus(userId: String, dateKey: String, status: String): Result<Unit> {
+        val safeKey = dateKey.trim().take(10)
+        val cleanStatus = if (status.equals("SMOKED", ignoreCase = true)) "SMOKED" else "CLEAN"
+        val docPath = "users/$userId/fit_smoke_days/$safeKey"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = db.collection("users").document(uid).collection("fit_smoke_days").document(safeKey)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "status" to cleanStatus,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "dateKey" to safeKey,
+                        "status" to cleanStatus,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     // ==================== HÁBITOS ====================
 
     override fun observeHabits(userId: String): Flow<List<HabitItem>> =
@@ -255,9 +537,11 @@ class EcosystemRepository(
         name: String,
         colorIndex: Int,
         iconKey: String,
-        targetPerWeek: Int
+        targetPerWeek: Int,
+        timeOfDay: String
     ): Result<String> {
         var docPath = "users/$userId/habits"
+        val cleanTime = timeOfDay.uppercase().takeIf { it in setOf("ANY", "MORNING", "AFTERNOON", "NIGHT") } ?: "ANY"
         return try {
             val uid = requireUserId(userId)
             val docRef = db.collection("users").document(uid).collection("habits").document()
@@ -269,6 +553,7 @@ class EcosystemRepository(
                     "colorIndex" to colorIndex.coerceIn(0, 7).toLong(),
                     "iconKey" to iconKey.trim().take(24).ifEmpty { "check" },
                     "targetPerWeek" to targetPerWeek.coerceIn(1, 7).toLong(),
+                    "timeOfDay" to cleanTime,
                     "archived" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -278,6 +563,38 @@ class EcosystemRepository(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateHabit(
+        userId: String,
+        habitId: String,
+        name: String,
+        colorIndex: Int,
+        targetPerWeek: Int,
+        timeOfDay: String,
+        archived: Boolean
+    ): Result<Unit> {
+        val docPath = "users/$userId/habits/$habitId"
+        val cleanTime = timeOfDay.uppercase().takeIf { it in setOf("ANY", "MORNING", "AFTERNOON", "NIGHT") } ?: "ANY"
+        return try {
+            val uid = requireUserId(userId)
+            db.collection("users").document(uid).collection("habits").document(habitId)
+                .update(
+                    mapOf(
+                        "name" to name.trim().take(60).ifEmpty { "Hábito" },
+                        "colorIndex" to colorIndex.coerceIn(0, 7).toLong(),
+                        "targetPerWeek" to targetPerWeek.coerceIn(1, 7).toLong(),
+                        "timeOfDay" to cleanTime,
+                        "archived" to archived,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -309,12 +626,7 @@ class EcosystemRepository(
             val docRef = db.collection("users").document(uid).collection("habit_logs").document(safeId)
             val snap = docRef.get().await()
             if (snap.exists()) {
-                docRef.update(
-                    mapOf(
-                        "completed" to completed,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                docRef.update(mapOf("completed" to completed, "updatedAt" to FieldValue.serverTimestamp())).await()
             } else {
                 docRef.set(
                     mapOf(
@@ -339,6 +651,9 @@ class EcosystemRepository(
 
     override fun observeDcaHoldings(userId: String): Flow<List<DcaHolding>> =
         observeCollection(userId, "dca_holdings", DcaHolding::class.java)
+
+    override fun observeDcaTransactions(userId: String): Flow<List<DcaTransaction>> =
+        observeCollection(userId, "dca_transactions", DcaTransaction::class.java)
 
     override fun observeDcaGoals(userId: String): Flow<List<DcaGoal>> =
         observeCollection(userId, "dca_goals", DcaGoal::class.java)
@@ -418,6 +733,88 @@ class EcosystemRepository(
         }
     }
 
+    override suspend fun saveDcaTransaction(
+        userId: String,
+        existingId: String?,
+        symbol: String,
+        name: String,
+        coingeckoId: String,
+        exchange: String,
+        quantity: Double,
+        priceUsd: Double,
+        feeUsd: Double,
+        timestampMillis: Long,
+        isSampleData: Boolean
+    ): Result<String> {
+        val colPath = "users/$userId/dca_transactions"
+        return try {
+            val uid = requireUserId(userId)
+            val col = db.collection("users").document(uid).collection("dca_transactions")
+            val docRef = if (!existingId.isNullOrBlank()) col.document(existingId) else col.document()
+            val cleanSym = symbol.trim().uppercase().take(12).ifEmpty { "BTC" }
+            val cleanName = name.trim().take(40).ifEmpty { cleanSym }
+            val cleanCg = coingeckoId.trim().lowercase().take(48).ifEmpty { "bitcoin" }
+            val cleanEx = exchange.trim().take(32).ifEmpty { "Otro" }
+            val safeQty = quantity.coerceIn(0.0, 1_000_000_000.0)
+            val safePrice = priceUsd.coerceIn(0.0, 10_000_000.0)
+            val safeFee = feeUsd.coerceIn(0.0, 1_000_000.0)
+
+            val snap = if (!existingId.isNullOrBlank()) docRef.get().await() else null
+            if (snap != null && snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "symbol" to cleanSym,
+                        "name" to cleanName,
+                        "coingeckoId" to cleanCg,
+                        "exchange" to cleanEx,
+                        "quantity" to safeQty,
+                        "priceUsd" to safePrice,
+                        "feeUsd" to safeFee,
+                        "timestampMillis" to timestampMillis.coerceAtLeast(0L),
+                        "isSampleData" to isSampleData,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "symbol" to cleanSym,
+                        "name" to cleanName,
+                        "coingeckoId" to cleanCg,
+                        "exchange" to cleanEx,
+                        "quantity" to safeQty,
+                        "priceUsd" to safePrice,
+                        "feeUsd" to safeFee,
+                        "timestampMillis" to timestampMillis.coerceAtLeast(0L),
+                        "isSampleData" to isSampleData,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.WRITE, colPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteDcaTransaction(userId: String, txId: String): Result<Unit> {
+        val docPath = "users/$userId/dca_transactions/$txId"
+        return try {
+            val uid = requireUserId(userId)
+            db.collection("users").document(uid).collection("dca_transactions").document(txId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun saveDcaGoal(
         userId: String,
         existingId: String?,
@@ -487,6 +884,7 @@ class EcosystemRepository(
     override suspend fun clearAllSampleDcaData(
         userId: String,
         holdings: List<DcaHolding>,
+        transactions: List<DcaTransaction>,
         goals: List<DcaGoal>
     ): Result<Unit> {
         val base = "users/$userId"
@@ -495,6 +893,9 @@ class EcosystemRepository(
             val batch = db.batch()
             holdings.filter { it.isSampleData && it.id.isNotBlank() }.forEach { h ->
                 batch.delete(db.collection("users").document(uid).collection("dca_holdings").document(h.id))
+            }
+            transactions.filter { it.isSampleData && it.id.isNotBlank() }.forEach { tx ->
+                batch.delete(db.collection("users").document(uid).collection("dca_transactions").document(tx.id))
             }
             goals.filter { it.isSampleData && it.id.isNotBlank() }.forEach { g ->
                 batch.delete(db.collection("users").document(uid).collection("dca_goals").document(g.id))

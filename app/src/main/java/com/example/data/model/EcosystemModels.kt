@@ -15,16 +15,17 @@ fun todayDateKey(timeMillis: Long = System.currentTimeMillis()): String {
 // FIT MINI-APP MODELS
 // ============================================================================
 
-data class FitWorkout(
+/**
+ * Daily completion record for one of the 3 fixed hybrid routines.
+ * Stored at users/{uid}/fit_routine_logs/{dateKey}.
+ */
+data class FitRoutineLog(
     @DocumentId val id: String = "",
     val userId: String = "",
-    val name: String = "",
-    val muscleGroup: String = "Full Body",
-    val durationMinutes: Long = 30L,
-    val calories: Long = 220L,
     val dateKey: String = todayDateKey(),
-    val completed: Boolean = false,
-    val notes: String = "",
+    val routineId: String = "routine_a",
+    val morningDone: Boolean = false,
+    val afternoonDone: Boolean = false,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )
@@ -41,12 +42,70 @@ data class FitFast(
     val updatedAt: Timestamp? = null
 )
 
+/**
+ * Daily water total summary kept in sync with fit_water_entries for fast heatmaps.
+ */
 data class FitWaterLog(
-    @DocumentId val id: String = "", // same as dateKey e.g. "2026-12-27"
+    @DocumentId val id: String = "",
     val userId: String = "",
     val dateKey: String = todayDateKey(),
     val mlConsumed: Long = 0L,
     val goalMl: Long = 2500L,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+)
+
+/**
+ * Individual water intake entry — fully editable and deletable.
+ */
+data class FitWaterEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = todayDateKey(),
+    val ml: Long = 250L,
+    val timeMillis: Long = System.currentTimeMillis(),
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+)
+
+/**
+ * Smoke-free profile config stored at users/{uid}/fit_smoke_config/profile.
+ */
+data class FitSmokeConfig(
+    @DocumentId val id: String = "profile",
+    val userId: String = "",
+    val quitMillis: Long = System.currentTimeMillis(),
+    val cigsPerDay: Long = 10L,
+    val packPrice: Double = 5.0,
+    val cigsPerPack: Long = 20L,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+)
+
+/**
+ * Smoke-free daily status log stored at users/{uid}/fit_smoke_days/{dateKey}.
+ * status is "CLEAN" or "SMOKED".
+ */
+data class FitSmokeDay(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = todayDateKey(),
+    val status: String = "CLEAN",
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+)
+
+// Keep legacy FitWorkout class so existing imports/rules stay compatible if referenced
+data class FitWorkout(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val muscleGroup: String = "Full Body",
+    val durationMinutes: Long = 30L,
+    val calories: Long = 220L,
+    val dateKey: String = todayDateKey(),
+    val completed: Boolean = false,
+    val notes: String = "",
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )
@@ -62,13 +121,14 @@ data class HabitItem(
     val colorIndex: Long = 0L,
     val iconKey: String = "check",
     val targetPerWeek: Long = 7L,
+    val timeOfDay: String = "ANY", // ANY, MORNING, AFTERNOON, NIGHT
     val archived: Boolean = false,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )
 
 data class HabitLog(
-    @DocumentId val id: String = "", // "${habitId}_${dateKey}"
+    @DocumentId val id: String = "",
     val userId: String = "",
     val habitId: String = "",
     val dateKey: String = todayDateKey(),
@@ -78,7 +138,7 @@ data class HabitLog(
 )
 
 // ============================================================================
-// DCA CRYPTO MINI-APP MODELS
+// DCA CRYPTO LEDGER MINI-APP MODELS
 // ============================================================================
 
 data class DcaHolding(
@@ -95,11 +155,31 @@ data class DcaHolding(
     val updatedAt: Timestamp? = null
 )
 
+/**
+ * Individual spot buy recorded from any exchange or broker.
+ * Adding/editing/deleting transactions automatically recomputes weighted avgBuyPriceUsd.
+ */
+data class DcaTransaction(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val symbol: String = "BTC",
+    val name: String = "Bitcoin",
+    val coingeckoId: String = "bitcoin",
+    val exchange: String = "Bitget",
+    val quantity: Double = 0.0,
+    val priceUsd: Double = 0.0,
+    val feeUsd: Double = 0.0,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val isSampleData: Boolean = false,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+)
+
 data class DcaGoal(
     @DocumentId val id: String = "",
     val userId: String = "",
     val title: String = "",
-    val period: String = "WEEKLY", // WEEKLY or MONTHLY
+    val period: String = "WEEKLY",
     val targetUsd: Double = 0.0,
     val currentUsd: Double = 0.0,
     val achieved: Boolean = false,
@@ -137,6 +217,8 @@ data class EcosystemSummary(
     val ideasPending: Int = 0,
     val fitFastingActive: Boolean = false,
     val fitWaterMl: Long = 0L,
+    val fitRoutineMorningDone: Boolean = false,
+    val fitRoutineAfternoonDone: Boolean = false,
     val fitWorkoutsTodayDone: Int = 0,
     val dcaTotalUsd: Double = 0.0,
     val dcaHasSampleData: Boolean = false,

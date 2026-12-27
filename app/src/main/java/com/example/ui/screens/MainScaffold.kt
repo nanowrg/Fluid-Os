@@ -160,10 +160,12 @@ import com.example.widget.FluidIdeasWidgetProvider
 import com.example.widget.WidgetSnapshotCache
 import com.example.data.crypto.BitgetApiKeyStore
 import com.example.data.crypto.CryptoMarketService
+import com.example.data.fit.FitPrefsStore
 import com.example.data.model.EcosystemSummary
 import com.example.data.model.todayDateKey
 import com.example.data.repository.EcosystemGuestStore
 import com.example.data.repository.EcosystemRepository
+import com.example.notifications.FastingNotificationHelper
 import com.example.ui.components.FluidAppSwitcherOverlay
 import com.example.ui.screens.dca.DcaScreen
 import com.example.ui.screens.fit.FitScreen
@@ -203,6 +205,7 @@ fun MainScaffold(
     val appContext = remember(context) { context.applicationContext }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val reminderScheduler = remember(appContext) { ReminderScheduler(appContext) }
+    val fastingNotifier = remember(appContext) { FastingNotificationHelper(appContext) }
     val tokens = LocalFluidTokens.current
     val isAuthenticated = !currentUserId.isNullOrBlank()
     val sessionKey = currentUserId ?: "local_guest"
@@ -265,7 +268,8 @@ fun MainScaffold(
                     dataSource = ecoSource,
                     marketService = CryptoMarketService(),
                     bitgetKeyStore = BitgetApiKeyStore(app),
-                    currentUserId = sessionKey
+                    currentUserId = sessionKey,
+                    fitPrefsStore = FitPrefsStore(app)
                 )
             }
         }
@@ -303,15 +307,21 @@ fun MainScaffold(
     val attachmentAnalysisState by viewModel.attachmentAnalysisState.collectAsStateWithLifecycle()
     val attachmentsByIdea by viewModel.attachmentsByIdea.collectAsStateWithLifecycle()
 
-    val ecoWorkouts by ecosystemViewModel.workouts.collectAsStateWithLifecycle()
+    val ecoRoutineLogs by ecosystemViewModel.routineLogs.collectAsStateWithLifecycle()
     val ecoFasts by ecosystemViewModel.fasts.collectAsStateWithLifecycle()
     val ecoWaterLogs by ecosystemViewModel.waterLogs.collectAsStateWithLifecycle()
+    val ecoWaterEntries by ecosystemViewModel.waterEntries.collectAsStateWithLifecycle()
+    val ecoWaterPrefs by ecosystemViewModel.waterPrefs.collectAsStateWithLifecycle()
+    val ecoSmokeConfig by ecosystemViewModel.smokeConfig.collectAsStateWithLifecycle()
+    val ecoSmokeDays by ecosystemViewModel.smokeDays.collectAsStateWithLifecycle()
     val ecoHabits by ecosystemViewModel.habits.collectAsStateWithLifecycle()
     val ecoHabitLogs by ecosystemViewModel.habitLogs.collectAsStateWithLifecycle()
     val ecoDcaHoldings by ecosystemViewModel.dcaHoldings.collectAsStateWithLifecycle()
-    val ecoDcaGoals by ecosystemViewModel.dcaGoals.collectAsStateWithLifecycle()
+    val ecoDcaTransactions by ecosystemViewModel.dcaTransactions.collectAsStateWithLifecycle()
     val ecoBitgetConfig by ecosystemViewModel.bitgetConfig.collectAsStateWithLifecycle()
     val ecoLiveQuotes by ecosystemViewModel.liveQuotes.collectAsStateWithLifecycle()
+    val ecoPriceTickDir by ecosystemViewModel.priceTickDirection.collectAsStateWithLifecycle()
+    val ecoLastPriceUpdate by ecosystemViewModel.lastPriceUpdateMillis.collectAsStateWithLifecycle()
     val ecoRefreshingPrices by ecosystemViewModel.isRefreshingPrices.collectAsStateWithLifecycle()
     val ecoAssetChart by ecosystemViewModel.selectedAssetChart.collectAsStateWithLifecycle()
     val ecoLoadingChart by ecosystemViewModel.isLoadingChart.collectAsStateWithLifecycle()
@@ -342,6 +352,20 @@ fun MainScaffold(
         val msg = ecoMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
         ecosystemViewModel.clearMessage()
+    }
+
+    // Keep persistent status-bar notification synced with active fast
+    LaunchedEffect(ecoFasts) {
+        val activeFast = ecoFasts.firstOrNull { it.active }
+        if (activeFast != null) {
+            fastingNotifier.syncOngoingFastNotification(
+                fastId = activeFast.id,
+                startMillis = activeFast.startMillis,
+                targetHours = activeFast.targetHours
+            )
+        } else {
+            fastingNotifier.cancelFastingNotifications()
+        }
     }
 
     val requestFocusForIdea: (IdeaItem) -> Unit = { idea ->
@@ -549,20 +573,25 @@ fun MainScaffold(
     }
 
     val todayKey = remember { todayDateKey() }
-    val ecoSummary = remember(allIdeas, ecoWorkouts, ecoFasts, ecoWaterLogs, ecoDcaHoldings, ecoLiveQuotes, ecoHabits, ecoHabitLogs, todayKey) {
+    val ecoSummary = remember(allIdeas, ecoRoutineLogs, ecoFasts, ecoWaterLogs, ecoWaterEntries, ecoDcaHoldings, ecoLiveQuotes, ecoHabits, ecoHabitLogs, todayKey) {
         val dcaTotal = ecoDcaHoldings.sumOf { h ->
             h.quantity * (ecoLiveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd)
         }
-        val waterToday = ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.mlConsumed ?: 0L
+        val entriesSum = ecoWaterEntries.filter { it.dateKey == todayKey }.sumOf { it.ml }
+        val waterToday = if (entriesSum > 0L) entriesSum else (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.mlConsumed ?: 0L)
+        val routineToday = ecoRoutineLogs.firstOrNull { it.dateKey == todayKey }
+        val activeHabits = ecoHabits.filter { !it.archived }
         EcosystemSummary(
             ideasPending = allIdeas.count { !it.completed },
             fitFastingActive = ecoFasts.any { it.active },
             fitWaterMl = waterToday,
-            fitWorkoutsTodayDone = ecoWorkouts.count { it.dateKey == todayKey && it.completed },
+            fitRoutineMorningDone = routineToday?.morningDone == true,
+            fitRoutineAfternoonDone = routineToday?.afternoonDone == true,
+            fitWorkoutsTodayDone = (if (routineToday?.morningDone == true) 1 else 0) + (if (routineToday?.afternoonDone == true) 1 else 0),
             dcaTotalUsd = dcaTotal,
             dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData },
-            habitsDoneToday = ecoHabitLogs.count { it.dateKey == todayKey && it.completed },
-            habitsTotal = ecoHabits.size
+            habitsDoneToday = ecoHabitLogs.count { it.dateKey == todayKey && it.completed && activeHabits.any { h -> h.id == it.habitId } },
+            habitsTotal = activeHabits.size
         )
     }
 
@@ -896,40 +925,54 @@ fun MainScaffold(
                                 when (activeMiniApp) {
                                     FluidMiniApp.FIT -> FitScreen(
                                         selectedTab = selectedFitTab,
-                                        workouts = ecoWorkouts,
+                                        routineLogs = ecoRoutineLogs,
                                         fasts = ecoFasts,
                                         waterLogs = ecoWaterLogs,
-                                        onAddWorkout = ecosystemViewModel::addWorkout,
-                                        onToggleWorkout = ecosystemViewModel::toggleWorkout,
-                                        onDeleteWorkout = ecosystemViewModel::deleteWorkout,
+                                        waterEntries = ecoWaterEntries,
+                                        waterPrefs = ecoWaterPrefs,
+                                        smokeConfig = ecoSmokeConfig,
+                                        smokeDays = ecoSmokeDays,
+                                        onToggleRoutineSession = ecosystemViewModel::toggleRoutineSession,
                                         onStartFast = ecosystemViewModel::startFast,
+                                        onUpdateFast = ecosystemViewModel::updateFast,
                                         onFinishFast = ecosystemViewModel::finishActiveFast,
-                                        onAdjustWater = ecosystemViewModel::adjustTodayWater,
-                                        onSetWaterGoal = ecosystemViewModel::setTodayWaterGoal
+                                        onDeleteFast = ecosystemViewModel::deleteFast,
+                                        onAddWaterIntake = ecosystemViewModel::addWaterIntake,
+                                        onUpdateWaterEntry = ecosystemViewModel::updateWaterEntry,
+                                        onDeleteWaterEntry = ecosystemViewModel::deleteWaterEntry,
+                                        onSetWaterGoal = ecosystemViewModel::setTodayWaterGoal,
+                                        onUpdateWaterPresets = ecosystemViewModel::updateWaterQuickPresets,
+                                        onSaveSmokeConfig = ecosystemViewModel::saveSmokeConfig,
+                                        onSetSmokeDayStatus = ecosystemViewModel::setSmokeDayStatus,
+                                        onRegisterSmokeRelapse = ecosystemViewModel::registerSmokeRelapse,
+                                        onRequestNotificationPermission = {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            }
+                                        }
                                     )
                                     FluidMiniApp.DCA -> DcaScreen(
                                         holdings = ecoDcaHoldings,
-                                        goals = ecoDcaGoals,
+                                        transactions = ecoDcaTransactions,
                                         liveQuotes = ecoLiveQuotes,
+                                        priceTickDirection = ecoPriceTickDir,
+                                        lastPriceUpdateMillis = ecoLastPriceUpdate,
                                         isRefreshingPrices = ecoRefreshingPrices,
                                         selectedAssetChart = ecoAssetChart,
                                         isLoadingChart = ecoLoadingChart,
-                                        bitgetConfig = ecoBitgetConfig,
                                         onEnsureSamples = ecosystemViewModel::ensureSampleDcaDataIfEmpty,
                                         onRefreshPrices = ecosystemViewModel::refreshCryptoPrices,
                                         onLoadAssetChart = ecosystemViewModel::loadAssetChart,
-                                        onSaveHolding = ecosystemViewModel::saveDcaHolding,
-                                        onDeleteHolding = ecosystemViewModel::deleteDcaHolding,
-                                        onSaveBitgetCredentials = ecosystemViewModel::saveBitgetCredentials,
-                                        onClearBitgetCredentials = ecosystemViewModel::clearBitgetCredentials,
-                                        onClearSampleData = ecosystemViewModel::clearSampleDcaData,
-                                        onRestoreSampleData = ecosystemViewModel::restoreSampleDcaData
+                                        onSaveTransaction = ecosystemViewModel::saveDcaTransaction,
+                                        onDeleteTransaction = ecosystemViewModel::deleteDcaTransaction,
+                                        onDeleteHolding = ecosystemViewModel::deleteDcaHolding
                                     )
                                     FluidMiniApp.HABITS -> HabitsScreen(
                                         selectedTab = selectedHabitsTab,
                                         habits = ecoHabits,
                                         logs = ecoHabitLogs,
                                         onAddHabit = ecosystemViewModel::addHabit,
+                                        onUpdateHabit = ecosystemViewModel::updateHabit,
                                         onDeleteHabit = ecosystemViewModel::deleteHabit,
                                         onToggleHabitForDate = ecosystemViewModel::toggleHabitForDate
                                     )
@@ -983,6 +1026,12 @@ fun MainScaffold(
                                         onSaveGeminiConfig = viewModel::saveGeminiConfig,
                                         onClearGeminiApiKey = viewModel::clearGeminiApiKey,
                                         onTestGeminiConnection = viewModel::testGeminiConnection,
+                                        bitgetConfig = ecoBitgetConfig,
+                                        dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData } || ecoDcaTransactions.any { it.isSampleData },
+                                        onSaveBitgetCredentials = ecosystemViewModel::saveBitgetCredentials,
+                                        onClearBitgetCredentials = ecosystemViewModel::clearBitgetCredentials,
+                                        onClearSampleDcaData = ecosystemViewModel::clearSampleDcaData,
+                                        onRestoreSampleDcaData = ecosystemViewModel::restoreSampleDcaData,
                                         onAuthSuccess = onAuthSuccess,
                                         onSignOut = {
                                             signOut(credentialManager, scope)
@@ -1238,51 +1287,31 @@ private fun ExpressiveTopBar(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (activeMiniApp == FluidMiniApp.IDEAS) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_fluid_os_icon),
-                            contentDescription = activeMiniApp.displayName,
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = 0.9.dp,
-                                    color = glassChipBorder,
-                                    shape = CircleShape
-                                ),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(activeAppAccent.copy(alpha = 0.22f))
-                                .border(0.9.dp, activeAppAccent.copy(alpha = 0.45f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = activeMiniApp.icon,
-                                contentDescription = activeMiniApp.displayName,
-                                tint = activeAppAccent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
+                    Image(
+                        painter = painterResource(id = R.drawable.img_fluid_os_icon),
+                        contentDescription = "Fluid OS",
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = 0.9.dp,
+                                color = glassChipBorder,
+                                shape = CircleShape
+                            ),
+                        contentScale = ContentScale.Crop
+                    )
                     Text(
-                        text = activeMiniApp.displayName,
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = tokens.heroTextColor
                     )
-                    if (isSymbiosisActive || activeMiniApp != FluidMiniApp.IDEAS) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(activeAppAccent)
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(activeAppAccent)
+                    )
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Cambiar app",
@@ -1766,3 +1795,4 @@ private fun DynamicAppBottomBar(
         }
     }
 }
+

@@ -71,6 +71,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.ai.GeminiConfigState
 import com.example.auth.onGoogleSignInClicked
+import com.example.data.crypto.BitgetConfigState
 import com.example.data.preferences.UserVisualPreferences
 import com.example.tasks.GoogleTasksAuth
 import com.example.tasks.TasksAuthOutcome
@@ -107,6 +108,12 @@ fun SettingsScreen(
     onSaveGeminiConfig: (String, String) -> Unit = { _, _ -> },
     onClearGeminiApiKey: () -> Unit = {},
     onTestGeminiConnection: (String, String) -> Unit = { _, _ -> },
+    bitgetConfig: BitgetConfigState = BitgetConfigState(),
+    dcaHasSampleData: Boolean = false,
+    onSaveBitgetCredentials: (String, String, String) -> Boolean = { _, _, _ -> false },
+    onClearBitgetCredentials: () -> Unit = {},
+    onClearSampleDcaData: () -> Unit = {},
+    onRestoreSampleDcaData: () -> Unit = {},
     onAuthSuccess: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -122,6 +129,10 @@ fun SettingsScreen(
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeyVisible by remember { mutableStateOf(false) }
     var modelNameInput by remember(geminiConfigState.modelName) { mutableStateOf(geminiConfigState.modelName) }
+    var dcaSettingsExpanded by remember { mutableStateOf(false) }
+    var bgKeyInput by remember { mutableStateOf("") }
+    var bgSecretInput by remember { mutableStateOf("") }
+    var bgPassInput by remember { mutableStateOf("") }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -730,6 +741,102 @@ fun SettingsScreen(
                                         .testTag("google_tasks_disconnect_button")
                                 ) {
                                     Text("Desconectar Google Tasks")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // DCA Ledger & Bitget Read-Only API Section (moved from DCA mini-app)
+        item(key = "dca_bitget_settings") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SagePillRow(
+                    icon = Icons.Outlined.Key,
+                    title = "DCA · API Bitget (Solo lectura)",
+                    subtitle = if (bitgetConfig.isConfigured) {
+                        "Vinculada cifrada (${bitgetConfig.maskedKeyHint})"
+                    } else {
+                        "Configura tus llaves y datos de ejemplo de DCA"
+                    },
+                    badgeText = if (bitgetConfig.isConfigured) "Cifrada" else null,
+                    badgeColor = Color(0xFF7C3AED),
+                    onClick = { dcaSettingsExpanded = !dcaSettingsExpanded },
+                    testTag = "settings_bitget_row"
+                )
+
+                AnimatedVisibility(visible = dcaSettingsExpanded) {
+                    FluidCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Las credenciales se cifran localmente con Android Keystore y nunca se suben a la nube. Usa únicamente permisos Read-Only.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.labelSecondary
+                            )
+                            OutlinedTextField(
+                                value = bgKeyInput,
+                                onValueChange = { bgKeyInput = it },
+                                label = { Text("Bitget API Key") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = bgSecretInput,
+                                onValueChange = { bgSecretInput = it },
+                                label = { Text("Bitget Secret Key") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = bgPassInput,
+                                onValueChange = { bgPassInput = it },
+                                label = { Text("Bitget Passphrase") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    if (onSaveBitgetCredentials(bgKeyInput, bgSecretInput, bgPassInput)) {
+                                        bgKeyInput = ""
+                                        bgSecretInput = ""
+                                        bgPassInput = ""
+                                    }
+                                },
+                                shape = tokens.buttonShape,
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Text("Guardar API cifrada")
+                            }
+                            if (bitgetConfig.isConfigured) {
+                                OutlinedButton(
+                                    onClick = onClearBitgetCredentials,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Text("Eliminar credenciales Bitget", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            if (dcaHasSampleData) {
+                                OutlinedButton(
+                                    onClick = onClearSampleDcaData,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_clear_dca_demo")
+                                ) {
+                                    Text("Borrar datos de ejemplo DCA")
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = onRestoreSampleDcaData,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_restore_dca_demo")
+                                ) {
+                                    Text("Restaurar datos de ejemplo DCA")
                                 }
                             }
                         }

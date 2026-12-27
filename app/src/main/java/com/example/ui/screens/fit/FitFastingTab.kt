@@ -1,0 +1,590 @@
+package com.example.ui.screens.fit
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.fit.FastingMetabolicPhases
+import com.example.data.model.FitFast
+import com.example.data.model.todayDateKey
+import com.example.ui.components.CalendarHeatmapCard
+import com.example.ui.components.FluidCard
+import com.example.ui.components.LocalFluidContentPadding
+import com.example.ui.theme.LocalFluidTokens
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.max
+
+@Composable
+fun FitFastingTab(
+    fasts: List<FitFast>,
+    accentColor: Color,
+    onStartFast: (targetHours: Long, startMillis: Long) -> Unit,
+    onUpdateFast: (fast: FitFast, startMillis: Long, endMillis: Long, targetHours: Long) -> Unit,
+    onFinishFast: (FitFast) -> Unit,
+    onDeleteFast: (FitFast) -> Unit,
+    onRequestNotificationPermission: () -> Unit
+) {
+    val tokens = LocalFluidTokens.current
+    val contentPadding = LocalFluidContentPadding.current
+    val activeFast = remember(fasts) { fasts.firstOrNull { it.active } }
+    val completedFasts = remember(fasts) {
+        fasts.filter { !it.active && it.endMillis > it.startMillis }
+            .sortedByDescending { it.startMillis }
+    }
+
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(activeFast?.id) {
+        while (activeFast != null) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    var selectedPresetHours by remember { mutableLongStateOf(16L) }
+    var editingFast by remember { mutableStateOf<FitFast?>(null) }
+    var selectedDateKey by remember { mutableStateOf(todayDateKey()) }
+
+    val elapsedMs = if (activeFast != null) (nowMillis - activeFast.startMillis).coerceAtLeast(0L) else 0L
+    val elapsedHours = elapsedMs / 3_600_000.0
+    val targetMs = (activeFast?.targetHours ?: selectedPresetHours) * 3_600_000L
+    val progress = if (targetMs > 0L) (elapsedMs.toFloat() / targetMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val currentPhase = remember(elapsedHours.toInt(), activeFast != null) {
+        FastingMetabolicPhases.phaseAtHours(elapsedHours)
+    }
+
+    val pulseTransition = rememberInfiniteTransition(label = "fastingRingPulse")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "fastingRingPulseVal"
+    )
+
+    val heatmapMap = remember(completedFasts, activeFast, nowMillis) {
+        val map = mutableMapOf<String, Float>()
+        completedFasts.forEach { f ->
+            val hrs = (f.endMillis - f.startMillis) / 3_600_000f
+            val intensity = (hrs / f.targetHours.coerceAtLeast(1L).toFloat()).coerceIn(0.2f, 1f)
+            map[f.dateKey] = max(map[f.dateKey] ?: 0f, intensity)
+        }
+        activeFast?.let {
+            map[it.dateKey] = max(map[it.dateKey] ?: 0f, progress.coerceAtLeast(0.25f))
+        }
+        map
+    }
+
+    // Complete fasting stats
+    val totalHoursFasted = remember(completedFasts) {
+        completedFasts.sumOf { (it.endMillis - it.startMillis).coerceAtLeast(0L) } / 3_600_000.0
+    }
+    val avgHours = if (completedFasts.isNotEmpty()) totalHoursFasted / completedFasts.size else 0.0
+    val longestHours = remember(completedFasts) {
+        completedFasts.maxOfOrNull { (it.endMillis - it.startMillis).coerceAtLeast(0L) }?.div(3_600_000.0) ?: 0.0
+    }
+    val hitTargetRate = remember(completedFasts) {
+        if (completedFasts.isEmpty()) 0
+        else (completedFasts.count { (it.endMillis - it.startMillis) >= it.targetHours * 3_600_000L } * 100) / completedFasts.size
+    }
+
+    val timeFmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.forLanguageTag("es-ES")) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = contentPadding.calculateTopPadding() + 8.dp,
+            bottom = contentPadding.calculateBottomPadding() + 24.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Ayuno intermitente",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.heroTextColor
+                    )
+                    Text(
+                        text = if (activeFast != null) "Notificación persistente activa" else "Elige tu ventana de ayuno",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.labelSecondary
+                    )
+                }
+                if (activeFast != null) {
+                    IconButton(onClick = { editingFast = activeFast }) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Editar inicio de ayuno", tint = accentColor)
+                    }
+                }
+            }
+        }
+
+        // Pulsing Progress Ring Hero Card
+        item {
+            val phaseColor = if (activeFast != null) Color(currentPhase.colorHex) else accentColor
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(220.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = 16.dp.toPx()
+                            val pad = stroke / 2f + 10.dp.toPx()
+                            val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
+                            if (activeFast != null) {
+                                drawCircle(
+                                    color = phaseColor.copy(alpha = 0.08f + 0.10f * pulse),
+                                    radius = size.minDimension / 2f - 2.dp.toPx(),
+                                    center = Offset(size.width / 2f, size.height / 2f)
+                                )
+                            }
+                            drawArc(
+                                color = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = arcSize,
+                                style = Stroke(stroke, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(listOf(accentColor, phaseColor, accentColor)),
+                                startAngle = -90f,
+                                sweepAngle = 360f * (if (activeFast != null) progress else 0.02f),
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = arcSize,
+                                style = Stroke(stroke + (if (activeFast != null) 2.5f * pulse else 0f).dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (activeFast != null) currentPhase.shortTag else "LISTO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = phaseColor
+                            )
+                            Text(
+                                text = formatHms(elapsedMs),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (activeFast != null) {
+                                    "Meta ${activeFast.targetHours}h · ${(progress * 100).toInt()}%"
+                                } else {
+                                    "Protocolo ${selectedPresetHours}:${24 - selectedPresetHours.coerceAtMost(23)}"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.labelSecondary
+                            )
+                        }
+                    }
+
+                    if (activeFast != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.NotificationsActive, null, tint = accentColor, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Inicio: ${timeFmt.format(Date(activeFast.startMillis))}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.labelSecondary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { editingFast = activeFast },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Icon(Icons.Outlined.Edit, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Editar inicio")
+                            }
+                            Button(
+                                onClick = { onFinishFast(activeFast) },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("fit_fasting_stop_button")
+                            ) {
+                                Icon(Icons.Outlined.Stop, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Finalizar")
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(14L, 16L, 18L, 20L).forEach { hrs ->
+                                val selected = selectedPresetHours == hrs
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (selected) accentColor else accentColor.copy(alpha = 0.12f))
+                                        .clickable { selectedPresetHours = hrs },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${hrs}h",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else accentColor
+                                    )
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                onRequestNotificationPermission()
+                                onStartFast(selectedPresetHours, System.currentTimeMillis())
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("fit_fasting_start_button")
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Iniciar ayuno ${selectedPresetHours}h", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Complete hour-by-hour metabolic phase indicator
+        item {
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Fases metabólicas hora a hora",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FastingMetabolicPhases.phases.forEach { phase ->
+                        val isCurrent = activeFast != null && elapsedHours >= phase.startHour && elapsedHours < phase.endHour
+                        val isPassed = activeFast != null && elapsedHours >= phase.endHour
+                        val pColor = Color(phase.colorHex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isCurrent) pColor.copy(alpha = 0.16f) else Color.Transparent)
+                                .then(
+                                    if (isCurrent) Modifier.border(1.dp, pColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                    else Modifier
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCurrent || isPassed) pColor else pColor.copy(alpha = 0.28f))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = phase.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${phase.startHour}–${phase.endHour}h",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = pColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = phase.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.labelSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Complete Stats
+        item {
+            FluidCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Estadísticas de ayuno",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FastStatBox("Total", String.format(Locale.US, "%.0fh", totalHoursFasted), accentColor, Modifier.weight(1f))
+                        FastStatBox("Promedio", String.format(Locale.US, "%.1fh", avgHours), accentColor, Modifier.weight(1f))
+                        FastStatBox("Récord", String.format(Locale.US, "%.1fh", longestHours), accentColor, Modifier.weight(1f))
+                        FastStatBox("Meta", "$hitTargetRate%", accentColor, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // Own Calendar Heatmap
+        item {
+            CalendarHeatmapCard(
+                title = "Calendario de ayunos",
+                intensityByDateKey = heatmapMap,
+                accentColor = accentColor,
+                selectedDateKey = selectedDateKey,
+                onSelectDate = { selectedDateKey = it },
+                testTagPrefix = "fit_fasting_heatmap"
+            )
+        }
+
+        // Editable / Deletable History
+        item {
+            Text(
+                text = "Historial de ayunos (${completedFasts.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        if (completedFasts.isEmpty()) {
+            item {
+                Text(
+                    text = "Tus ayunos completados aparecerán aquí para editarlos o eliminarlos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.labelSecondary
+                )
+            }
+        } else {
+            items(completedFasts.take(25), key = { it.id }) { fast ->
+                val hrs = (fast.endMillis - fast.startMillis) / 3_600_000.0
+                val reachedGoal = hrs >= fast.targetHours
+                FluidCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = String.format(Locale.US, "%.1f h / meta %dh", hrs, fast.targetHours) + if (reachedGoal) " ✓" else "",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (reachedGoal) accentColor else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${timeFmt.format(Date(fast.startMillis))} → ${timeFmt.format(Date(fast.endMillis))}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.labelSecondary
+                            )
+                        }
+                        IconButton(onClick = { editingFast = fast }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Editar ayuno", tint = tokens.labelSecondary)
+                        }
+                        IconButton(onClick = { onDeleteFast(fast) }) {
+                            Icon(Icons.Outlined.Delete, contentDescription = "Eliminar ayuno", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingFast?.let { fast ->
+        EditFastDialog(
+            fast = fast,
+            onSave = { newStart, newEnd, newTarget ->
+                onUpdateFast(fast, newStart, newEnd, newTarget)
+                editingFast = null
+            },
+            onDismiss = { editingFast = null }
+        )
+    }
+}
+
+@Composable
+private fun FastStatBox(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    val tokens = LocalFluidTokens.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(color.copy(alpha = if (tokens.isDark) 0.14f else 0.08f))
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
+    }
+}
+
+@Composable
+private fun EditFastDialog(
+    fast: FitFast,
+    onSave: (startMillis: Long, endMillis: Long, targetHours: Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var startOffsetHoursText by remember(fast.id) {
+        val diffHrs = ((System.currentTimeMillis() - fast.startMillis) / 3_600_000.0).coerceAtLeast(0.0)
+        mutableStateOf(String.format(Locale.US, "%.1f", diffHrs))
+    }
+    var targetHoursText by remember(fast.id) { mutableStateOf(fast.targetHours.toString()) }
+    var durationHoursText by remember(fast.id) {
+        val dur = if (!fast.active && fast.endMillis > fast.startMillis) {
+            (fast.endMillis - fast.startMillis) / 3_600_000.0
+        } else 0.0
+        mutableStateOf(String.format(Locale.US, "%.1f", dur))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (fast.active) "Editar ayuno activo" else "Editar ayuno completado") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = startOffsetHoursText,
+                    onValueChange = { startOffsetHoursText = it },
+                    label = { Text("Empezó hace (horas atrás)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = targetHoursText,
+                    onValueChange = { targetHoursText = it },
+                    label = { Text("Meta de ayuno (horas)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!fast.active) {
+                    OutlinedTextField(
+                        value = durationHoursText,
+                        onValueChange = { durationHoursText = it },
+                        label = { Text("Duración total completada (horas)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val now = System.currentTimeMillis()
+                val offsetHrs = startOffsetHoursText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                val newStart = (now - (offsetHrs * 3_600_000.0).toLong()).coerceAtLeast(0L)
+                val newTarget = targetHoursText.toLongOrNull()?.coerceIn(1L, 72L) ?: fast.targetHours
+                val newEnd = if (fast.active) 0L else {
+                    val durHrs = durationHoursText.replace(",", ".").toDoubleOrNull() ?: 16.0
+                    newStart + (durHrs.coerceIn(0.1, 72.0) * 3_600_000.0).toLong()
+                }
+                onSave(newStart, newEnd, newTarget)
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+private fun formatHms(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+}

@@ -243,6 +243,101 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(userId) && isValidId(dayKey);
     }
 
+    // ==================== FIT: FIXED ROUTINES, WATER ENTRIES, SMOKE-FREE ====================
+
+    function isValidFitRoutineLog(data, userId) {
+      return data.userId == userId &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.routineId in ['routine_a', 'routine_b', 'routine_c'] &&
+             data.morningDone is bool &&
+             data.afternoonDone is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/fit_routine_logs/{dateKey} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(dateKey);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(dateKey) &&
+                       incoming().keys().hasAll(['userId', 'dateKey', 'routineId', 'morningDone', 'afternoonDone', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'dateKey', 'routineId', 'morningDone', 'afternoonDone', 'createdAt', 'updatedAt']) &&
+                       isValidFitRoutineLog(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(dateKey) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFitRoutineLog(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(dateKey);
+    }
+
+    function isValidFitWaterEntry(data, userId) {
+      return data.userId == userId &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.ml is int && data.ml >= 10 && data.ml <= 5000 &&
+             data.timeMillis is int && data.timeMillis >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/fit_water_entries/{entryId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(entryId) &&
+                       incoming().keys().hasAll(['userId', 'dateKey', 'ml', 'timeMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'dateKey', 'ml', 'timeMillis', 'createdAt', 'updatedAt']) &&
+                       isValidFitWaterEntry(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(entryId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFitWaterEntry(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+    }
+
+    function isValidFitSmokeConfig(data, userId) {
+      return data.userId == userId &&
+             data.quitMillis is int && data.quitMillis >= 0 &&
+             data.cigsPerDay is int && data.cigsPerDay >= 1 && data.cigsPerDay <= 120 &&
+             (data.packPrice is int || data.packPrice is float) && data.packPrice >= 0 && data.packPrice <= 500 &&
+             data.cigsPerPack is int && data.cigsPerPack >= 1 && data.cigsPerPack <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/fit_smoke_config/{docId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId) &&
+                       incoming().keys().hasAll(['userId', 'quitMillis', 'cigsPerDay', 'packPrice', 'cigsPerPack', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'quitMillis', 'cigsPerDay', 'packPrice', 'cigsPerPack', 'createdAt', 'updatedAt']) &&
+                       isValidFitSmokeConfig(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFitSmokeConfig(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+    }
+
+    function isValidFitSmokeDay(data, userId) {
+      return data.userId == userId &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.status in ['CLEAN', 'SMOKED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/fit_smoke_days/{dateKey} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(dateKey);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(dateKey) &&
+                       incoming().keys().hasAll(['userId', 'dateKey', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'dateKey', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidFitSmokeDay(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(dateKey) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFitSmokeDay(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(dateKey);
+    }
+
     // ==================== HÁBITOS ECOSYSTEM RULES ====================
 
     function isValidHabit(data, userId) {
@@ -251,6 +346,7 @@ service cloud.firestore {
              data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 7 &&
              data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 24 &&
              data.targetPerWeek is int && data.targetPerWeek >= 1 && data.targetPerWeek <= 7 &&
+             (!('timeOfDay' in data) || data.timeOfDay in ['ANY', 'MORNING', 'AFTERNOON', 'NIGHT']) &&
              data.archived is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -261,7 +357,7 @@ service cloud.firestore {
       allow get: if isOwner(userId) && isValidId(userId) && isValidId(habitId);
       allow create: if isOwner(userId) && isValidId(userId) && isValidId(habitId) &&
                        incoming().keys().hasAll(['userId', 'name', 'colorIndex', 'iconKey', 'targetPerWeek', 'archived', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'name', 'colorIndex', 'iconKey', 'targetPerWeek', 'archived', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'colorIndex', 'iconKey', 'targetPerWeek', 'timeOfDay', 'archived', 'createdAt', 'updatedAt']) &&
                        isValidHabit(incoming(), userId);
       allow update: if isOwner(userId) && isValidId(userId) && isValidId(habitId) &&
                        incoming().userId == existing().userId &&
@@ -332,6 +428,35 @@ service cloud.firestore {
              data.isSampleData is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDcaTransaction(data, userId) {
+      return data.userId == userId &&
+             data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 12 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.coingeckoId is string && data.coingeckoId.size() >= 1 && data.coingeckoId.size() <= 48 &&
+             data.exchange is string && data.exchange.size() >= 1 && data.exchange.size() <= 32 &&
+             (data.quantity is int || data.quantity is float) && data.quantity >= 0 && data.quantity <= 1000000000 &&
+             (data.priceUsd is int || data.priceUsd is float) && data.priceUsd >= 0 && data.priceUsd <= 10000000 &&
+             (data.feeUsd is int || data.feeUsd is float) && data.feeUsd >= 0 && data.feeUsd <= 1000000 &&
+             data.timestampMillis is int && data.timestampMillis >= 0 &&
+             data.isSampleData is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/dca_transactions/{txId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(txId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidId(txId) &&
+                       incoming().keys().hasAll(['userId', 'symbol', 'name', 'coingeckoId', 'exchange', 'quantity', 'priceUsd', 'feeUsd', 'timestampMillis', 'isSampleData', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'symbol', 'name', 'coingeckoId', 'exchange', 'quantity', 'priceUsd', 'feeUsd', 'timestampMillis', 'isSampleData', 'createdAt', 'updatedAt']) &&
+                       isValidDcaTransaction(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidId(txId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDcaTransaction(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(txId);
     }
 
     match /users/{userId}/dca_goals/{goalId} {
