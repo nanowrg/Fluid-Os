@@ -67,13 +67,14 @@ Para ejecutar las pruebas unitarias:
 
 | Campo | Detalle |
 | --- | --- |
-| **Última versión** | `v13.0.0` |
-| **Última actualización** | 2026-12-28 19:36 UTC |
-| **Origen de compilación** | Automática (`manual`) |
+| **Última versión** | `v13.1.0` |
+| **Última actualización** | 2026-12-28 20:17 UTC |
+| **Origen de compilación** | Automática (`push` a `main`) |
 | **Descargas** | [Releases de nanowrg/Fluid-Os](https://github.com/nanowrg/Fluid-Os/releases/latest) |
 
 ### Cambios recientes
 
+- `2026-12-28` · feat(update): implement in-app application update feature (`ddc010c`)
 - `2026-12-27` · feat(ecosystem): add Fluid Ecosystem widget and dashboard overview (`eacda9d`)
 - `2026-12-27` · feat(security): add biometric auth and foreground service for fasting timer (`8a9617b`)
 - `2026-12-27` · feat(fit): expand fitness module with routines, water entries, and smoking trackers (`b22471a`)
@@ -81,6 +82,5 @@ Para ejecutar las pruebas unitarias:
 - `2026-12-24` · feat(theme): adopt official Apple HIG iOS semantic tokens and typography (`ef391c0`)
 - `2026-12-23` · feat: increase max idea title length to 1200 and limit tags to 5 (`0dd5e08`)
 - `2026-12-23` · test(CI): cache Robolectric runtime and pre-fetch SDK 36 (`37c659a`)
-- `2026-12-23` · feat(ai): enhance bioneural ecosystem with proactive nudges and peak window context (`0b6e7b0`)
 
 <!-- AUTO-UPDATE:END -->
