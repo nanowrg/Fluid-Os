@@ -40,18 +40,18 @@ class AppUpdateManagerTest {
 
     @Test
     fun urlValidation_allowsOnlyHttpsOfficialGitHubHosts() {
-        assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://github.com/nanowrg/FluidOS/releases/download/v1.1.0/app.apk"))
-        assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://api.github.com/repos/nanowrg/FluidOS/releases/latest"))
+        assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://github.com/nanowrg/Fluid-Os/releases/download/v1.1.0/app.apk"))
+        assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://api.github.com/repos/nanowrg/Fluid-Os/releases/latest"))
         assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset-123/app.apk"))
         assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://release-assets.githubusercontent.com/file.apk"))
         assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://github-releases.githubusercontent.com/file.apk"))
-        assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://github.com:443/nanowrg/FluidOS/releases/latest"))
+        assertTrue(AppUpdateManager.isAllowedGitHubUrl("https://github.com:443/nanowrg/Fluid-Os/releases/latest"))
 
-        assertFalse(AppUpdateManager.isAllowedGitHubUrl("http://github.com/nanowrg/FluidOS/releases/latest"))
-        assertFalse(AppUpdateManager.isAllowedGitHubUrl("http://api.github.com/repos/nanowrg/FluidOS/releases/latest"))
+        assertFalse(AppUpdateManager.isAllowedGitHubUrl("http://github.com/nanowrg/Fluid-Os/releases/latest"))
+        assertFalse(AppUpdateManager.isAllowedGitHubUrl("http://api.github.com/repos/nanowrg/Fluid-Os/releases/latest"))
         assertFalse(AppUpdateManager.isAllowedGitHubUrl("https://github.com.evil.com/app.apk"))
         assertFalse(AppUpdateManager.isAllowedGitHubUrl("https://evilgithub.com/app.apk"))
-        assertFalse(AppUpdateManager.isAllowedGitHubUrl("https://user:pass@github.com/nanowrg/FluidOS/app.apk"))
+        assertFalse(AppUpdateManager.isAllowedGitHubUrl("https://user:pass@github.com/nanowrg/Fluid-Os/app.apk"))
         assertFalse(AppUpdateManager.isAllowedGitHubUrl("https://github.com:8443/app.apk"))
         assertFalse(AppUpdateManager.isAllowedGitHubUrl("https://localhost/app.apk"))
         assertFalse(AppUpdateManager.isAllowedGitHubUrl("https://example.com/app.apk"))
@@ -60,9 +60,9 @@ class AppUpdateManagerTest {
 
     @Test
     fun releasePageUrlValidation_requiresGitHubComHttps() {
-        assertTrue(AppUpdateManager.isAllowedGitHubReleasePageUrl("https://github.com/nanowrg/FluidOS/releases/tag/v1.2.0"))
-        assertFalse(AppUpdateManager.isAllowedGitHubReleasePageUrl("https://api.github.com/repos/nanowrg/FluidOS/releases/latest"))
-        assertFalse(AppUpdateManager.isAllowedGitHubReleasePageUrl("http://github.com/nanowrg/FluidOS/releases/tag/v1.2.0"))
+        assertTrue(AppUpdateManager.isAllowedGitHubReleasePageUrl("https://github.com/nanowrg/Fluid-Os/releases/tag/v1.2.0"))
+        assertFalse(AppUpdateManager.isAllowedGitHubReleasePageUrl("https://api.github.com/repos/nanowrg/Fluid-Os/releases/latest"))
+        assertFalse(AppUpdateManager.isAllowedGitHubReleasePageUrl("http://github.com/nanowrg/Fluid-Os/releases/tag/v1.2.0"))
     }
 
     @Test
@@ -98,22 +98,22 @@ class AppUpdateManagerTest {
               "name": "Fluid OS 1.2.0",
               "draft": false,
               "prerelease": false,
-              "html_url": "https://github.com/nanowrg/FluidOS/releases/tag/v1.2.0",
+              "html_url": "https://github.com/nanowrg/Fluid-Os/releases/tag/v1.2.0",
               "body": "- Mejoras de rendimiento\n- Nuevo actualizador",
               "assets": [
                 {
                   "name": "checksums.txt",
-                  "browser_download_url": "https://github.com/nanowrg/FluidOS/releases/download/v1.2.0/checksums.txt",
+                  "browser_download_url": "https://github.com/nanowrg/Fluid-Os/releases/download/v1.2.0/checksums.txt",
                   "size": 120
                 },
                 {
                   "name": "FluidOS-v1.2.0-debug.apk",
-                  "browser_download_url": "https://github.com/nanowrg/FluidOS/releases/download/v1.2.0/FluidOS-v1.2.0-debug.apk",
+                  "browser_download_url": "https://github.com/nanowrg/Fluid-Os/releases/download/v1.2.0/FluidOS-v1.2.0-debug.apk",
                   "size": 15000000
                 },
                 {
                   "name": "FluidOS-v1.2.0.apk",
-                  "browser_download_url": "https://github.com/nanowrg/FluidOS/releases/download/v1.2.0/FluidOS-v1.2.0.apk",
+                  "browser_download_url": "https://github.com/nanowrg/Fluid-Os/releases/download/v1.2.0/FluidOS-v1.2.0.apk",
                   "size": 12345678
                 }
               ]
@@ -139,12 +139,12 @@ class AppUpdateManagerTest {
 
         val badHostAssetJson = validJson
             .replace(
-                "https://github.com/nanowrg/FluidOS/releases/download/v1.2.0/FluidOS-v1.2.0-debug.apk",
+                "https://github.com/nanowrg/Fluid-Os/releases/download/v1.2.0/FluidOS-v1.2.0-debug.apk",
                 "https://evil.example.com/debug.apk"
             )
             .replace(
-                "https://github.com/nanowrg/FluidOS/releases/download/v1.2.0/FluidOS-v1.2.0.apk",
-                "http://github.com/nanowrg/FluidOS/releases/download/v1.2.0/FluidOS-v1.2.0.apk"
+                "https://github.com/nanowrg/Fluid-Os/releases/download/v1.2.0/FluidOS-v1.2.0.apk",
+                "http://github.com/nanowrg/Fluid-Os/releases/download/v1.2.0/FluidOS-v1.2.0.apk"
             )
         assertNull(AppUpdateManager.parseLatestReleaseJson(badHostAssetJson, "1.0"))
     }
@@ -177,10 +177,22 @@ class AppUpdateManagerTest {
 
         val manager = AppUpdateManager(
             context = context,
-            repoSlug = "nanowrg/FluidOS",
+            repoSlug = "nanowrg/Fluid-Os",
             client = redirectClient
         )
         val result = manager.checkForUpdate(force = true, currentVersion = "1.0")
         assertTrue(result is AppUpdateCheckResult.Failure)
+    }
+
+    @Test
+    fun defaultRepo_pointsToRealFluidOsRepository() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val manager = AppUpdateManager(context)
+        assertEquals("nanowrg/Fluid-Os", AppUpdateManager.DEFAULT_GITHUB_REPO)
+        assertEquals(
+            "https://api.github.com/repos/nanowrg/Fluid-Os/releases/latest",
+            manager.latestReleaseApiUrl()
+        )
+        assertTrue(AppUpdateManager.isAllowedGitHubUrl(manager.latestReleaseApiUrl()))
     }
 }

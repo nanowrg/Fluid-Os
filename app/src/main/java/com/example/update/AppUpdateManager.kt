@@ -360,7 +360,7 @@ class AppUpdateManager(
     }
 
     companion object {
-        const val DEFAULT_GITHUB_REPO = "nanowrg/NOMBRE_DEL_REPO"
+        const val DEFAULT_GITHUB_REPO = "nanowrg/Fluid-Os"
         const val CHECK_COOLDOWN_MS = 30L * 60_000L
         const val MAX_REDIRECTS = 5
         const val MAX_APK_BYTES = 250L * 1024L * 1024L
