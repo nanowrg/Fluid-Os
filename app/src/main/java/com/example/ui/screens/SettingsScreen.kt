@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Visibility
@@ -83,6 +84,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.BuildConfig
 import com.example.R
 import com.example.ai.GeminiConfigState
 import com.example.auth.onGoogleSignInClicked
@@ -101,6 +103,7 @@ import com.example.ui.components.SagePillRow
 import com.example.ui.components.SagePillSegmentRow
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
+import com.example.update.AppUpdateState
 import com.example.viewmodel.GeminiTestState
 import com.example.viewmodel.GoogleTasksUiState
 import kotlinx.coroutines.launch
@@ -138,6 +141,9 @@ fun SettingsScreen(
     onSyncBitget: () -> Unit = {},
     onClearSampleDcaData: () -> Unit = {},
     onRestoreSampleDcaData: () -> Unit = {},
+    appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
     onAuthSuccess: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -1108,8 +1114,131 @@ fun SettingsScreen(
                 }
             }
         }
+
+        item(key = "app_updates") {
+                FluidCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.accentSolid.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = tokens.accentSolid,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Actualizaciones",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Versión actual: v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.labelSecondary
+                                )
+                            }
+                        }
+
+                        val statusText = when (appUpdateState) {
+                            AppUpdateState.Idle -> "Distribución directa desde GitHub Releases."
+                            AppUpdateState.Checking -> "Buscando la última versión en GitHub…"
+                            is AppUpdateState.UpToDate -> "Tu app está actualizada."
+                            is AppUpdateState.Available -> "Nueva versión disponible: ${appUpdateState.release.tagName}."
+                            is AppUpdateState.Downloading -> "Descargando ${appUpdateState.release.tagName}…"
+                            is AppUpdateState.NeedsPermission -> "APK descargado. Falta permiso para instalar."
+                            is AppUpdateState.ReadyToInstall -> "Listo para instalar ${appUpdateState.release.tagName}."
+                            is AppUpdateState.Error -> appUpdateState.message
+                        }
+                        val statusColor = when (appUpdateState) {
+                            is AppUpdateState.UpToDate,
+                            is AppUpdateState.ReadyToInstall -> tokens.successColor
+                            is AppUpdateState.Available,
+                            is AppUpdateState.NeedsPermission -> tokens.accentSolid
+                            is AppUpdateState.Error -> MaterialTheme.colorScheme.error
+                            else -> tokens.labelSecondary
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = statusColor
+                        )
+
+                        val hasActionableUpdate = appUpdateState is AppUpdateState.Available ||
+                            appUpdateState is AppUpdateState.Downloading ||
+                            appUpdateState is AppUpdateState.NeedsPermission ||
+                            appUpdateState is AppUpdateState.ReadyToInstall
+                        if (hasActionableUpdate) {
+                            Button(
+                                onClick = onOpenUpdateDialog,
+                                shape = tokens.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_open_update_dialog_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    when (appUpdateState) {
+                                        is AppUpdateState.NeedsPermission -> "Conceder permiso e instalar"
+                                        is AppUpdateState.ReadyToInstall -> "Instalar actualización"
+                                        is AppUpdateState.Downloading -> "Ver progreso de descarga"
+                                        else -> "Ver nueva versión"
+                                    }
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onCheckForUpdates,
+                                enabled = appUpdateState !is AppUpdateState.Checking,
+                                shape = tokens.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_check_updates_button")
+                            ) {
+                                if (appUpdateState is AppUpdateState.Checking) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Buscando…")
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Sync,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Buscar actualizaciones")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
-}
 
 @Composable
 private fun PermissionStatusRow(

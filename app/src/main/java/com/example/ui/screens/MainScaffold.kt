@@ -82,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,7 +111,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -187,7 +191,15 @@ import com.example.ui.theme.FluidMiniApp
 import com.example.ui.theme.HabitsTab
 import com.example.ui.theme.LocalActiveMiniApp
 import com.example.viewmodel.EcosystemViewModel
+import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.UpdateAvailableBanner
+import com.example.update.AppUpdateCheckResult
+import com.example.update.AppUpdateManager
+import com.example.update.AppUpdateRelease
+import com.example.update.AppUpdateState
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -227,6 +239,71 @@ fun MainScaffold(
     val tokens = LocalFluidTokens.current
     val isAuthenticated = !currentUserId.isNullOrBlank()
     val sessionKey = currentUserId ?: "local_guest"
+
+    val appUpdateManager = remember(appContext) { AppUpdateManager(appContext) }
+    var appUpdateState by remember { mutableStateOf<AppUpdateState>(AppUpdateState.Idle) }
+    var currentUpdateRelease by remember { mutableStateOf<AppUpdateRelease?>(null) }
+    var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var pendingInstallAfterPermission by remember { mutableStateOf(false) }
+    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, appUpdateState, pendingInstallAfterPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && pendingInstallAfterPermission) {
+                val waiting = appUpdateState as? AppUpdateState.NeedsPermission
+                if (waiting != null && appUpdateManager.canInstallPackages()) {
+                    pendingInstallAfterPermission = false
+                    appUpdateState = AppUpdateState.ReadyToInstall(waiting.release, waiting.apkFile)
+                    if (!appUpdateManager.launchApkInstaller(waiting.apkFile)) {
+                        appUpdateState = AppUpdateState.Error(
+                            message = "No se pudo abrir el instalador de Android.",
+                            release = waiting.release
+                        )
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val runUpdateCheck: (Boolean) -> Unit = { force ->
+        if (appUpdateState !is AppUpdateState.Checking && appUpdateState !is AppUpdateState.Downloading) {
+            scope.launch {
+                if (force) {
+                    appUpdateState = AppUpdateState.Checking
+                }
+                when (val result = appUpdateManager.checkForUpdate(force = force)) {
+                    is AppUpdateCheckResult.UpdateAvailable -> {
+                        currentUpdateRelease = result.release
+                        appUpdateState = AppUpdateState.Available(result.release)
+                        if (force) {
+                            dismissedUpdateTag = null
+                            showUpdateDialog = true
+                        }
+                    }
+                    AppUpdateCheckResult.UpToDate -> {
+                        if (force) {
+                            appUpdateState = AppUpdateState.UpToDate(System.currentTimeMillis())
+                        }
+                    }
+                    is AppUpdateCheckResult.Failure -> {
+                        if (force) {
+                            appUpdateState = AppUpdateState.Error(result.message, currentUpdateRelease)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (appUpdateManager.shouldAutoCheck()) {
+            runUpdateCheck(false)
+        }
+    }
 
     LaunchedEffect(currentUserId) {
         if (!currentUserId.isNullOrBlank()) {
@@ -1362,12 +1439,34 @@ fun MainScaffold(
                                         onSyncBitget = ecosystemViewModel::syncBitgetSpotBalances,
                                         onClearSampleDcaData = ecosystemViewModel::clearSampleDcaData,
                                         onRestoreSampleDcaData = ecosystemViewModel::restoreSampleDcaData,
+                                        appUpdateState = appUpdateState,
+                                        onCheckForUpdates = { runUpdateCheck(true) },
+                                        onOpenUpdateDialog = {
+                                            if (currentUpdateRelease != null) {
+                                                showUpdateDialog = true
+                                            }
+                                        },
                                         onAuthSuccess = onAuthSuccess,
                                         onSignOut = {
                                             signOut(credentialManager, scope)
                                         }
                                     )
                             }
+                            UpdateAvailableBanner(
+                                visible = !showSettings &&
+                                    !showUpdateDialog &&
+                                    currentUpdateRelease != null &&
+                                    dismissedUpdateTag != currentUpdateRelease?.tagName &&
+                                    (appUpdateState is AppUpdateState.Available ||
+                                        appUpdateState is AppUpdateState.ReadyToInstall ||
+                                        appUpdateState is AppUpdateState.NeedsPermission),
+                                release = currentUpdateRelease,
+                                onOpenDialog = { showUpdateDialog = true },
+                                onDismiss = { dismissedUpdateTag = currentUpdateRelease?.tagName },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = innerPadding.calculateBottomPadding() + 10.dp)
+                            )
                         }
                     }
                     }
@@ -1515,6 +1614,101 @@ fun MainScaffold(
             },
             onDismiss = { showAppSwitcher = false }
         )
+
+        val dialogRelease = currentUpdateRelease
+        if (showUpdateDialog && dialogRelease != null) {
+            AppUpdateDialog(
+                state = appUpdateState,
+                release = dialogRelease,
+                onStartDownload = {
+                    if (updateDownloadJob?.isActive == true) return@AppUpdateDialog
+                    appUpdateState = AppUpdateState.Downloading(
+                        release = dialogRelease,
+                        bytesRead = 0L,
+                        totalBytes = dialogRelease.apkSizeBytes
+                    )
+                    updateDownloadJob = scope.launch {
+                        try {
+                            val file = appUpdateManager.downloadApk(
+                                release = dialogRelease,
+                                onProgress = { read, total ->
+                                    appUpdateState = AppUpdateState.Downloading(
+                                        release = dialogRelease,
+                                        bytesRead = read,
+                                        totalBytes = total
+                                    )
+                                },
+                                isCancelled = { updateDownloadJob?.isActive == false }
+                            )
+                            if (appUpdateManager.canInstallPackages()) {
+                                pendingInstallAfterPermission = false
+                                appUpdateState = AppUpdateState.ReadyToInstall(dialogRelease, file)
+                                if (!appUpdateManager.launchApkInstaller(file)) {
+                                    appUpdateState = AppUpdateState.Error(
+                                        message = "No se pudo abrir el instalador de Android.",
+                                        release = dialogRelease
+                                    )
+                                }
+                            } else {
+                                pendingInstallAfterPermission = true
+                                appUpdateState = AppUpdateState.NeedsPermission(dialogRelease, file)
+                            }
+                        } catch (_: CancellationException) {
+                            appUpdateState = AppUpdateState.Available(dialogRelease)
+                        } catch (e: Exception) {
+                            appUpdateState = AppUpdateState.Error(
+                                message = e.message ?: "Error al descargar la actualización.",
+                                release = dialogRelease
+                            )
+                        } finally {
+                            updateDownloadJob = null
+                        }
+                    }
+                },
+                onRequestInstallPermission = {
+                    val waiting = appUpdateState as? AppUpdateState.NeedsPermission
+                    if (waiting != null) {
+                        pendingInstallAfterPermission = true
+                        if (!appUpdateManager.openUnknownAppSourcesSettings()) {
+                            pendingInstallAfterPermission = false
+                            appUpdateState = AppUpdateState.Error(
+                                message = "Abre Ajustes del sistema y permite instalar apps desconocidas para Fluid OS.",
+                                release = waiting.release
+                            )
+                        }
+                    }
+                },
+                onInstallApk = {
+                    val ready = appUpdateState as? AppUpdateState.ReadyToInstall
+                    if (ready != null) {
+                        if (appUpdateManager.canInstallPackages()) {
+                            if (!appUpdateManager.launchApkInstaller(ready.apkFile)) {
+                                appUpdateState = AppUpdateState.Error(
+                                    message = "No se pudo abrir el instalador de Android.",
+                                    release = ready.release
+                                )
+                            }
+                        } else {
+                            pendingInstallAfterPermission = true
+                            appUpdateState = AppUpdateState.NeedsPermission(ready.release, ready.apkFile)
+                        }
+                    }
+                },
+                onOpenGitHubRelease = {
+                    appUpdateManager.openReleasePage(dialogRelease.htmlUrl)
+                },
+                onCancelAndDismiss = {
+                    val activeJob = updateDownloadJob
+                    if (activeJob?.isActive == true) {
+                        activeJob.cancel()
+                        updateDownloadJob = null
+                        appUpdateState = AppUpdateState.Available(dialogRelease)
+                    }
+                    pendingInstallAfterPermission = false
+                    showUpdateDialog = false
+                }
+            )
+        }
     }
     }
 }
