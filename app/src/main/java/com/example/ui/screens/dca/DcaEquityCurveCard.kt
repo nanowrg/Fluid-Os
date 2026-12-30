@@ -98,6 +98,8 @@ fun DcaConceptHeroCard(
     isEquityApproximate: Boolean,
     bitgetConfigured: Boolean,
     isSyncingBitget: Boolean,
+    simpleFxConfigured: Boolean = false,
+    isSyncingSimpleFx: Boolean = false,
     isRefreshingPrices: Boolean,
     lastPriceUpdateMillis: Long,
     equityCurve: List<DcaEquityPoint>,
@@ -108,6 +110,7 @@ fun DcaConceptHeroCard(
     onToggleLedger: () -> Unit,
     onRefreshPrices: () -> Unit,
     onSyncBitget: () -> Unit,
+    onSyncSimpleFx: () -> Unit = {},
     currencyCode: String = "USD",
     fxRate: Double = 1.0,
     modifier: Modifier = Modifier
@@ -457,6 +460,9 @@ fun DcaConceptHeroCard(
                     if (bitgetConfigured) {
                         StatusChip(label = "BITGET", bg = profitGreen.copy(alpha = 0.22f), fg = profitGreen)
                     }
+                    if (simpleFxConfigured) {
+                        StatusChip(label = "SIMPLEFX", bg = Color(0xFF38BDF8).copy(alpha = 0.22f), fg = Color(0xFF7DD3FC))
+                    }
                     if (hasSamples) {
                         StatusChip(label = "DEMO", bg = Color.White.copy(alpha = 0.16f), fg = Color.White)
                     }
@@ -736,6 +742,15 @@ fun DcaConceptHeroCard(
                         isBusy = isSyncingBitget,
                         onClick = onSyncBitget,
                         testTag = "dca_sync_bitget_button"
+                    )
+                }
+                if (simpleFxConfigured) {
+                    VaultCircleAction(
+                        icon = Icons.Outlined.Sync,
+                        label = if (isSyncingSimpleFx) "Sync..." else "SimpleFX",
+                        isBusy = isSyncingSimpleFx,
+                        onClick = onSyncSimpleFx,
+                        testTag = "dca_sync_simplefx_button"
                     )
                 }
             }

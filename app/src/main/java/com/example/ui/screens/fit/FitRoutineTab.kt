@@ -1,6 +1,5 @@
 package com.example.ui.screens.fit
 
-import android.app.TimePickerDialog
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -36,7 +33,6 @@ import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -44,7 +40,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.data.ecosystem.RoutineReminderConfig
 import com.example.data.fit.FitRoutinePresets
 import com.example.data.fit.FixedRoutinePreset
 import com.example.data.fit.RoutineSession
@@ -87,9 +80,6 @@ import java.util.Locale
 fun FitRoutineTab(
     routineLogs: List<FitRoutineLog>,
     accentColor: Color,
-    routineReminder: RoutineReminderConfig = RoutineReminderConfig(),
-    onUpdateRoutineReminder: (RoutineReminderConfig) -> Unit = {},
-    onRequestNotificationPermission: () -> Unit = {},
     onToggleSession: (dateKey: String, routineId: String, isMorning: Boolean) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
@@ -99,7 +89,6 @@ fun FitRoutineTab(
 
     var selectedDateKey by remember { mutableStateOf(todayKey) }
     var readerRoutinePair by remember { mutableStateOf<Pair<FixedRoutinePreset, Boolean>?>(null) }
-    var showReminderDialog by remember { mutableStateOf(false) }
 
     val scheduledRoutine = remember(selectedDateKey) { FitRoutinePresets.scheduledForDateKey(selectedDateKey) }
     val dayName = remember(selectedDateKey) { FitRoutinePresets.dayNameSpanish(selectedDateKey) }
@@ -123,6 +112,26 @@ fun FitRoutineTab(
     val afternoonDoneTotal = remember(routineLogs) { routineLogs.count { it.afternoonDone } }
     val fullDaysCount = remember(routineLogs) { routineLogs.count { it.morningDone && it.afternoonDone } }
     val currentStreak = remember(routineLogs) { computeRoutineStreak(routineLogs) }
+    val thisMonthPrefix = remember(todayKey) { todayKey.take(7) }
+    val monthCompletedDays = remember(routineLogs, thisMonthPrefix) {
+        routineLogs.count { it.dateKey.startsWith(thisMonthPrefix) && (it.morningDone || it.afternoonDone) }
+    }
+    val bestStreak = remember(routineLogs) {
+        val doneKeys = routineLogs.filter { it.morningDone || it.afternoonDone }.map { it.dateKey }.sorted()
+        var best = 0
+        var run = 0
+        var prevCal: Calendar? = null
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        doneKeys.forEach { dk ->
+            val d = runCatching { fmt.parse(dk) }.getOrNull() ?: return@forEach
+            val c = Calendar.getInstance().apply { time = d }
+            val isNextDay = prevCal != null && ((c.timeInMillis - prevCal!!.timeInMillis) in 70_000_000L..100_000_000L)
+            run = if (isNextDay) run + 1 else 1
+            if (run > best) best = run
+            prevCal = c
+        }
+        best.coerceAtLeast(currentStreak)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -135,75 +144,149 @@ fun FitRoutineTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Rutina híbrida",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.heroTextColor
-                    )
-                    Text(
-                        text = if (scheduledRoutine != null) {
-                            "$dayName ($selectedDateKey) · ${scheduledRoutine.shortLabel}"
-                        } else {
-                            "$dayName ($selectedDateKey) · Descanso activo"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.labelSecondary
-                    )
-                }
-                IconButton(
-                    onClick = { showReminderDialog = true },
-                    modifier = Modifier.testTag("fit_routine_reminder_button")
-                ) {
-                    Icon(
-                        imageVector = if (routineReminder.enabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone,
-                        contentDescription = "Recordatorios de rutina",
-                        tint = if (routineReminder.enabled) accentColor else tokens.labelSecondary
-                    )
-                }
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Rutina híbrida",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.heroTextColor
+                )
+                Text(
+                    text = if (scheduledRoutine != null) {
+                        "$dayName ($selectedDateKey) · ${scheduledRoutine.shortLabel}"
+                    } else {
+                        "$dayName ($selectedDateKey) · Descanso activo"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.labelSecondary
+                )
             }
         }
 
-        // Day's scheduled routine with Mañana / Tarde checkboxes + full-screen reader
+        // Compact Neon Hero Card: 0/2 · 1/2 · 2/2 + Side-by-side Mañana & Tarde buttons
         item {
             if (scheduledRoutine != null) {
                 val mDone = dayLog?.morningDone == true
                 val aDone = dayLog?.afternoonDone == true
+                val doneCount = (if (mDone) 1 else 0) + (if (aDone) 1 else 0)
+                val prog by animateFloatAsState(targetValue = doneCount / 2f, label = "routineHeroProg")
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SessionCompletionCard(
-                        badge = "MAÑANA",
-                        title = scheduledRoutine.morning.title,
-                        subtitle = "${scheduledRoutine.morning.exercises.size} ejercicios · ${scheduledRoutine.focusSummary}",
-                        completed = mDone,
-                        accentColor = accentColor,
-                        icon = Icons.Outlined.WbSunny,
-                        onToggle = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleSession(selectedDateKey, scheduledRoutine.id, true)
-                        },
-                        onRead = { readerRoutinePair = scheduledRoutine to true },
-                        testTag = "fit_routine_morning_card"
-                    )
-                    SessionCompletionCard(
-                        badge = "TARDE",
-                        title = scheduledRoutine.afternoon.title,
-                        subtitle = "${scheduledRoutine.afternoon.exercises.size} ejercicios · Incluye Slow Jogging 2 min",
-                        completed = aDone,
-                        accentColor = accentColor,
-                        icon = Icons.Outlined.WbTwilight,
-                        onToggle = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleSession(selectedDateKey, scheduledRoutine.id, false)
-                        },
-                        onRead = { readerRoutinePair = scheduledRoutine to false },
-                        testTag = "fit_routine_afternoon_card"
-                    )
+                    FluidCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                width = 0.9.dp,
+                                color = accentColor.copy(alpha = if (doneCount == 2) 0.55f else 0.28f),
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = scheduledRoutine.shortLabel.uppercase(Locale.getDefault()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor
+                                    )
+                                    Text(
+                                        text = scheduledRoutine.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(accentColor.copy(alpha = 0.16f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "$doneCount/2",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor
+                                    )
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { prog },
+                                color = accentColor,
+                                trackColor = accentColor.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50))
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleSession(selectedDateKey, scheduledRoutine.id, true)
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (mDone) accentColor else accentColor.copy(alpha = 0.14f),
+                                        contentColor = if (mDone) Color.Black else accentColor
+                                    ),
+                                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 10.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("fit_routine_quick_morning")
+                                ) {
+                                    Icon(Icons.Outlined.WbSunny, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (mDone) "Mañana ✓" else "Mañana", fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleSession(selectedDateKey, scheduledRoutine.id, false)
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (aDone) accentColor else accentColor.copy(alpha = 0.14f),
+                                        contentColor = if (aDone) Color.Black else accentColor
+                                    ),
+                                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 10.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("fit_routine_quick_afternoon")
+                                ) {
+                                    Icon(Icons.Outlined.WbTwilight, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (aDone) "Tarde ✓" else "Tarde", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TextButton(
+                                    onClick = { readerRoutinePair = scheduledRoutine to true },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Outlined.MenuBook, null, Modifier.size(16.dp), tint = accentColor)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Leer Mañana", color = accentColor, style = MaterialTheme.typography.labelMedium)
+                                }
+                                TextButton(
+                                    onClick = { readerRoutinePair = scheduledRoutine to false },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Outlined.MenuBook, null, Modifier.size(16.dp), tint = accentColor)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Leer Tarde", color = accentColor, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 FluidCard(modifier = Modifier.fillMaxWidth()) {
@@ -225,6 +308,30 @@ fun FitRoutineTab(
                     }
                 }
             }
+        }
+
+        // 3-KPI Quick Row
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                RoutineStatChip("Racha actual", "$currentStreak d", accentColor, Modifier.weight(1f))
+                RoutineStatChip("Este mes", "$monthCompletedDays d", accentColor, Modifier.weight(1f))
+                RoutineStatChip("Mejor racha", "$bestStreak d", accentColor, Modifier.weight(1f))
+            }
+        }
+
+        // Own Calendar Heatmap
+        item {
+            CalendarHeatmapCard(
+                title = "Calendario de rutinas",
+                intensityByDateKey = intensityMap,
+                accentColor = accentColor,
+                selectedDateKey = selectedDateKey,
+                onSelectDate = { selectedDateKey = it },
+                testTagPrefix = "fit_routine_heatmap"
+            )
         }
 
         // Quick library to read all 3 fixed routines full-screen
@@ -294,56 +401,30 @@ fun FitRoutineTab(
             }
         }
 
-        // Stats row
+        // Summary breakdown
         item {
             FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Estadísticas de rutina",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "Sesiones: $totalSessionsDone · Días 2/2: $fullDaysCount",
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        RoutineStatChip("Racha", "$currentStreak d", accentColor, Modifier.weight(1f))
-                        RoutineStatChip("Sesiones", "$totalSessionsDone", accentColor, Modifier.weight(1f))
-                        RoutineStatChip("Días 2/2", "$fullDaysCount", accentColor, Modifier.weight(1f))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Mañana: $morningDoneTotal completadas",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = tokens.labelSecondary
-                        )
-                        Text(
-                            text = "Tarde: $afternoonDoneTotal completadas",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = tokens.labelSecondary
-                        )
-                    }
+                    Text(
+                        text = "AM $morningDoneTotal · PM $afternoonDoneTotal",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
-        }
-
-        // Own Calendar Heatmap
-        item {
-            CalendarHeatmapCard(
-                title = "Calendario de rutinas",
-                intensityByDateKey = intensityMap,
-                accentColor = accentColor,
-                selectedDateKey = selectedDateKey,
-                onSelectDate = { selectedDateKey = it },
-                testTagPrefix = "fit_routine_heatmap"
-            )
         }
     }
 
@@ -363,19 +444,6 @@ fun FitRoutineTab(
                 }
             },
             onDismiss = { readerRoutinePair = null }
-        )
-    }
-
-    if (showReminderDialog) {
-        RoutineReminderDialog(
-            config = routineReminder,
-            accentColor = accentColor,
-            onSave = { updated ->
-                if (updated.enabled) onRequestNotificationPermission()
-                onUpdateRoutineReminder(updated)
-                showReminderDialog = false
-            },
-            onDismiss = { showReminderDialog = false }
         )
     }
 }
@@ -913,86 +981,6 @@ private fun RoutineTimerBar(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun RoutineReminderDialog(
-    config: RoutineReminderConfig,
-    accentColor: Color,
-    onSave: (RoutineReminderConfig) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    var enabled by remember(config) { mutableStateOf(config.enabled) }
-    var mHour by remember(config) { mutableIntStateOf(config.morningHour) }
-    var mMin by remember(config) { mutableIntStateOf(config.morningMinute) }
-    var aHour by remember(config) { mutableIntStateOf(config.afternoonHour) }
-    var aMin by remember(config) { mutableIntStateOf(config.afternoonMinute) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Recordatorios de rutina") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Activar avisos diarios", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
-                }
-                RoutineTimeRow(
-                    label = "Bloque mañana",
-                    time = String.format(Locale.US, "%02d:%02d", mHour, mMin),
-                    accentColor = accentColor,
-                    onClick = {
-                        TimePickerDialog(context, { _, h, min -> mHour = h; mMin = min }, mHour, mMin, true).show()
-                    }
-                )
-                RoutineTimeRow(
-                    label = "Bloque tarde",
-                    time = String.format(Locale.US, "%02d:%02d", aHour, aMin),
-                    accentColor = accentColor,
-                    onClick = {
-                        TimePickerDialog(context, { _, h, min -> aHour = h; aMin = min }, aHour, aMin, true).show()
-                    }
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(
-                    RoutineReminderConfig(
-                        enabled = enabled,
-                        morningHour = mHour,
-                        morningMinute = mMin,
-                        afternoonHour = aHour,
-                        afternoonMinute = aMin
-                    )
-                )
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
-}
-
-@Composable
-private fun RoutineTimeRow(label: String, time: String, accentColor: Color, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(time, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = accentColor)
     }
 }
 

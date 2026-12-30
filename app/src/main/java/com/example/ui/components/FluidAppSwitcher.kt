@@ -56,8 +56,10 @@ fun FluidAppSwitcherOverlay(
     activeApp: FluidMiniApp,
     summary: EcosystemSummary,
     onSelectApp: (FluidMiniApp) -> Unit,
+    onOpenHome: () -> Unit = {},
     onOpenOverview: () -> Unit = {},
     onDismiss: () -> Unit,
+    isHomeActive: Boolean = false,
     topOffsetDp: Int = 62
 ) {
     val tokens = LocalFluidTokens.current
@@ -105,8 +107,8 @@ fun FluidAppSwitcherOverlay(
                             Brush.verticalGradient(
                                 colors = if (tokens.isDark) {
                                     listOf(
-                                        Color(0xFF2C2C2E).copy(alpha = 0.96f),
-                                        Color(0xFF1C1C1E).copy(alpha = 0.97f)
+                                        Color(0xFF14141B).copy(alpha = 0.98f),
+                                        Color(0xFF0A0A0E).copy(alpha = 0.99f)
                                     )
                                 } else {
                                     listOf(
@@ -118,7 +120,7 @@ fun FluidAppSwitcherOverlay(
                         )
                         .border(
                             width = 0.9.dp,
-                            color = if (tokens.isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f),
+                            color = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
                             shape = RoundedCornerShape(26.dp)
                         )
                         .clickable(
@@ -132,34 +134,57 @@ fun FluidAppSwitcherOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "ECOSISTEMA FLUID OS",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.labelSecondary
-                        )
-                        Text(
-                            text = "Resumen",
+                            text = "FLUID OS",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = tokens.accentSolid,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenOverview()
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .testTag("app_switcher_open_overview")
+                            color = tokens.labelSecondary
                         )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Inicio",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isHomeActive) tokens.accentSolid else tokens.labelPrimary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (isHomeActive) tokens.accentSolid.copy(alpha = 0.16f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenHome()
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                                    .testTag("app_switcher_open_home")
+                            )
+                            Text(
+                                text = "Resumen",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.accentSolid,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenOverview()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .testTag("app_switcher_open_overview")
+                            )
+                        }
                     }
 
                     FluidMiniApp.entries.forEach { app ->
-                        val isSelected = app == activeApp
+                        val isSelected = !isHomeActive && app == activeApp
                         val appAccent = app.accentForTheme(tokens.isDark, tokens.accentSolid)
                         val subtitle = when (app) {
                             FluidMiniApp.IDEAS -> "${summary.ideasPending} pendientes"

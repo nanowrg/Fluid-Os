@@ -7,6 +7,9 @@ import com.example.data.crypto.BitgetConfigState
 import com.example.data.crypto.BitgetSpotClient
 import com.example.data.crypto.CryptoMarketService
 import com.example.data.crypto.DcaEquityHistoryStore
+import com.example.data.crypto.SimpleFxApiKeyStore
+import com.example.data.crypto.SimpleFxClient
+import com.example.data.crypto.SimpleFxConfigState
 import com.example.data.fit.FitPrefsStore
 import com.example.data.fit.WaterQuickPrefs
 import com.example.data.model.CryptoChartPoint
@@ -48,6 +51,8 @@ class EcosystemViewModel(
     private val fitPrefsStore: FitPrefsStore? = null,
     private val equityHistoryStore: DcaEquityHistoryStore? = null,
     private val bitgetSpotClient: BitgetSpotClient = BitgetSpotClient(),
+    private val simpleFxKeyStore: SimpleFxApiKeyStore? = null,
+    private val simpleFxClient: SimpleFxClient = SimpleFxClient(),
     private val isCloudDemoDataDismissed: () -> Boolean = { false },
     private val onDemoDataDismissedChanged: (Boolean) -> Unit = {},
     private val onWaterPrefsChanged: () -> Unit = {}
@@ -76,7 +81,15 @@ class EcosystemViewModel(
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val pendingWaterEntries = mutableMapOf<String, FitWaterEntry>()
+    private val pendingRemovedWaterIds = mutableSetOf<String>()
+
     val waterEntries: StateFlow<List<FitWaterEntry>> = dataSource.observeWaterEntries(currentUserId)
+        .onEach { list ->
+            val ids = list.mapTo(HashSet()) { it.id }
+            pendingWaterEntries.keys.removeAll { it in ids }
+            pendingRemovedWaterIds.removeAll { it !in ids }
+        }
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -134,6 +147,12 @@ class EcosystemViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val bitgetConfig: StateFlow<BitgetConfigState> = bitgetKeyStore.configState
+
+    val simpleFxConfig: StateFlow<SimpleFxConfigState> =
+        simpleFxKeyStore?.configState ?: MutableStateFlow(SimpleFxConfigState()).asStateFlow()
+
+    private val _isSyncingSimpleFx = MutableStateFlow(false)
+    val isSyncingSimpleFx: StateFlow<Boolean> = _isSyncingSimpleFx.asStateFlow()
 
     private val _liveQuotes = MutableStateFlow<Map<String, CryptoMarketQuote>>(emptyMap())
     val liveQuotes: StateFlow<Map<String, CryptoMarketQuote>> = _liveQuotes.asStateFlow()
@@ -293,10 +312,22 @@ class EcosystemViewModel(
         pendingEntry: FitWaterEntry?,
         removedId: String?
     ) {
-        val base = waterEntries.value
-            .filter { it.dateKey == dateKey && it.id != removedId && it.id != pendingEntry?.id }
-        val all = if (pendingEntry != null) base + pendingEntry else base
-        val total = all.sumOf { it.ml }.coerceAtLeast(0L)
+        if (pendingEntry != null) {
+            pendingWaterEntries[pendingEntry.id] = pendingEntry
+            pendingRemovedWaterIds.remove(pendingEntry.id)
+        }
+        if (removedId != null) {
+            pendingRemovedWaterIds.add(removedId)
+            pendingWaterEntries.remove(removedId)
+        }
+        val mergedById = LinkedHashMap<String, FitWaterEntry>()
+        waterEntries.value
+            .filter { it.dateKey == dateKey && it.id !in pendingRemovedWaterIds }
+            .forEach { mergedById[it.id] = it }
+        pendingWaterEntries.values
+            .filter { it.dateKey == dateKey && it.id !in pendingRemovedWaterIds }
+            .forEach { mergedById[it.id] = it }
+        val total = mergedById.values.sumOf { it.ml }.coerceAtLeast(0L)
         val existingGoal = waterLogs.value.firstOrNull { it.dateKey == dateKey }?.goalMl
             ?: waterPrefs.value.defaultGoalMl
         dataSource.setWaterLog(currentUserId, dateKey, total, existingGoal)
@@ -830,7 +861,7 @@ class EcosystemViewModel(
                             val existing = existingMap[sym]
                             val (cgId, hex) = resolveCoinMeta(sym)
                             val fallbackAvg = existing?.avgBuyPriceUsd?.takeIf { it > 0.0 }
-                                ?: liveQuotesResult[sym]?.priceUsd
+                                ?: if (sym == "USD" || sym == "USDT" || sym == "USDC") 1.0 else liveQuotesResult[sym]?.priceUsd
                                 ?: _liveQuotes.value[sym]?.priceUsd
                                 ?: 0.0
                             dataSource.saveDcaHolding(
@@ -860,6 +891,75 @@ class EcosystemViewModel(
     fun clearBitgetCredentials() {
         bitgetKeyStore.clearCredentials()
         _message.value = "Credenciales de Bitget eliminadas del dispositivo."
+    }
+
+    fun saveSimpleFxCredentials(clientId: String, clientSecret: String): Boolean {
+        val store = simpleFxKeyStore ?: return false
+        val ok = store.saveCredentials(clientId, clientSecret)
+        _message.value = if (ok) {
+            "API de SimpleFX guardada cifrada en este dispositivo."
+        } else {
+            "Verifica que Client ID y Secret sean válidos y sin espacios."
+        }
+        return ok
+    }
+
+    fun clearSimpleFxCredentials() {
+        simpleFxKeyStore?.clearCredentials()
+        _message.value = "Credenciales de SimpleFX eliminadas del dispositivo."
+    }
+
+    fun syncSimpleFxAccounts() {
+        val creds = simpleFxKeyStore?.readCredentials()
+        if (creds == null) {
+            _message.value = "Configura primero tu API de solo lectura de SimpleFX en Ajustes."
+            return
+        }
+        if (_isSyncingSimpleFx.value) return
+        viewModelScope.launch {
+            _isSyncingSimpleFx.value = true
+            simpleFxClient.fetchAccounts(creds)
+                .onSuccess { accounts ->
+                    val chosen = accounts.filter { it.isReal }.ifEmpty { accounts }
+                    if (chosen.isEmpty()) {
+                        _message.value = "SimpleFX conectado, pero no se encontraron cuentas con balance > 0."
+                    } else {
+                        val grouped = chosen.groupBy { it.currency.uppercase() }
+                            .mapValues { (_, list) -> list.sumOf { it.effectiveAmount } }
+                            .filterValues { it > 1e-8 }
+                        val existingMap = dcaHoldings.value.associateBy { it.symbol.uppercase() }
+                        val pricePairs = grouped.keys.map { sym -> sym to resolveCoinMeta(sym).first }
+                        val liveQuotesResult = marketService.fetchLivePrices(pricePairs).getOrDefault(emptyMap())
+                        grouped.forEach { (sym, totalAmount) ->
+                            val existing = existingMap[sym]
+                            val (cgId, hex) = resolveCoinMeta(sym)
+                            val fallbackAvg = existing?.avgBuyPriceUsd?.takeIf { it > 0.0 }
+                                ?: if (sym == "USD" || sym == "USDT" || sym == "USDC") 1.0 else liveQuotesResult[sym]?.priceUsd
+                                ?: _liveQuotes.value[sym]?.priceUsd
+                                ?: 0.0
+                            dataSource.saveDcaHolding(
+                                userId = currentUserId,
+                                existingId = existing?.id,
+                                symbol = sym,
+                                name = existing?.name ?: resolveCoinName(sym),
+                                coingeckoId = cgId,
+                                quantity = totalAmount,
+                                avgBuyPriceUsd = fallbackAvg,
+                                colorHex = existing?.colorHex ?: hex,
+                                isSampleData = false
+                            )
+                        }
+                        refreshCryptoPrices(silent = true)
+                        loadEquityCurve(_selectedEquityTimeframe.value, silent = true)
+                        val modeLabel = if (chosen.any { it.isReal }) "Real" else "Demo"
+                        _message.value = "SimpleFX ($modeLabel) sincronizado · ${grouped.size} balance(s) actualizados."
+                    }
+                }
+                .onFailure { err ->
+                    _message.value = err.localizedMessage ?: "No se pudo sincronizar con SimpleFX."
+                }
+            _isSyncingSimpleFx.value = false
+        }
     }
 
     fun clearSampleDcaData() {
@@ -896,11 +996,24 @@ class EcosystemViewModel(
         "SOL" -> "solana" to "#14F195"
         "USDC" -> "usd-coin" to "#2775CA"
         "USDT" -> "tether" to "#26A17B"
+        "USD" -> "usd-coin" to "#22C55E"
         "BNB" -> "binancecoin" to "#F3BA2F"
         "XRP" -> "ripple" to "#64748B"
         "ADA" -> "cardano" to "#0033AD"
         "LINK" -> "chainlink" to "#375BD2"
         "AVAX" -> "avalanche-2" to "#E84142"
+        "DOGE" -> "dogecoin" to "#C2A633"
+        "SUI" -> "sui" to "#4DA2FF"
+        "TON" -> "the-open-network" to "#0098EA"
+        "DOT" -> "polkadot" to "#E6007A"
+        "UNI" -> "uniswap" to "#FF007A"
+        "AAVE" -> "aave" to "#B6509E"
+        "ARB" -> "arbitrum" to "#28A0F0"
+        "OP" -> "optimism" to "#FF0420"
+        "NEAR" -> "near" to "#00EC97"
+        "LTC" -> "litecoin" to "#345D9D"
+        "BCH" -> "bitcoin-cash" to "#0AC18E"
+        "POL", "MATIC" -> "polygon-ecosystem-token" to "#8247E5"
         else -> symbol.trim().lowercase() to "#8B5CF6"
     }
 
@@ -910,11 +1023,24 @@ class EcosystemViewModel(
         "SOL" -> "Solana"
         "USDC" -> "USD Coin"
         "USDT" -> "Tether"
+        "USD" -> "US Dollar"
         "BNB" -> "BNB"
         "XRP" -> "XRP"
         "ADA" -> "Cardano"
         "LINK" -> "Chainlink"
         "AVAX" -> "Avalanche"
+        "DOGE" -> "Dogecoin"
+        "SUI" -> "Sui"
+        "TON" -> "Toncoin"
+        "DOT" -> "Polkadot"
+        "UNI" -> "Uniswap"
+        "AAVE" -> "Aave"
+        "ARB" -> "Arbitrum"
+        "OP" -> "Optimism"
+        "NEAR" -> "NEAR"
+        "LTC" -> "Litecoin"
+        "BCH" -> "Bitcoin Cash"
+        "POL", "MATIC" -> "Polygon"
         else -> symbol.trim().uppercase()
     }
 

@@ -25,9 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,12 +32,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,7 +54,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.ecosystem.WaterReminderConfig
 import com.example.data.fit.WaterQuickPrefs
 import com.example.data.model.FitWaterEntry
 import com.example.data.model.FitWaterLog
@@ -79,14 +73,9 @@ fun FitWaterTab(
     waterEntries: List<FitWaterEntry>,
     waterPrefs: WaterQuickPrefs,
     accentColor: Color,
-    waterReminder: WaterReminderConfig = WaterReminderConfig(),
-    onUpdateWaterReminder: (WaterReminderConfig) -> Unit = {},
-    onRequestNotificationPermission: () -> Unit = {},
     onAddIntake: (ml: Long, dateKey: String) -> Unit,
     onUpdateEntry: (FitWaterEntry, newMl: Long, newTimeMillis: Long) -> Unit,
-    onDeleteEntry: (FitWaterEntry) -> Unit,
-    onSetGoal: (goalMl: Long, dateKey: String) -> Unit,
-    onUpdatePresets: (List<Long>) -> Unit
+    onDeleteEntry: (FitWaterEntry) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
@@ -94,9 +83,6 @@ fun FitWaterTab(
     val todayKey = remember { todayDateKey() }
 
     var selectedDateKey by remember { mutableStateOf(todayKey) }
-    var showGoalDialog by remember { mutableStateOf(false) }
-    var showPresetsDialog by remember { mutableStateOf(false) }
-    var showReminderDialog by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<FitWaterEntry?>(null) }
 
     val dayEntries = remember(waterEntries, selectedDateKey) {
@@ -150,42 +136,18 @@ fun FitWaterTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Hidratación",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.heroTextColor
-                    )
-                    Text(
-                        text = "Unidad estándar en litros (L) · $selectedDateKey",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.labelSecondary
-                    )
-                }
-                Row {
-                    IconButton(
-                        onClick = { showReminderDialog = true },
-                        modifier = Modifier.testTag("fit_water_reminder_button")
-                    ) {
-                        Icon(
-                            imageVector = if (waterReminder.enabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone,
-                            contentDescription = "Recordatorios de agua",
-                            tint = if (waterReminder.enabled) accentColor else tokens.labelSecondary
-                        )
-                    }
-                    IconButton(onClick = { showPresetsDialog = true }) {
-                        Icon(Icons.Outlined.Tune, contentDescription = "Editar botones rápidos", tint = accentColor)
-                    }
-                    IconButton(onClick = { showGoalDialog = true }) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Editar meta diaria", tint = accentColor)
-                    }
-                }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Hidratación",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.heroTextColor
+                )
+                Text(
+                    text = "Unidad estándar en litros (L) · $selectedDateKey",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.labelSecondary
+                )
             }
         }
 
@@ -197,11 +159,19 @@ fun FitWaterTab(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    val waterPulse = com.example.ui.components.rememberSubtlePulse(0.75f, 1.0f, 1900, "waterGoalPulse")
                     Box(modifier = Modifier.size(196.dp), contentAlignment = Alignment.Center) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val stroke = 16.dp.toPx()
                             val pad = stroke / 2f + 6.dp.toPx()
                             val sz = Size(size.width - pad * 2, size.height - pad * 2)
+                            if (progress >= 0.85f) {
+                                drawCircle(
+                                    color = accentColor.copy(alpha = 0.08f + 0.09f * waterPulse),
+                                    radius = size.minDimension / 2f - 2.dp.toPx(),
+                                    center = Offset(size.width / 2f, size.height / 2f)
+                                )
+                            }
                             drawArc(
                                 color = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
                                 startAngle = 0f,
@@ -285,37 +255,50 @@ fun FitWaterTab(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(90.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        val maxBar = maxOf(goalMl, weekBars.maxOfOrNull { it.second } ?: goalMl).coerceAtLeast(1L)
-                        weekBars.forEach { (label, valMl, dk) ->
-                            val frac = (valMl.toFloat() / maxBar.toFloat()).coerceIn(0.06f, 1f)
-                            val hit = valMl >= goalMl
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { selectedDateKey = dk },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom
-                            ) {
-                                Box(
+                    val maxBar = maxOf(goalMl, weekBars.maxOfOrNull { it.second } ?: goalMl).coerceAtLeast(1L)
+                    val goalLineFraction = (goalMl.toFloat() / maxBar.toFloat()).coerceIn(0.15f, 1f)
+                    Box(modifier = Modifier.fillMaxWidth().height(92.dp)) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(62.dp).align(Alignment.TopCenter)) {
+                            val y = size.height * (1f - goalLineFraction)
+                            drawLine(
+                                color = accentColor.copy(alpha = 0.48f),
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1.2.dp.toPx(),
+                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            weekBars.forEach { (label, valMl, dk) ->
+                                val frac = (valMl.toFloat() / maxBar.toFloat()).coerceIn(0.06f, 1f)
+                                val hit = valMl >= goalMl
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxWidth(0.65f)
-                                        .height((62f * frac).dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            when {
-                                                hit -> accentColor
-                                                valMl > 0L -> accentColor.copy(alpha = 0.45f)
-                                                else -> if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-                                            }
-                                        )
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(label, style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
+                                        .weight(1f)
+                                        .clickable { selectedDateKey = dk },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.65f)
+                                            .height((62f * frac).dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                when {
+                                                    hit -> accentColor
+                                                    valMl > 0L -> accentColor.copy(alpha = 0.45f)
+                                                    else -> if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+                                                }
+                                            )
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
+                                }
                             }
                         }
                     }
@@ -353,58 +336,67 @@ fun FitWaterTab(
                 )
             }
         } else {
-            items(dayEntries, key = { it.id }) { entry ->
-                FluidCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+            val grouped = dayEntries.groupBy { entry ->
+                val hr = Calendar.getInstance().apply { timeInMillis = entry.timeMillis }.get(Calendar.HOUR_OF_DAY)
+                when {
+                    hr < 12 -> "Mañana"
+                    hr < 19 -> "Tarde"
+                    else -> "Noche"
+                }
+            }
+            listOf("Mañana", "Tarde", "Noche").forEach { period ->
+                val list = grouped[period].orEmpty()
+                if (list.isNotEmpty()) {
+                    item(key = "water_group_$period") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
-                                text = formatLiters(entry.ml),
-                                style = MaterialTheme.typography.titleSmall,
+                                text = period.uppercase(Locale.getDefault()),
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = accentColor
                             )
                             Text(
-                                text = timeFmt.format(Date(entry.timeMillis)),
+                                text = formatLiters(list.sumOf { it.ml }),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = tokens.labelSecondary
                             )
                         }
-                        IconButton(onClick = { editingEntry = entry }) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Editar toma", tint = tokens.labelSecondary)
-                        }
-                        IconButton(onClick = { onDeleteEntry(entry) }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "Eliminar toma", tint = MaterialTheme.colorScheme.error)
+                    }
+                    items(list, key = { it.id }) { entry ->
+                        FluidCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = formatLiters(entry.ml),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor
+                                    )
+                                    Text(
+                                        text = timeFmt.format(Date(entry.timeMillis)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.labelSecondary
+                                    )
+                                }
+                                IconButton(onClick = { editingEntry = entry }) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "Editar toma", tint = tokens.labelSecondary)
+                                }
+                                IconButton(onClick = { onDeleteEntry(entry) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Eliminar toma", tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-    }
-
-    if (showGoalDialog) {
-        WaterGoalDialog(
-            currentGoalMl = goalMl,
-            onSave = { newGoal ->
-                onSetGoal(newGoal, selectedDateKey)
-                showGoalDialog = false
-            },
-            onDismiss = { showGoalDialog = false }
-        )
-    }
-
-    if (showPresetsDialog) {
-        WaterPresetsDialog(
-            currentPresetsMl = waterPrefs.quickPresetMl,
-            onSave = { list ->
-                onUpdatePresets(list)
-                showPresetsDialog = false
-            },
-            onDismiss = { showPresetsDialog = false }
-        )
     }
 
     editingEntry?.let { entry ->
@@ -417,86 +409,6 @@ fun FitWaterTab(
             onDismiss = { editingEntry = null }
         )
     }
-
-    if (showReminderDialog) {
-        WaterReminderDialog(
-            config = waterReminder,
-            accentColor = accentColor,
-            onSave = { updated ->
-                if (updated.enabled) onRequestNotificationPermission()
-                onUpdateWaterReminder(updated)
-                showReminderDialog = false
-            },
-            onDismiss = { showReminderDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun WaterGoalDialog(currentGoalMl: Long, onSave: (Long) -> Unit, onDismiss: () -> Unit) {
-    var goalLitersText by remember { mutableStateOf(String.format(Locale.US, "%.2f", currentGoalMl / 1000.0)) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Meta diaria (Litros)") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2.0, 2.5, 3.0, 3.5).forEach { l ->
-                        TextButton(onClick = { goalLitersText = String.format(Locale.US, "%.1f", l) }) {
-                            Text("${l}L")
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = goalLitersText,
-                    onValueChange = { goalLitersText = it },
-                    label = { Text("Manual (ej. 2.75)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val liters = goalLitersText.replace(",", ".").toDoubleOrNull() ?: 2.5
-                onSave((liters * 1000.0).toLong().coerceIn(500L, 10000L))
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
-}
-
-@Composable
-private fun WaterPresetsDialog(currentPresetsMl: List<Long>, onSave: (List<Long>) -> Unit, onDismiss: () -> Unit) {
-    var p1 by remember { mutableStateOf(String.format(Locale.US, "%.2f", (currentPresetsMl.getOrNull(0) ?: 250L) / 1000.0)) }
-    var p2 by remember { mutableStateOf(String.format(Locale.US, "%.2f", (currentPresetsMl.getOrNull(1) ?: 500L) / 1000.0)) }
-    var p3 by remember { mutableStateOf(String.format(Locale.US, "%.2f", (currentPresetsMl.getOrNull(2) ?: 750L) / 1000.0)) }
-    var p4 by remember {
-        mutableStateOf(currentPresetsMl.getOrNull(3)?.let { String.format(Locale.US, "%.2f", it / 1000.0) }.orEmpty())
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Editar botones rápidos (L)") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = p1, onValueChange = { p1 = it }, label = { Text("Botón 1 (L)") }, singleLine = true)
-                OutlinedTextField(value = p2, onValueChange = { p2 = it }, label = { Text("Botón 2 (L)") }, singleLine = true)
-                OutlinedTextField(value = p3, onValueChange = { p3 = it }, label = { Text("Botón 3 (L)") }, singleLine = true)
-                OutlinedTextField(value = p4, onValueChange = { p4 = it }, label = { Text("Botón 4 opcional (L)") }, singleLine = true)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val list = listOf(p1, p2, p3, p4)
-                    .filter { it.isNotBlank() }
-                    .mapNotNull { it.replace(",", ".").toDoubleOrNull() }
-                    .map { (it * 1000.0).toLong().coerceIn(50L, 3000L) }
-                    .ifEmpty { listOf(250L, 500L, 750L) }
-                onSave(list)
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
 }
 
 @Composable
@@ -552,86 +464,6 @@ private fun EditWaterEntryDialog(entry: FitWaterEntry, onSave: (Long, Long) -> U
             TextButton(onClick = {
                 val liters = litersText.replace(",", ".").toDoubleOrNull() ?: (entry.ml / 1000.0)
                 onSave((liters * 1000.0).toLong().coerceIn(10L, 5000L), selectedTimeMillis)
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
-}
-
-@Composable
-private fun WaterReminderDialog(
-    config: WaterReminderConfig,
-    accentColor: Color,
-    onSave: (WaterReminderConfig) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var enabled by remember(config) { mutableStateOf(config.enabled) }
-    var intervalHours by remember(config) { mutableIntStateOf(config.intervalHours) }
-    var startHour by remember(config) { mutableIntStateOf(config.startHour) }
-    var endHour by remember(config) { mutableIntStateOf(config.endHour) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Recordatorios de agua") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Activar avisos periódicos", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
-                }
-                Text("Frecuencia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(1, 2, 3, 4).forEach { hrs ->
-                        val sel = intervalHours == hrs
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 42.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (sel) accentColor else accentColor.copy(alpha = 0.12f))
-                                .clickable { intervalHours = hrs },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${hrs}h",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (sel) Color.White else accentColor
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Desde: ${String.format(Locale.US, "%02d:00", startHour)}", style = MaterialTheme.typography.bodyMedium)
-                    Row {
-                        TextButton(onClick = { if (startHour > 5) startHour-- }) { Text("−") }
-                        TextButton(onClick = { if (startHour < endHour - 2) startHour++ }) { Text("+") }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Hasta: ${String.format(Locale.US, "%02d:00", endHour)}", style = MaterialTheme.typography.bodyMedium)
-                    Row {
-                        TextButton(onClick = { if (endHour > startHour + 2) endHour-- }) { Text("−") }
-                        TextButton(onClick = { if (endHour < 23) endHour++ }) { Text("+") }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(WaterReminderConfig(enabled = enabled, intervalHours = intervalHours, startHour = startHour, endHour = endHour))
             }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }

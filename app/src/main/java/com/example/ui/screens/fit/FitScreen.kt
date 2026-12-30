@@ -1,8 +1,6 @@
 package com.example.ui.screens.fit
 
 import androidx.compose.runtime.Composable
-import com.example.data.ecosystem.RoutineReminderConfig
-import com.example.data.ecosystem.WaterReminderConfig
 import com.example.data.fit.WaterQuickPrefs
 import com.example.data.model.FitFast
 import com.example.data.model.FitRoutineLog
@@ -15,7 +13,7 @@ import com.example.ui.theme.FluidMiniApp
 
 /**
  * Modular Fit mini-app hub hosting 4 self-contained tabs.
- * Every tab includes its own calendar heatmap and statistics (no separate Progreso tab).
+ * Configuration (reminders, water goal/containers, smoke parameters) lives in Ajustes.
  */
 @Composable
 fun FitScreen(
@@ -27,12 +25,8 @@ fun FitScreen(
     waterPrefs: WaterQuickPrefs,
     smokeConfig: FitSmokeConfig?,
     smokeDays: List<FitSmokeDay>,
-    routineReminder: RoutineReminderConfig = RoutineReminderConfig(),
-    waterReminder: WaterReminderConfig = WaterReminderConfig(),
     confirmEndFastTrigger: Long = 0L,
     onConfirmEndFastConsumed: () -> Unit = {},
-    onUpdateRoutineReminder: (RoutineReminderConfig) -> Unit = {},
-    onUpdateWaterReminder: (WaterReminderConfig) -> Unit = {},
     onToggleRoutineSession: (dateKey: String, routineId: String, isMorning: Boolean) -> Unit,
     onStartFast: (targetHours: Long, startMillis: Long) -> Unit,
     onUpdateFast: (fast: FitFast, startMillis: Long, endMillis: Long, targetHours: Long) -> Unit,
@@ -41,9 +35,6 @@ fun FitScreen(
     onAddWaterIntake: (ml: Long, dateKey: String) -> Unit,
     onUpdateWaterEntry: (FitWaterEntry, newMl: Long, newTimeMillis: Long) -> Unit,
     onDeleteWaterEntry: (FitWaterEntry) -> Unit,
-    onSetWaterGoal: (goalMl: Long, dateKey: String) -> Unit,
-    onUpdateWaterPresets: (List<Long>) -> Unit,
-    onSaveSmokeConfig: (quitMillis: Long, cigsPerDay: Long, packPrice: Double, cigsPerPack: Long) -> Unit,
     onSetSmokeDayStatus: (dateKey: String, status: String) -> Unit,
     onRegisterSmokeRelapse: () -> Unit,
     onRequestNotificationPermission: () -> Unit
@@ -54,9 +45,6 @@ fun FitScreen(
         FitTab.WORKOUT -> FitRoutineTab(
             routineLogs = routineLogs,
             accentColor = accent,
-            routineReminder = routineReminder,
-            onUpdateRoutineReminder = onUpdateRoutineReminder,
-            onRequestNotificationPermission = onRequestNotificationPermission,
             onToggleSession = onToggleRoutineSession
         )
         FitTab.FASTING -> FitFastingTab(
@@ -75,20 +63,14 @@ fun FitScreen(
             waterEntries = waterEntries,
             waterPrefs = waterPrefs,
             accentColor = accent,
-            waterReminder = waterReminder,
-            onUpdateWaterReminder = onUpdateWaterReminder,
-            onRequestNotificationPermission = onRequestNotificationPermission,
             onAddIntake = onAddWaterIntake,
             onUpdateEntry = onUpdateWaterEntry,
-            onDeleteEntry = onDeleteWaterEntry,
-            onSetGoal = onSetWaterGoal,
-            onUpdatePresets = onUpdateWaterPresets
+            onDeleteEntry = onDeleteWaterEntry
         )
         FitTab.SMOKE_FREE -> FitSmokeFreeTab(
             config = smokeConfig,
             smokeDays = smokeDays,
             accentColor = accent,
-            onSaveConfig = onSaveSmokeConfig,
             onToggleDayStatus = onSetSmokeDayStatus,
             onRegisterRelapse = onRegisterSmokeRelapse
         )

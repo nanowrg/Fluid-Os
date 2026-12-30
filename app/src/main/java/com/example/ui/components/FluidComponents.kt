@@ -88,17 +88,18 @@ fun formatFullDateEs(millis: Long): String =
 fun FluidBackdrop(
     modifier: Modifier = Modifier,
     bioEnergyLevel: BioEnergyLevel = BioEnergyLevel.BALANCED,
-    isFocusActive: Boolean = false
+    isFocusActive: Boolean = false,
+    activeAccentOverride: Color? = null
 ) {
     val tokens = LocalFluidTokens.current
-    val bgBase = tokens.backdropBase
+    val bgBase = if (tokens.isDark) Color(0xFF000000) else tokens.backdropBase
     val bgTopRight = tokens.backdropTopRight
     val bgBottomLeft = tokens.backdropBottomLeft
-    val accent = tokens.accentSolid
-    val secondary = MaterialTheme.colorScheme.secondary
+    val accent = activeAccentOverride ?: tokens.accentSolid
+    val secondary = activeAccentOverride ?: MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
 
-    // 100% static, seamless edge-to-edge futuristic spatial canvas (zero blur boxes, zero hard edges).
+    // Seamless edge-to-edge AMOLED Material Expressive spatial canvas with adaptive per-app aurora.
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -107,9 +108,9 @@ fun FluidBackdrop(
                 val seamlessWash = if (tokens.isDark) {
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF010104),
-                            Color(0xFF05070E),
-                            Color(0xFF020206)
+                            Color(0xFF000000),
+                            Color(0xFF000000),
+                            Color(0xFF020204)
                         )
                     )
                 } else {
@@ -125,29 +126,28 @@ fun FluidBackdrop(
                 }
                 val topAurora = Brush.radialGradient(
                     colors = listOf(
-                        accent.copy(alpha = if (tokens.isDark) 0.22f else 0.16f),
-                        tertiary.copy(alpha = if (tokens.isDark) 0.08f else 0.06f),
+                        accent.copy(alpha = if (tokens.isDark) 0.24f else 0.16f),
+                        tertiary.copy(alpha = if (tokens.isDark) 0.06f else 0.05f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.04f),
-                    radius = size.maxDimension * 0.78f
+                    center = Offset(size.width * 0.84f, size.height * 0.04f),
+                    radius = size.maxDimension * 0.72f
                 )
                 val midLeftAurora = Brush.radialGradient(
                     colors = listOf(
-                        tertiary.copy(alpha = if (tokens.isDark) 0.12f else 0.10f),
+                        accent.copy(alpha = if (tokens.isDark) 0.09f else 0.08f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.05f, size.height * 0.42f),
-                    radius = size.maxDimension * 0.62f
+                    center = Offset(size.width * 0.06f, size.height * 0.36f),
+                    radius = size.maxDimension * 0.56f
                 )
                 val bottomAurora = Brush.radialGradient(
                     colors = listOf(
-                        secondary.copy(alpha = if (tokens.isDark) 0.14f else 0.12f),
-                        accent.copy(alpha = if (tokens.isDark) 0.06f else 0.05f),
+                        secondary.copy(alpha = if (tokens.isDark) 0.10f else 0.10f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.30f, size.height * 0.96f),
-                    radius = size.maxDimension * 0.74f
+                    center = Offset(size.width * 0.32f, size.height * 0.96f),
+                    radius = size.maxDimension * 0.68f
                 )
                 val dotSpacing = 28.dp.toPx()
                 val dotRadius = 0.95.dp.toPx()

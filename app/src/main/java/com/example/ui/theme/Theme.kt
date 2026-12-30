@@ -44,14 +44,14 @@ fun FluidOsTheme(
         if (isDynamicSupported) {
             if (isDark) {
                 dynamicDarkColorScheme(context).copy(
-                    background = Color(0xFF000000),            // iOS OLED systemBackground
-                    surface = Color(0xFF1C1C1E),               // secondarySystemBackground
+                    background = Color(0xFF000000),            // True AMOLED pure black
+                    surface = Color(0xFF0B0B0F),               // Elevated obsidian surface
                     surfaceContainerLowest = Color(0xFF000000),
-                    surfaceContainerLow = Color(0xFF121214),
-                    surfaceContainer = Color(0xFF1C1C1E),      // secondarySystemBackground
-                    surfaceContainerHigh = Color(0xFF2C2C2E),  // tertiarySystemBackground
-                    surfaceContainerHighest = Color(0xFF3A3A3C),
-                    outlineVariant = IosOpaqueSeparatorDark
+                    surfaceContainerLow = Color(0xFF09090C),
+                    surfaceContainer = Color(0xFF101015),
+                    surfaceContainerHigh = Color(0xFF181820),
+                    surfaceContainerHighest = Color(0xFF23232D),
+                    outlineVariant = Color(0xFF262630)
                 )
             } else {
                 dynamicLightColorScheme(context).copy(
@@ -161,11 +161,11 @@ fun FluidOsTheme(
         FluidDesignTokens(
             isDark = isDark,
             isDynamicColorActive = isDynamicSupported,
-            cardCornerRadius = 24.dp,
+            cardCornerRadius = 26.dp,
             chipCornerRadius = 50.dp,
             buttonCornerRadius = 50.dp,
-            borderWidth = 0.75.dp,
-            borderColor = if (isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.08f),
+            borderWidth = 0.8.dp,
+            borderColor = if (isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f),
             accentSolid = backdropPalette.accentSolid,
             onAccentSolid = backdropPalette.onAccentSolid,
             petrolAccent = backdropPalette.accentSolid,
@@ -174,11 +174,11 @@ fun FluidOsTheme(
             backdropTopRight = backdropPalette.topRight,
             backdropBottomLeft = backdropPalette.bottomLeft,
             backdropDeepCorner = backdropPalette.deepCorner,
-            glassFill = if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.78f),
-            glassFillStrong = if (isDark) Color(0xFF2C2C2E).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.90f),
-            glassFillSubtle = if (isDark) IosFillQuaternaryDark else IosFillQuaternaryLight,
-            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.96f),
-            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.07f),
+            glassFill = if (isDark) Color(0xFF0C0C11).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.82f),
+            glassFillStrong = if (isDark) Color(0xFF14141B).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.92f),
+            glassFillSubtle = if (isDark) Color.White.copy(alpha = 0.06f) else IosFillQuaternaryLight,
+            glassBorderTop = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f),
+            glassBorderBottom = if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.07f),
             heroTextColor = targetScheme.onBackground,
             heroSubTextColor = targetScheme.onSurfaceVariant,
             priorityUrgentColor = if (isDark) IosSystemRedDark else IosSystemRedLight,
@@ -199,20 +199,20 @@ fun FluidOsTheme(
             fillSecondary = if (isDark) IosFillSecondaryDark else IosFillSecondaryLight,
             fillTertiary = if (isDark) IosFillTertiaryDark else IosFillTertiaryLight,
             fillQuaternary = if (isDark) IosFillQuaternaryDark else IosFillQuaternaryLight,
-            elevatedSurface = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7),
-            sheetScrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.30f),
-            switchActiveColor = if (isDark) IosSystemGreenDark else IosSystemGreenLight,
+            elevatedSurface = if (isDark) Color(0xFF0E0E13) else Color(0xFFF2F2F7),
+            sheetScrimColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.30f),
+            switchActiveColor = if (isDark) Color(0xFF00E676) else IosSystemGreenLight,
             sheetShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
-            groupedInsetShape = RoundedCornerShape(22.dp)
+            groupedInsetShape = RoundedCornerShape(24.dp)
         )
     }
 
     val expressiveShapes = remember {
         Shapes(
-            extraSmall = RoundedCornerShape(8.dp),
-            small = RoundedCornerShape(14.dp),
-            medium = RoundedCornerShape(20.dp),
-            large = RoundedCornerShape(24.dp),
+            extraSmall = RoundedCornerShape(10.dp),
+            small = RoundedCornerShape(16.dp),
+            medium = RoundedCornerShape(22.dp),
+            large = RoundedCornerShape(26.dp),
             extraLarge = RoundedCornerShape(34.dp)
         )
     }

@@ -57,8 +57,8 @@ enum class FluidMiniApp(
         shortDescription = "Rutina, ayuno, agua y sin humo",
         icon = Icons.Filled.FitnessCenter,
         unselectedIcon = Icons.Outlined.FitnessCenter,
-        lightTint = Color(0xFF1F9D55),
-        darkTint = Color(0xFF30D158),
+        lightTint = Color(0xFF0D9448),
+        darkTint = Color(0xFF00E676),
         hasMultiTabBar = true
     ),
     HABITS(
@@ -67,8 +67,8 @@ enum class FluidMiniApp(
         shortDescription = "Rachas y calendario",
         icon = Icons.Filled.Loop,
         unselectedIcon = Icons.Outlined.Loop,
-        lightTint = Color(0xFF5856D6),
-        darkTint = Color(0xFF8E8CFF),
+        lightTint = Color(0xFF0284C7),
+        darkTint = Color(0xFF00E5FF),
         hasMultiTabBar = true
     ),
     DCA(
@@ -78,7 +78,7 @@ enum class FluidMiniApp(
         icon = Icons.Filled.CurrencyBitcoin,
         unselectedIcon = Icons.Outlined.CurrencyBitcoin,
         lightTint = Color(0xFF7C3AED),
-        darkTint = Color(0xFFA78BFA),
+        darkTint = Color(0xFFB388FF),
         hasMultiTabBar = false
     );
 

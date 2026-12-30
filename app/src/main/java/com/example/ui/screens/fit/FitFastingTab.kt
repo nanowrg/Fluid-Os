@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -271,14 +272,15 @@ fun FitFastingTab(
                     }
 
                     if (activeFast != null) {
+                        val estimatedEnd = activeFast.startMillis + activeFast.targetHours * 3_600_000L
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Outlined.NotificationsActive, null, tint = accentColor, modifier = Modifier.size(16.dp))
                             Text(
-                                text = "Inicio: ${timeFmt.format(Date(activeFast.startMillis))}",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "Inicio: ${timeFmt.format(Date(activeFast.startMillis))} · Fin: ${timeFmt.format(Date(estimatedEnd))}",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = tokens.labelSecondary
                             )
                         }
@@ -349,64 +351,71 @@ fun FitFastingTab(
             }
         }
 
-        // Complete hour-by-hour metabolic phase indicator
+        // Horizontal Scrollable Metabolic Phases Timeline
         item {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Fases metabólicas hora a hora",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    FastingMetabolicPhases.phases.forEach { phase ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Fases metabólicas hora a hora",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(FastingMetabolicPhases.phases, key = { "${it.startHour}_${it.endHour}" }) { phase ->
                         val isCurrent = activeFast != null && elapsedHours >= phase.startHour && elapsedHours < phase.endHour
                         val isPassed = activeFast != null && elapsedHours >= phase.endHour
                         val pColor = Color(phase.colorHex)
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isCurrent) pColor.copy(alpha = 0.16f) else Color.Transparent)
-                                .then(
-                                    if (isCurrent) Modifier.border(1.dp, pColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                                    else Modifier
+                                .width(196.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    when {
+                                        isCurrent -> pColor.copy(alpha = if (tokens.isDark) 0.22f else 0.14f)
+                                        tokens.isDark -> Color(0xFF0A0A0E)
+                                        else -> Color.White.copy(alpha = 0.88f)
+                                    }
                                 )
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .border(
+                                    width = if (isCurrent) 1.3.dp else 0.8.dp,
+                                    color = if (isCurrent) pColor.copy(alpha = 0.55f + 0.4f * pulse)
+                                    else if (isPassed) pColor.copy(alpha = 0.45f)
+                                    else tokens.borderColor,
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .padding(14.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isCurrent || isPassed) pColor else pColor.copy(alpha = 0.28f))
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = phase.title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isCurrent || isPassed) pColor else pColor.copy(alpha = 0.30f))
                                     )
                                     Text(
-                                        text = "${phase.startHour}–${phase.endHour}h",
+                                        text = "${phase.startHour}–${phase.endHour}h" + if (isCurrent) " · ACTIVA" else if (isPassed) " ✓" else "",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = pColor,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(
+                                    text = phase.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Text(
                                     text = phase.description,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.labelSecondary
+                                    color = tokens.labelSecondary,
+                                    maxLines = 3
                                 )
                             }
                         }
@@ -415,24 +424,22 @@ fun FitFastingTab(
             }
         }
 
-        // Complete Stats
+        // 2x2 Complete Stats Grid
         item {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Estadísticas de ayuno",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FastStatBox("Total", String.format(Locale.US, "%.0fh", totalHoursFasted), accentColor, Modifier.weight(1f))
-                        FastStatBox("Promedio", String.format(Locale.US, "%.1fh", avgHours), accentColor, Modifier.weight(1f))
-                        FastStatBox("Récord", String.format(Locale.US, "%.1fh", longestHours), accentColor, Modifier.weight(1f))
-                        FastStatBox("Meta", "$hitTargetRate%", accentColor, Modifier.weight(1f))
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Estadísticas de ayuno",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FastStatBox("Promedio", String.format(Locale.US, "%.1fh", avgHours), accentColor, Modifier.weight(1f))
+                    FastStatBox("Más largo", String.format(Locale.US, "%.1fh", longestHours), accentColor, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FastStatBox("Completados", "${completedFasts.size}", accentColor, Modifier.weight(1f))
+                    FastStatBox("Meta cumplida", "$hitTargetRate%", accentColor, Modifier.weight(1f))
                 }
             }
         }

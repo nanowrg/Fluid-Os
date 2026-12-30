@@ -89,6 +89,14 @@ import com.example.R
 import com.example.ai.GeminiConfigState
 import com.example.auth.onGoogleSignInClicked
 import com.example.data.crypto.BitgetConfigState
+import com.example.data.crypto.SimpleFxConfigState
+import com.example.data.ecosystem.DcaDisplayCurrency
+import com.example.data.ecosystem.HabitSchedulePref
+import com.example.data.ecosystem.RoutineReminderConfig
+import com.example.data.ecosystem.WaterReminderConfig
+import com.example.data.fit.WaterQuickPrefs
+import com.example.data.model.FitSmokeConfig
+import com.example.data.model.HabitItem
 import com.example.data.preferences.UserVisualPreferences
 import com.example.notifications.FastingNotificationHelper
 import com.example.notifications.NotificationPermissionHelper
@@ -101,6 +109,7 @@ import com.example.ui.components.LocalFluidContentPadding
 import com.example.ui.components.SageMiniStatBox
 import com.example.ui.components.SagePillRow
 import com.example.ui.components.SagePillSegmentRow
+import com.example.ui.theme.FluidMiniApp
 import com.example.ui.theme.LocalFluidTokens
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.update.AppUpdateState
@@ -133,14 +142,36 @@ fun SettingsScreen(
     onTestGeminiConnection: (String, String) -> Unit = { _, _ -> },
     bitgetConfig: BitgetConfigState = BitgetConfigState(),
     isSyncingBitget: Boolean = false,
+    simpleFxConfig: SimpleFxConfigState = SimpleFxConfigState(),
+    isSyncingSimpleFx: Boolean = false,
     dcaHasSampleData: Boolean = false,
+    dcaDisplayCurrency: DcaDisplayCurrency = DcaDisplayCurrency.USD,
+    onSelectDcaCurrency: (DcaDisplayCurrency) -> Unit = {},
     bitgetAutoSyncMinutes: Int = 0,
     onSetBitgetAutoSyncMinutes: (Int) -> Unit = {},
     onSaveBitgetCredentials: (String, String, String) -> Boolean = { _, _, _ -> false },
     onClearBitgetCredentials: () -> Unit = {},
     onSyncBitget: () -> Unit = {},
+    onSaveSimpleFxCredentials: (String, String) -> Boolean = { _, _ -> false },
+    onClearSimpleFxCredentials: () -> Unit = {},
+    onSyncSimpleFx: () -> Unit = {},
     onClearSampleDcaData: () -> Unit = {},
     onRestoreSampleDcaData: () -> Unit = {},
+    routineReminder: RoutineReminderConfig = RoutineReminderConfig(),
+    waterPrefs: WaterQuickPrefs = WaterQuickPrefs(),
+    waterReminder: WaterReminderConfig = WaterReminderConfig(),
+    smokeConfig: FitSmokeConfig? = null,
+    onUpdateRoutineReminder: (RoutineReminderConfig) -> Unit = {},
+    onSetWaterGoal: (Long) -> Unit = {},
+    onUpdateWaterPresets: (List<Long>) -> Unit = {},
+    onUpdateWaterReminder: (WaterReminderConfig) -> Unit = {},
+    onSaveSmokeConfig: (quitMillis: Long, cigsPerDay: Long, packPrice: Double, cigsPerPack: Long) -> Unit = { _, _, _, _ -> },
+    habits: List<HabitItem> = emptyList(),
+    habitSchedules: Map<String, HabitSchedulePref> = emptyMap(),
+    onSaveHabitSchedule: (habitId: String, HabitSchedulePref) -> Unit = { _, _ -> },
+    onUpdateHabit: (HabitItem, name: String, colorIndex: Int, targetPerWeek: Int, timeOfDay: String, archived: Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onDeleteHabit: (HabitItem) -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     appUpdateState: AppUpdateState = AppUpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onOpenUpdateDialog: () -> Unit = {},
@@ -165,6 +196,10 @@ fun SettingsScreen(
     var bgPassInput by remember { mutableStateOf("") }
     var bgSecretVisible by remember { mutableStateOf(false) }
     var bgPassVisible by remember { mutableStateOf(false) }
+    var simpleFxExpanded by remember { mutableStateOf(false) }
+    var sfxClientIdInput by remember { mutableStateOf("") }
+    var sfxSecretInput by remember { mutableStateOf("") }
+    var sfxSecretVisible by remember { mutableStateOf(false) }
     var biometricError by remember { mutableStateOf<String?>(null) }
     var permissionSnapshot by remember(context) {
         mutableStateOf(NotificationPermissionHelper.readSnapshot(context))
@@ -947,7 +982,70 @@ fun SettingsScreen(
             }
         }
 
-        // DCA Ledger & Bitget Read-Only API Section (moved from DCA mini-app)
+        // Fit Ecosystem Configuration (moved from Fit daily-use tabs)
+        item(key = "section_fit") {
+            SettingsMiniAppSectionHeader(
+                title = "Fit",
+                subtitle = "Recordatorios, meta diaria, envases y parámetros",
+                accentColor = FluidMiniApp.FIT.resolvedAccent()
+            )
+        }
+
+        item(key = "fit_settings_section") {
+            FitSettingsSection(
+                accentColor = FluidMiniApp.FIT.resolvedAccent(),
+                routineReminder = routineReminder,
+                waterPrefs = waterPrefs,
+                waterReminder = waterReminder,
+                smokeConfig = smokeConfig,
+                onUpdateRoutineReminder = onUpdateRoutineReminder,
+                onSetWaterGoal = onSetWaterGoal,
+                onUpdateWaterPresets = onUpdateWaterPresets,
+                onUpdateWaterReminder = onUpdateWaterReminder,
+                onSaveSmokeConfig = onSaveSmokeConfig,
+                onRequestNotificationPermission = onRequestNotificationPermission
+            )
+        }
+
+        // Hábitos Ecosystem Configuration (moved from Hábitos daily-use tabs)
+        item(key = "section_habits") {
+            SettingsMiniAppSectionHeader(
+                title = "Hábitos",
+                subtitle = "Días programados, recordatorios y archivados",
+                accentColor = FluidMiniApp.HABITS.resolvedAccent()
+            )
+        }
+
+        item(key = "habits_settings_section") {
+            HabitsSettingsSection(
+                accentColor = FluidMiniApp.HABITS.resolvedAccent(),
+                habits = habits,
+                habitSchedules = habitSchedules,
+                onSaveHabitSchedule = onSaveHabitSchedule,
+                onUpdateHabit = onUpdateHabit,
+                onDeleteHabit = onDeleteHabit,
+                onRequestNotificationPermission = onRequestNotificationPermission
+            )
+        }
+
+        // DCA Ecosystem Configuration (divisa base + Bitget & SimpleFX APIs)
+        item(key = "section_dca") {
+            SettingsMiniAppSectionHeader(
+                title = "DCA",
+                subtitle = "Divisa base, APIs de solo lectura y datos demo",
+                accentColor = FluidMiniApp.DCA.resolvedAccent()
+            )
+        }
+
+        item(key = "dca_currency_card") {
+            DcaCurrencySettingCard(
+                accentColor = FluidMiniApp.DCA.resolvedAccent(),
+                selectedCurrency = dcaDisplayCurrency,
+                onSelectCurrency = onSelectDcaCurrency
+            )
+        }
+
+        // DCA Ledger & Bitget Read-Only API Section
         item(key = "dca_bitget_settings") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SagePillRow(
@@ -1107,6 +1205,106 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_restore_dca_demo")
                                 ) {
                                     Text("Restaurar datos de ejemplo DCA")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // DCA SimpleFX Read-Only API Section
+        item(key = "dca_simplefx_settings") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SagePillRow(
+                    icon = Icons.Outlined.Key,
+                    title = "DCA · API SimpleFX (Solo lectura)",
+                    subtitle = if (simpleFxConfig.isConfigured) {
+                        "Vinculada cifrada (${simpleFxConfig.maskedKeyHint})"
+                    } else {
+                        "Sincroniza tus cuentas de SimpleFX en local"
+                    },
+                    badgeText = if (simpleFxConfig.isConfigured) "Cifrada" else null,
+                    badgeColor = Color(0xFF0284C7),
+                    onClick = { simpleFxExpanded = !simpleFxExpanded },
+                    testTag = "settings_simplefx_row"
+                )
+
+                AnimatedVisibility(visible = simpleFxExpanded) {
+                    FluidCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Client ID y Secret se cifran localmente con Android Keystore y nunca se suben a la nube.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.labelSecondary
+                            )
+                            OutlinedTextField(
+                                value = sfxClientIdInput,
+                                onValueChange = { sfxClientIdInput = it },
+                                label = { Text("SimpleFX Client ID") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("settings_simplefx_client_id")
+                            )
+                            OutlinedTextField(
+                                value = sfxSecretInput,
+                                onValueChange = { sfxSecretInput = it },
+                                label = { Text("SimpleFX Client Secret") },
+                                singleLine = true,
+                                visualTransformation = if (sfxSecretVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { sfxSecretVisible = !sfxSecretVisible },
+                                        modifier = Modifier.testTag("toggle_simplefx_secret_visibility")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (sfxSecretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (sfxSecretVisible) "Ocultar Secret" else "Mostrar Secret"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("settings_simplefx_secret")
+                            )
+                            Button(
+                                onClick = {
+                                    if (onSaveSimpleFxCredentials(sfxClientIdInput, sfxSecretInput)) {
+                                        sfxClientIdInput = ""
+                                        sfxSecretInput = ""
+                                    }
+                                },
+                                shape = tokens.buttonShape,
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_simplefx_button")
+                            ) {
+                                Text("Guardar API SimpleFX")
+                            }
+                            if (simpleFxConfig.isConfigured) {
+                                OutlinedButton(
+                                    onClick = onSyncSimpleFx,
+                                    enabled = !isSyncingSimpleFx,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_sync_simplefx_button")
+                                ) {
+                                    if (isSyncingSimpleFx) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Sincronizando SimpleFX…")
+                                    } else {
+                                        Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Sincronizar cuentas SimpleFX")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onClearSimpleFxCredentials,
+                                    shape = tokens.buttonShape,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Text("Eliminar credenciales SimpleFX", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }

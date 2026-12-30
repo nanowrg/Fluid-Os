@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -28,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -80,7 +78,6 @@ fun FitSmokeFreeTab(
     config: FitSmokeConfig?,
     smokeDays: List<FitSmokeDay>,
     accentColor: Color,
-    onSaveConfig: (quitMillis: Long, cigsPerDay: Long, packPrice: Double, cigsPerPack: Long) -> Unit,
     onToggleDayStatus: (dateKey: String, newStatus: String) -> Unit,
     onRegisterRelapse: () -> Unit
 ) {
@@ -101,7 +98,6 @@ fun FitSmokeFreeTab(
         }
     }
 
-    var showConfigDialog by remember { mutableStateOf(false) }
     var showRelapseConfirm by remember { mutableStateOf(false) }
     var monthOffset by remember { mutableIntStateOf(0) }
 
@@ -130,85 +126,145 @@ fun FitSmokeFreeTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Sin humo",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.heroTextColor
-                    )
-                    Text(
-                        text = "Control simple de días limpios",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.labelSecondary
-                    )
-                }
-                IconButton(onClick = { showConfigDialog = true }) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "Configurar sin humo", tint = accentColor)
-                }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Sin humo",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.heroTextColor
+                )
+                Text(
+                    text = "Control simple de días limpios",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.labelSecondary
+                )
             }
         }
 
-        // Clean counter + Savings
+        // Milestone-reactive Clean Counter + 3-KPI Compact Strip
         item {
-            FluidCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+            val milestoneAlpha = when {
+                days >= 30 -> 0.85f
+                days >= 7 -> 0.62f
+                days >= 3 -> 0.44f
+                days >= 1 -> 0.30f
+                else -> 0.18f
+            }
+            val milestoneTag = when {
+                days >= 30 -> "HITO 30D+"
+                days >= 7 -> "HITO 7D"
+                days >= 3 -> "HITO 3D"
+                days >= 1 -> "HITO 24H"
+                else -> "EN MARCHA"
+            }
+            val bestCleanStreak = remember(smokeDays, days) {
+                val sortedClean = smokeDays.filter { it.status == "CLEAN" }.map { it.dateKey }.sorted()
+                var best = 0
+                var run = 0
+                var prev: Calendar? = null
+                val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                sortedClean.forEach { dk ->
+                    val d = runCatching { fmt.parse(dk) }.getOrNull() ?: return@forEach
+                    val c = Calendar.getInstance().apply { time = d }
+                    val next = prev != null && ((c.timeInMillis - prev!!.timeInMillis) in 70_000_000L..100_000_000L)
+                    run = if (next) run + 1 else 1
+                    if (run > best) best = run
+                    prev = c
+                }
+                maxOf(best, days.toInt())
+            }
+            val smokePulse = com.example.ui.components.rememberSubtlePulse(0.82f, 1.0f, 2200, "smokeHeroPulse")
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FluidCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = (1.0f + if (days >= 7) 0.5f else 0f).dp,
+                            color = accentColor.copy(alpha = (milestoneAlpha * smokePulse).coerceIn(0.14f, 0.90f)),
+                            shape = RoundedCornerShape(24.dp)
+                        )
                 ) {
-                    Text(
-                        text = "TIEMPO LIBRE DE HUMO",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
-                    )
-                    Text(
-                        text = "${days}d : %02dh : %02dm : %02ds".format(hours, minutes, seconds),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(accentColor.copy(alpha = 0.12f))
-                                .padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .clip(RoundedCornerShape(50))
+                                .background(accentColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Text(moneyFmt.format(moneySaved), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accentColor)
-                            Text("Ahorrado", style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
+                            Text(
+                                text = "SIN HUMO · $milestoneTag",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor
+                            )
                         }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(accentColor.copy(alpha = 0.12f))
-                                .padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Text(
+                            text = "${days}d : %02dh : %02dm : %02ds".format(hours, minutes, seconds),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${cigsAvoided.toInt()} cigarrillos evitados",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.labelSecondary
+                        )
+                        OutlinedButton(
+                            onClick = { showRelapseConfirm = true },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("fit_smoke_reset_button")
                         ) {
-                            Text("${cigsAvoided.toInt()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accentColor)
-                            Text("Evitados", style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
+                            Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
+                            Spacer(Modifier.padding(3.dp))
+                            Text("Reiniciar contador (marcar hoy)")
                         }
                     }
-                    OutlinedButton(
-                        onClick = { showRelapseConfirm = true },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("fit_smoke_reset_button")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (tokens.isDark) Color(0xFF0A0A0E) else Color.White.copy(alpha = 0.90f))
+                            .border(0.8.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
-                        Spacer(Modifier.padding(3.dp))
-                        Text("Reiniciar contador (marcar hoy)")
+                        Text("$cleanDaysCount", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accentColor)
+                        Text("Días limpios", style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (tokens.isDark) Color(0xFF0A0A0E) else Color.White.copy(alpha = 0.90f))
+                            .border(0.8.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("${bestCleanStreak}d", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accentColor)
+                        Text("Racha máx.", style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (tokens.isDark) Color(0xFF0A0A0E) else Color.White.copy(alpha = 0.90f))
+                            .border(0.8.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(moneyFmt.format(moneySaved), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = accentColor, maxLines = 1)
+                        Text("Ahorro est.", style = MaterialTheme.typography.labelSmall, color = tokens.labelSecondary)
                     }
                 }
             }
@@ -263,20 +319,6 @@ fun FitSmokeFreeTab(
                 }
             }
         }
-    }
-
-    if (showConfigDialog) {
-        SmokeConfigDialog(
-            cigsPerDay = cigsPerDay,
-            packPrice = packPrice,
-            cigsPerPack = cigsPerPack,
-            currentQuitMillis = effectiveQuit,
-            onSave = { quitMs, cpd, price, perPack ->
-                onSaveConfig(quitMs, cpd, price, perPack)
-                showConfigDialog = false
-            },
-            onDismiss = { showConfigDialog = false }
-        )
     }
 
     if (showRelapseConfirm) {
@@ -395,48 +437,4 @@ private fun SmokeHeatmapCalendar(
             }
         }
     }
-}
-
-@Composable
-private fun SmokeConfigDialog(
-    cigsPerDay: Long,
-    packPrice: Double,
-    cigsPerPack: Long,
-    currentQuitMillis: Long,
-    onSave: (quitMillis: Long, cigsPerDay: Long, packPrice: Double, cigsPerPack: Long) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var daysAgoText by remember {
-        val d = ((System.currentTimeMillis() - currentQuitMillis) / 86_400_000L).coerceAtLeast(0L)
-        mutableStateOf(d.toString())
-    }
-    var cpdText by remember { mutableStateOf(cigsPerDay.toString()) }
-    var priceText by remember { mutableStateOf(packPrice.toString()) }
-    var packText by remember { mutableStateOf(cigsPerPack.toString()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Configurar Sin humo") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = daysAgoText, onValueChange = { daysAgoText = it }, label = { Text("Días desde que dejaste") }, singleLine = true)
-                OutlinedTextField(value = cpdText, onValueChange = { cpdText = it }, label = { Text("Cigarrillos por día") }, singleLine = true)
-                OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("Precio cajetilla ($)") }, singleLine = true)
-                OutlinedTextField(value = packText, onValueChange = { packText = it }, label = { Text("Cigarrillos por cajetilla") }, singleLine = true)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val daysAgo = daysAgoText.toLongOrNull()?.coerceIn(0L, 5000L) ?: 0L
-                val quitMs = System.currentTimeMillis() - daysAgo * 86_400_000L
-                onSave(
-                    quitMs,
-                    cpdText.toLongOrNull()?.coerceIn(1L, 120L) ?: 10L,
-                    priceText.replace(",", ".").toDoubleOrNull()?.coerceIn(0.0, 500.0) ?: 5.0,
-                    packText.toLongOrNull()?.coerceIn(1L, 100L) ?: 20L
-                )
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
 }
