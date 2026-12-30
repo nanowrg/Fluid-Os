@@ -67,13 +67,14 @@ Para ejecutar las pruebas unitarias:
 
 | Campo | Detalle |
 | --- | --- |
-| **Última versión** | `v13.2.0` |
-| **Última actualización** | 2026-12-30 00:56 UTC |
+| **Última versión** | `v14.0.0` |
+| **Última actualización** | 2026-12-30 08:38 UTC |
 | **Origen de compilación** | Automática (`push` a `main`) |
 | **Descargas** | [Releases de nanowrg/Fluid-Os](https://github.com/nanowrg/Fluid-Os/releases/latest) |
 
 ### Cambios recientes
 
+- `2026-12-30` · feat(crypto): add secure SimpleFX API integration and UI enhancements (`4b79cd5`)
 - `2026-12-29` · feat(ecosystem): add cross-device settings sync support (`8c4a056`)
 - `2026-12-28` · fix(update): update default GitHub repository name (`d1949be`)
 - `2026-12-28` · feat(update): implement in-app application update feature (`ddc010c`)
@@ -81,6 +82,5 @@ Para ejecutar las pruebas unitarias:
 - `2026-12-27` · feat(security): add biometric auth and foreground service for fasting timer (`8a9617b`)
 - `2026-12-27` · feat(fit): expand fitness module with routines, water entries, and smoking trackers (`b22471a`)
 - `2026-12-27` · feat: add ecosystem support for Fit, Habits, and DCA (`e840e3b`)
-- `2026-12-24` · feat(theme): adopt official Apple HIG iOS semantic tokens and typography (`ef391c0`)
 
 <!-- AUTO-UPDATE:END -->
