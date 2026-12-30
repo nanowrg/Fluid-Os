@@ -239,3 +239,34 @@ data class EcosystemSummary(
     val habitsDoneToday: Int = 0,
     val habitsTotal: Int = 0
 )
+
+/**
+ * Non-secret ecosystem settings synced in real time across devices at
+ * users/{uid}/user_settings/ecosystem. Exchange/AI API keys remain strictly device-local.
+ */
+@androidx.annotation.Keep
+@com.google.firebase.firestore.IgnoreExtraProperties
+data class EcosystemCloudSettings(
+    @DocumentId val id: String = "ecosystem",
+    val userId: String = "",
+    val defaultWaterGoalMl: Long = 2500L,
+    val waterQuickPresetsMl: List<Long> = listOf(250L, 500L, 750L),
+    val waterReminderEnabled: Boolean = false,
+    val waterReminderIntervalHours: Long = 2L,
+    val waterReminderStartHour: Long = 8L,
+    val waterReminderEndHour: Long = 22L,
+    val routineReminderEnabled: Boolean = false,
+    val routineMorningHour: Long = 7L,
+    val routineMorningMinute: Long = 30L,
+    val routineAfternoonHour: Long = 17L,
+    val routineAfternoonMinute: Long = 30L,
+    val habitSchedulesJson: String = "{}",
+    val habitNotesJson: String = "{}",
+    val dcaCurrency: String = "USD",
+    val dcaPriceAlertsJson: String = "[]",
+    val dcaDemoDataDismissed: Boolean = false,
+    val appearanceMode: String = "auto",
+    val smartRemindersAutoSchedule: Boolean = true,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+)

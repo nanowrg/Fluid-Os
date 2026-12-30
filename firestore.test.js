@@ -407,4 +407,82 @@ test("Owner can CRUD new Fit routines, water entries, smoke-free, habits timeOfD
   );
 });
 
+test("Owner can CRUD user_settings/ecosystem while enforcing schema, immutability, and isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 5000);
+  const later = new Date(Date.now() - 1000);
+
+  const validSettings = {
+    userId: ALICE_UID,
+    defaultWaterGoalMl: 3000,
+    waterQuickPresetsMl: [250, 500, 750],
+    waterReminderEnabled: true,
+    waterReminderIntervalHours: 2,
+    waterReminderStartHour: 8,
+    waterReminderEndHour: 22,
+    routineReminderEnabled: true,
+    routineMorningHour: 7,
+    routineMorningMinute: 30,
+    routineAfternoonHour: 17,
+    routineAfternoonMinute: 30,
+    habitSchedulesJson: JSON.stringify({ h_1: { days: [2, 3, 4], rem: true, h: 8, m: 0 } }),
+    habitNotesJson: JSON.stringify({ "h_1_2026-12-27": "Muy buena sesión" }),
+    dcaCurrency: "EUR",
+    dcaPriceAlertsJson: JSON.stringify([{ id: "a1", symbol: "BTC", target: 90000, above: true, enabled: true, triggered: false }]),
+    dcaDemoDataDismissed: true,
+    appearanceMode: "dark",
+    smartRemindersAutoSchedule: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const docRef = aliceDb.collection("users").doc(ALICE_UID).collection("user_settings").doc("ecosystem");
+
+  // Owner create, get, list, update
+  await assertSucceeds(docRef.set(validSettings));
+  await assertSucceeds(docRef.get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("user_settings").get());
+  await assertSucceeds(
+    docRef.update({
+      defaultWaterGoalMl: 2800,
+      dcaCurrency: "MXN",
+      appearanceMode: "auto",
+      updatedAt: later,
+    })
+  );
+
+  // Unauthenticated and cross-user denied
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("user_settings").doc("ecosystem").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("user_settings").doc("ecosystem").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("user_settings").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("user_settings").doc("ecosystem").update({
+      dcaCurrency: "USD",
+      updatedAt: later,
+    })
+  );
+
+  // Invalid docId denied
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("user_settings").doc("other_doc").set(validSettings)
+  );
+
+  // Invalid enums denied
+  await assertFails(docRef.update({ dcaCurrency: "GBP", updatedAt: later }));
+  await assertFails(docRef.update({ appearanceMode: "neon", updatedAt: later }));
+
+  // Immutable createdAt and userId denied
+  await assertFails(docRef.update({ createdAt: later, updatedAt: later }));
+  await assertFails(docRef.update({ userId: BOB_UID, updatedAt: later }));
+
+  // Future timestamp denied
+  await assertFails(docRef.update({ updatedAt: new Date(Date.now() + 60000) }));
+
+  // Owner can delete
+  await assertSucceeds(docRef.delete());
+});
+
+
 

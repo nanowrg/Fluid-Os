@@ -5,6 +5,7 @@ import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
 import com.example.data.model.DcaTransaction
+import com.example.data.model.EcosystemCloudSettings
 import com.example.data.model.FitFast
 import com.example.data.model.FitRoutineLog
 import com.example.data.model.FitSmokeConfig
@@ -912,6 +913,90 @@ class EcosystemRepository(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.DELETE, base)
+            Result.failure(e)
+        }
+    }
+
+    // ==================== CROSS-DEVICE SETTINGS SYNC ====================
+
+    override fun observeEcosystemSettings(userId: String): Flow<EcosystemCloudSettings?> = flow {
+        val uid = requireUserId(userId)
+        val path = "users/$uid/user_settings/ecosystem"
+        emitAll(
+            db.collection("users").document(uid).collection("user_settings").document("ecosystem")
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(EcosystemCloudSettings::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    val toLog = fsErr ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    override suspend fun saveEcosystemSettings(
+        userId: String,
+        settings: EcosystemCloudSettings
+    ): Result<Unit> {
+        val docPath = "users/$userId/user_settings/ecosystem"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = db.collection("users").document(uid).collection("user_settings").document("ecosystem")
+            val snap = docRef.get().await()
+            val safePresets = settings.waterQuickPresetsMl
+                .map { it.coerceIn(50L, 3000L) }
+                .take(4)
+                .ifEmpty { listOf(250L, 500L, 750L) }
+            val safeCurrency = settings.dcaCurrency.uppercase()
+                .takeIf { it in setOf("USD", "EUR", "MXN") } ?: "USD"
+            val safeAppearance = settings.appearanceMode.lowercase()
+                .takeIf { it in setOf("auto", "light", "dark") } ?: "auto"
+
+            val sharedFields = mapOf(
+                "defaultWaterGoalMl" to settings.defaultWaterGoalMl.coerceIn(500L, 10000L),
+                "waterQuickPresetsMl" to safePresets,
+                "waterReminderEnabled" to settings.waterReminderEnabled,
+                "waterReminderIntervalHours" to settings.waterReminderIntervalHours.coerceIn(1L, 6L),
+                "waterReminderStartHour" to settings.waterReminderStartHour.coerceIn(0L, 23L),
+                "waterReminderEndHour" to settings.waterReminderEndHour.coerceIn(0L, 23L),
+                "routineReminderEnabled" to settings.routineReminderEnabled,
+                "routineMorningHour" to settings.routineMorningHour.coerceIn(0L, 23L),
+                "routineMorningMinute" to settings.routineMorningMinute.coerceIn(0L, 59L),
+                "routineAfternoonHour" to settings.routineAfternoonHour.coerceIn(0L, 23L),
+                "routineAfternoonMinute" to settings.routineAfternoonMinute.coerceIn(0L, 59L),
+                "habitSchedulesJson" to settings.habitSchedulesJson.take(30_000).ifBlank { "{}" },
+                "habitNotesJson" to settings.habitNotesJson.take(120_000).ifBlank { "{}" },
+                "dcaCurrency" to safeCurrency,
+                "dcaPriceAlertsJson" to settings.dcaPriceAlertsJson.take(30_000).ifBlank { "[]" },
+                "dcaDemoDataDismissed" to settings.dcaDemoDataDismissed,
+                "appearanceMode" to safeAppearance,
+                "smartRemindersAutoSchedule" to settings.smartRemindersAutoSchedule,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (snap.exists()) {
+                docRef.update(sharedFields).await()
+            } else {
+                docRef.set(
+                    sharedFields + mapOf(
+                        "userId" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
     }

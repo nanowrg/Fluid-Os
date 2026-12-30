@@ -174,6 +174,7 @@ import com.example.data.crypto.DcaEquityHistoryStore
 import com.example.data.ecosystem.DcaPriceAlert
 import com.example.data.ecosystem.EcosystemPrefsStore
 import com.example.data.fit.FitPrefsStore
+import com.example.data.model.EcosystemCloudSettings
 import com.example.data.model.EcosystemSummary
 import com.example.data.model.PriorityLevel
 import com.example.data.model.todayDateKey
@@ -234,11 +235,98 @@ fun MainScaffold(
     val reminderScheduler = remember(appContext) { ReminderScheduler(appContext) }
     val fastingNotifier = remember(appContext) { FastingNotificationHelper(appContext) }
     val ecosystemPrefsStore = remember(appContext) { EcosystemPrefsStore(appContext) }
+    val fitPrefsStore = remember(appContext) { FitPrefsStore(appContext) }
+    val bitgetKeyStore = remember(appContext) { BitgetApiKeyStore(appContext) }
     val ecosystemReminders = remember(appContext) { EcosystemReminderScheduler(appContext) }
     val ecoPrefs by ecosystemPrefsStore.state.collectAsStateWithLifecycle()
     val tokens = LocalFluidTokens.current
     val isAuthenticated = !currentUserId.isNullOrBlank()
     val sessionKey = currentUserId ?: "local_guest"
+    val ecoCloudRepo = remember(currentUserId) {
+        if (!currentUserId.isNullOrBlank()) {
+            val databaseId = appContext.getString(R.string.firestore_database_id)
+            EcosystemRepository(FirebaseFirestore.getInstance(databaseId))
+        } else null
+    }
+    var cloudDemoDataDismissed by remember(currentUserId) {
+        mutableStateOf(bitgetKeyStore.isDemoDataDismissed())
+    }
+    var lastSyncedSettingsFingerprint by remember(currentUserId) {
+        mutableStateOf<String?>(null)
+    }
+
+    fun settingsFingerprint(s: EcosystemCloudSettings): String = listOf(
+        s.defaultWaterGoalMl,
+        s.waterQuickPresetsMl.joinToString(","),
+        s.waterReminderEnabled,
+        s.waterReminderIntervalHours,
+        s.waterReminderStartHour,
+        s.waterReminderEndHour,
+        s.routineReminderEnabled,
+        s.routineMorningHour,
+        s.routineMorningMinute,
+        s.routineAfternoonHour,
+        s.routineAfternoonMinute,
+        s.habitSchedulesJson,
+        s.habitNotesJson,
+        s.dcaCurrency,
+        s.dcaPriceAlertsJson,
+        s.dcaDemoDataDismissed,
+        s.appearanceMode,
+        s.smartRemindersAutoSchedule
+    ).joinToString("|")
+
+    fun buildCurrentCloudSettings(
+        uid: String,
+        demoDismissedOverride: Boolean? = null,
+        appearanceOverride: String? = null,
+        smartRemOverride: Boolean? = null
+    ): EcosystemCloudSettings {
+        val water = fitPrefsStore.waterPrefs.value
+        val ep = ecosystemPrefsStore.state.value
+        return EcosystemCloudSettings(
+            userId = uid,
+            defaultWaterGoalMl = water.defaultGoalMl,
+            waterQuickPresetsMl = water.quickPresetMl,
+            waterReminderEnabled = ep.waterReminder.enabled,
+            waterReminderIntervalHours = ep.waterReminder.intervalHours.toLong(),
+            waterReminderStartHour = ep.waterReminder.startHour.toLong(),
+            waterReminderEndHour = ep.waterReminder.endHour.toLong(),
+            routineReminderEnabled = ep.routineReminder.enabled,
+            routineMorningHour = ep.routineReminder.morningHour.toLong(),
+            routineMorningMinute = ep.routineReminder.morningMinute.toLong(),
+            routineAfternoonHour = ep.routineReminder.afternoonHour.toLong(),
+            routineAfternoonMinute = ep.routineReminder.afternoonMinute.toLong(),
+            habitSchedulesJson = ecosystemPrefsStore.exportHabitSchedulesJson(),
+            habitNotesJson = ecosystemPrefsStore.exportHabitNotesJson(),
+            dcaCurrency = ep.dcaCurrency.code,
+            dcaPriceAlertsJson = ecosystemPrefsStore.exportPriceAlertsJson(),
+            dcaDemoDataDismissed = demoDismissedOverride ?: cloudDemoDataDismissed,
+            appearanceMode = appearanceOverride ?: preferences.appearanceMode.id,
+            smartRemindersAutoSchedule = smartRemOverride ?: preferences.smartRemindersAutoSchedule
+        )
+    }
+
+    fun pushEcosystemSettingsToCloud(
+        demoDismissedOverride: Boolean? = null,
+        appearanceOverride: String? = null,
+        smartRemOverride: Boolean? = null
+    ) {
+        val uid = currentUserId ?: return
+        val repo = ecoCloudRepo ?: return
+        val payload = buildCurrentCloudSettings(
+            uid = uid,
+            demoDismissedOverride = demoDismissedOverride,
+            appearanceOverride = appearanceOverride,
+            smartRemOverride = smartRemOverride
+        )
+        val fp = settingsFingerprint(payload)
+        if (fp == lastSyncedSettingsFingerprint) return
+        lastSyncedSettingsFingerprint = fp
+        scope.launch {
+            repo.saveEcosystemSettings(uid, payload)
+        }
+    }
 
     val appUpdateManager = remember(appContext) { AppUpdateManager(appContext) }
     var appUpdateState by remember { mutableStateOf<AppUpdateState>(AppUpdateState.Idle) }
@@ -305,17 +393,7 @@ fun MainScaffold(
         }
     }
 
-    LaunchedEffect(currentUserId) {
-        if (!currentUserId.isNullOrBlank()) {
-            val app = context.applicationContext
-            val databaseId = app.getString(R.string.firestore_database_id)
-            val fs = FirebaseFirestore.getInstance(databaseId)
-            val cloudRepo = FluidRepository(fs)
-            LocalGuestRepository(app).migrateToCloudAndClear(cloudRepo, currentUserId)
-            val ecoCloudRepo = EcosystemRepository(fs)
-            EcosystemGuestStore(app).migrateToCloudAndClear(ecoCloudRepo, currentUserId)
-        }
-    }
+    // Migration + real-time settings sync are executed in the LaunchedEffect after ecoHabits is bound.
 
     val viewModel: FluidViewModel = viewModel(
         key = sessionKey,
@@ -354,19 +432,28 @@ fun MainScaffold(
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val ecoSource = if (!currentUserId.isNullOrBlank()) {
-                    val databaseId = app.getString(R.string.firestore_database_id)
-                    EcosystemRepository(FirebaseFirestore.getInstance(databaseId))
+                    ecoCloudRepo ?: EcosystemRepository(
+                        FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                    )
                 } else {
                     EcosystemGuestStore(app)
                 }
                 EcosystemViewModel(
                     dataSource = ecoSource,
                     marketService = CryptoMarketService(),
-                    bitgetKeyStore = BitgetApiKeyStore(app),
+                    bitgetKeyStore = bitgetKeyStore,
                     currentUserId = sessionKey,
-                    fitPrefsStore = FitPrefsStore(app),
+                    fitPrefsStore = fitPrefsStore,
                     equityHistoryStore = DcaEquityHistoryStore(app),
-                    bitgetSpotClient = BitgetSpotClient()
+                    bitgetSpotClient = BitgetSpotClient(),
+                    isCloudDemoDataDismissed = { cloudDemoDataDismissed },
+                    onDemoDataDismissedChanged = { dismissed ->
+                        cloudDemoDataDismissed = dismissed
+                        pushEcosystemSettingsToCloud(demoDismissedOverride = dismissed)
+                    },
+                    onWaterPrefsChanged = {
+                        pushEcosystemSettingsToCloud()
+                    }
                 )
             }
         }
@@ -471,6 +558,64 @@ fun MainScaffold(
             )
         } else {
             fastingNotifier.cancelFastingNotifications()
+        }
+    }
+
+    LaunchedEffect(currentUserId, ecoCloudRepo) {
+        val uid = currentUserId ?: return@LaunchedEffect
+        val repo = ecoCloudRepo ?: return@LaunchedEffect
+        val app = appContext
+        val databaseId = app.getString(R.string.firestore_database_id)
+        val cloudRepo = FluidRepository(FirebaseFirestore.getInstance(databaseId))
+        LocalGuestRepository(app).migrateToCloudAndClear(cloudRepo, uid)
+        val habitIdMap = EcosystemGuestStore(app).migrateToCloudAndClear(repo, uid)
+        if (habitIdMap.isNotEmpty()) {
+            ecosystemPrefsStore.remapHabitIds(habitIdMap)
+            pushEcosystemSettingsToCloud()
+        }
+        repo.observeEcosystemSettings(uid).collect { remote ->
+            if (remote == null) {
+                pushEcosystemSettingsToCloud()
+                return@collect
+            }
+            val fp = settingsFingerprint(remote)
+            if (fp == lastSyncedSettingsFingerprint) return@collect
+            lastSyncedSettingsFingerprint = fp
+            fitPrefsStore.applyFromCloud(
+                defaultGoalMl = remote.defaultWaterGoalMl,
+                quickPresetsMl = remote.waterQuickPresetsMl
+            )
+            ecosystemPrefsStore.applyFromCloud(
+                waterReminder = com.example.data.ecosystem.WaterReminderConfig(
+                    enabled = remote.waterReminderEnabled,
+                    intervalHours = remote.waterReminderIntervalHours.toInt(),
+                    startHour = remote.waterReminderStartHour.toInt(),
+                    endHour = remote.waterReminderEndHour.toInt()
+                ),
+                routineReminder = com.example.data.ecosystem.RoutineReminderConfig(
+                    enabled = remote.routineReminderEnabled,
+                    morningHour = remote.routineMorningHour.toInt(),
+                    morningMinute = remote.routineMorningMinute.toInt(),
+                    afternoonHour = remote.routineAfternoonHour.toInt(),
+                    afternoonMinute = remote.routineAfternoonMinute.toInt()
+                ),
+                habitSchedulesJson = remote.habitSchedulesJson,
+                habitNotesJson = remote.habitNotesJson,
+                dcaCurrency = com.example.data.ecosystem.DcaDisplayCurrency.fromCode(remote.dcaCurrency),
+                dcaPriceAlertsJson = remote.dcaPriceAlertsJson
+            )
+            cloudDemoDataDismissed = remote.dcaDemoDataDismissed
+            bitgetKeyStore.setDemoDataDismissed(remote.dcaDemoDataDismissed)
+            val remoteMode = ThemeAppearanceMode.fromId(remote.appearanceMode)
+            if (remoteMode != preferences.appearanceMode) {
+                preferencesRepository.setAppearanceMode(remoteMode)
+            }
+            if (remote.smartRemindersAutoSchedule != preferences.smartRemindersAutoSchedule) {
+                preferencesRepository.setSmartRemindersAutoSchedule(remote.smartRemindersAutoSchedule)
+            }
+            ecosystemReminders.syncAllFromPrefs(
+                ecosystemViewModel.habits.value.associate { it.id to it.name }
+            )
         }
     }
 
@@ -1286,10 +1431,12 @@ fun MainScaffold(
                                         onUpdateRoutineReminder = { cfg ->
                                             ecosystemPrefsStore.updateRoutineReminder(cfg)
                                             ecosystemReminders.syncAllFromPrefs(ecoHabits.associate { it.id to it.name })
+                                            pushEcosystemSettingsToCloud()
                                         },
                                         onUpdateWaterReminder = { cfg ->
                                             ecosystemPrefsStore.updateWaterReminder(cfg)
                                             ecosystemReminders.syncAllFromPrefs(ecoHabits.associate { it.id to it.name })
+                                            pushEcosystemSettingsToCloud()
                                         },
                                         onToggleRoutineSession = ecosystemViewModel::toggleRoutineSession,
                                         onStartFast = ecosystemViewModel::startFast,
@@ -1334,14 +1481,19 @@ fun MainScaffold(
                                         priceAlerts = ecoPrefs.dcaPriceAlerts,
                                         onSelectCurrency = { curr ->
                                             ecosystemPrefsStore.setDcaCurrency(curr)
+                                            pushEcosystemSettingsToCloud()
                                             scope.launch { ecosystemPrefsStore.refreshFxRatesIfStale() }
                                         },
                                         onAddPriceAlert = { sym, targetUsd, above ->
                                             ecosystemPrefsStore.addOrUpdatePriceAlert(
                                                 DcaPriceAlert(symbol = sym, targetPriceUsd = targetUsd, above = above)
                                             )
+                                            pushEcosystemSettingsToCloud()
                                         },
-                                        onDeletePriceAlert = ecosystemPrefsStore::deletePriceAlert,
+                                        onDeletePriceAlert = { alertId ->
+                                            ecosystemPrefsStore.deletePriceAlert(alertId)
+                                            pushEcosystemSettingsToCloud()
+                                        },
                                         onRequestNotificationPermission = requestNotificationPermIfNeeded,
                                         onSelectEquityTimeframe = ecosystemViewModel::selectEquityTimeframe,
                                         onEnsureSamples = ecosystemViewModel::ensureSampleDcaDataIfEmpty,
@@ -1364,14 +1516,19 @@ fun MainScaffold(
                                         onSaveHabitSchedule = { habitId, pref ->
                                             ecosystemPrefsStore.saveHabitSchedule(habitId, pref)
                                             ecosystemReminders.syncAllFromPrefs(ecoHabits.associate { it.id to it.name })
+                                            pushEcosystemSettingsToCloud()
                                         },
-                                        onSaveHabitNote = ecosystemPrefsStore::saveHabitNote,
+                                        onSaveHabitNote = { habitId, dateKey, note ->
+                                            ecosystemPrefsStore.saveHabitNote(habitId, dateKey, note)
+                                            pushEcosystemSettingsToCloud()
+                                        },
                                         onRequestNotificationPermission = requestNotificationPermIfNeeded,
                                         onAddHabit = ecosystemViewModel::addHabit,
                                         onUpdateHabit = ecosystemViewModel::updateHabit,
                                         onDeleteHabit = { habit ->
                                             ecosystemPrefsStore.removeHabitData(habit.id)
                                             ecosystemReminders.cancelHabitReminder(habit.id)
+                                            pushEcosystemSettingsToCloud()
                                             ecosystemViewModel.deleteHabit(habit)
                                         },
                                         onToggleHabitForDate = ecosystemViewModel::toggleHabitForDate
@@ -1396,9 +1553,11 @@ fun MainScaffold(
                                         totalProjectsCount = allProjects.size,
                                         onSelectAppearanceMode = { mode: ThemeAppearanceMode ->
                                             scope.launch { preferencesRepository.setAppearanceMode(mode) }
+                                            pushEcosystemSettingsToCloud(appearanceOverride = mode.id)
                                         },
                                         onToggleAutoReminders = { enabled ->
                                             scope.launch { preferencesRepository.setSmartRemindersAutoSchedule(enabled) }
+                                            pushEcosystemSettingsToCloud(smartRemOverride = enabled)
                                         },
                                         onToggleBiometricLock = { enabled ->
                                             scope.launch { preferencesRepository.setBiometricLockEnabled(enabled) }

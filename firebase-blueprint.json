@@ -163,6 +163,43 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "EcosystemSettings": {
+      "title": "EcosystemSettings",
+      "description": "Preferencias sincronizadas en la nube por cuenta Google (metas y botones de agua, recordatorios de Fit/hábitos, notas de hábitos, moneda y alertas DCA, tema). Nunca incluye claves API.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "defaultWaterGoalMl": { "type": "integer" },
+        "waterQuickPresetsMl": { "type": "string" },
+        "waterReminderEnabled": { "type": "boolean" },
+        "waterReminderIntervalHours": { "type": "integer" },
+        "waterReminderStartHour": { "type": "integer" },
+        "waterReminderEndHour": { "type": "integer" },
+        "routineReminderEnabled": { "type": "boolean" },
+        "routineMorningHour": { "type": "integer" },
+        "routineMorningMinute": { "type": "integer" },
+        "routineAfternoonHour": { "type": "integer" },
+        "routineAfternoonMinute": { "type": "integer" },
+        "habitSchedulesJson": { "type": "string" },
+        "habitNotesJson": { "type": "string" },
+        "dcaCurrency": { "type": "string", "enum": ["USD", "EUR", "MXN"] },
+        "dcaPriceAlertsJson": { "type": "string" },
+        "dcaDemoDataDismissed": { "type": "boolean" },
+        "appearanceMode": { "type": "string", "enum": ["auto", "light", "dark"] },
+        "smartRemindersAutoSchedule": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "defaultWaterGoalMl", "waterQuickPresetsMl",
+        "waterReminderEnabled", "waterReminderIntervalHours", "waterReminderStartHour", "waterReminderEndHour",
+        "routineReminderEnabled", "routineMorningHour", "routineMorningMinute", "routineAfternoonHour", "routineAfternoonMinute",
+        "habitSchedulesJson", "habitNotesJson",
+        "dcaCurrency", "dcaPriceAlertsJson", "dcaDemoDataDismissed",
+        "appearanceMode", "smartRemindersAutoSchedule",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -177,6 +214,12 @@
         "$ref": "#/entities/IdeaItem"
       },
       "description": "Ideas y tareas del usuario ordenadas por prioridad."
+    },
+    "/users/{userId}/user_settings/{docId}": {
+      "schema": {
+        "$ref": "#/entities/EcosystemSettings"
+      },
+      "description": "Configuración y preferencias sincronizadas del ecosistema Fluid OS (docId = ecosystem)."
     }
   }
 }

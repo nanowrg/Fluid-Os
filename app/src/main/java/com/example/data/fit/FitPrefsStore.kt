@@ -34,6 +34,17 @@ class FitPrefsStore(context: Context) {
         _waterPrefs.value = _waterPrefs.value.copy(defaultGoalMl = clamped)
     }
 
+    fun applyFromCloud(defaultGoalMl: Long, quickPresetsMl: List<Long>) {
+        val clampedGoal = defaultGoalMl.coerceIn(500L, 10000L)
+        val cleanPresets = quickPresetsMl.map { it.coerceIn(50L, 3000L) }.take(4)
+            .ifEmpty { listOf(250L, 500L, 750L) }
+        prefs.edit()
+            .putLong(KEY_GOAL_ML, clampedGoal)
+            .putString(KEY_PRESETS, cleanPresets.joinToString(","))
+            .apply()
+        _waterPrefs.value = WaterQuickPrefs(defaultGoalMl = clampedGoal, quickPresetMl = cleanPresets)
+    }
+
     private fun load(): WaterQuickPrefs {
         val goal = prefs.getLong(KEY_GOAL_ML, 2500L).coerceIn(500L, 10000L)
         val raw = prefs.getString(KEY_PRESETS, "250,500,750").orEmpty()

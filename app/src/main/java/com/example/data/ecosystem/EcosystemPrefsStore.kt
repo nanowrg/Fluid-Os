@@ -290,6 +290,178 @@ class EcosystemPrefsStore(context: Context) {
         }
     }
 
+    fun exportHabitSchedulesJson(): String = serializeHabitSchedules(_state.value.habitSchedules)
+
+    fun exportHabitNotesJson(): String = serializeHabitNotes(_state.value.habitNotes)
+
+    fun exportPriceAlertsJson(): String = serializePriceAlerts(_state.value.dcaPriceAlerts)
+
+    fun remapHabitIds(idMap: Map<String, String>) {
+        if (idMap.isEmpty()) return
+        val current = _state.value
+        val remappedSchedules = buildMap<String, HabitSchedulePref> {
+            current.habitSchedules.forEach { (oldId, sched) ->
+                put(idMap[oldId] ?: oldId, sched)
+            }
+        }
+        val remappedNotes = buildMap<String, String> {
+            current.habitNotes.forEach { (key, value) ->
+                val matchedOldId = idMap.keys.firstOrNull { key.startsWith("${it}_") }
+                if (matchedOldId != null) {
+                    val datePart = key.removePrefix("${matchedOldId}_")
+                    put("${idMap[matchedOldId]}_$datePart", value)
+                } else {
+                    put(key, value)
+                }
+            }
+        }
+        persistHabitSchedules(remappedSchedules)
+        persistHabitNotes(remappedNotes)
+        _state.value = current.copy(habitSchedules = remappedSchedules, habitNotes = remappedNotes)
+    }
+
+    fun applyFromCloud(
+        waterReminder: WaterReminderConfig,
+        routineReminder: RoutineReminderConfig,
+        habitSchedulesJson: String,
+        habitNotesJson: String,
+        dcaCurrency: DcaDisplayCurrency,
+        dcaPriceAlertsJson: String
+    ) {
+        val safeWater = waterReminder.copy(
+            intervalHours = waterReminder.intervalHours.coerceIn(1, 6),
+            startHour = waterReminder.startHour.coerceIn(5, 20),
+            endHour = waterReminder.endHour.coerceIn(waterReminder.startHour.coerceIn(5, 20) + 2, 23)
+        )
+        val safeRoutine = routineReminder.copy(
+            morningHour = routineReminder.morningHour.coerceIn(0, 23),
+            morningMinute = routineReminder.morningMinute.coerceIn(0, 59),
+            afternoonHour = routineReminder.afternoonHour.coerceIn(0, 23),
+            afternoonMinute = routineReminder.afternoonMinute.coerceIn(0, 59)
+        )
+        val schedules = parseHabitSchedules(habitSchedulesJson)
+        val notes = parseHabitNotes(habitNotesJson)
+        val alerts = parsePriceAlerts(dcaPriceAlertsJson)
+
+        prefs.edit()
+            .putBoolean(KEY_WATER_ENABLED, safeWater.enabled)
+            .putInt(KEY_WATER_INTERVAL, safeWater.intervalHours)
+            .putInt(KEY_WATER_START, safeWater.startHour)
+            .putInt(KEY_WATER_END, safeWater.endHour)
+            .putBoolean(KEY_ROUTINE_ENABLED, safeRoutine.enabled)
+            .putInt(KEY_ROUTINE_M_H, safeRoutine.morningHour)
+            .putInt(KEY_ROUTINE_M_M, safeRoutine.morningMinute)
+            .putInt(KEY_ROUTINE_A_H, safeRoutine.afternoonHour)
+            .putInt(KEY_ROUTINE_A_M, safeRoutine.afternoonMinute)
+            .putString(KEY_HABIT_SCHEDULES, serializeHabitSchedules(schedules))
+            .putString(KEY_HABIT_NOTES, serializeHabitNotes(notes))
+            .putString(KEY_DCA_CURRENCY, dcaCurrency.code)
+            .putString(KEY_DCA_ALERTS, serializePriceAlerts(alerts))
+            .apply()
+
+        _state.value = _state.value.copy(
+            waterReminder = safeWater,
+            routineReminder = safeRoutine,
+            habitSchedules = schedules,
+            habitNotes = notes,
+            dcaCurrency = dcaCurrency,
+            dcaPriceAlerts = alerts
+        )
+    }
+
+    private fun serializeHabitSchedules(map: Map<String, HabitSchedulePref>): String {
+        val obj = JSONObject()
+        map.forEach { (id, sp) ->
+            val daysArr = JSONArray().apply { sp.daysOfWeek.sorted().forEach { put(it) } }
+            obj.put(
+                id,
+                JSONObject()
+                    .put("days", daysArr)
+                    .put("rem", sp.reminderEnabled)
+                    .put("h", sp.reminderHour)
+                    .put("m", sp.reminderMinute)
+            )
+        }
+        return obj.toString().take(30_000)
+    }
+
+    private fun serializeHabitNotes(map: Map<String, String>): String {
+        val trimmed = map.entries.toList().takeLast(400).associate { it.key to it.value }
+        return JSONObject(trimmed).toString().take(120_000)
+    }
+
+    private fun serializePriceAlerts(list: List<DcaPriceAlert>): String {
+        val arr = JSONArray()
+        list.take(50).forEach { a ->
+            arr.put(
+                JSONObject()
+                    .put("id", a.id)
+                    .put("symbol", a.symbol)
+                    .put("target", a.targetPriceUsd)
+                    .put("above", a.above)
+                    .put("enabled", a.enabled)
+                    .put("triggered", a.triggered)
+            )
+        }
+        return arr.toString().take(30_000)
+    }
+
+    private fun parseHabitSchedules(raw: String?): Map<String, HabitSchedulePref> = runCatching {
+        if (raw.isNullOrBlank()) return@runCatching emptyMap()
+        val obj = JSONObject(raw)
+        buildMap {
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val item = obj.optJSONObject(id) ?: continue
+                val arr = item.optJSONArray("days")
+                val days = if (arr != null && arr.length() > 0) {
+                    (0 until arr.length()).mapNotNull { arr.optInt(it, -1).takeIf { d -> d in 1..7 } }.toSet()
+                } else HabitSchedulePref.ALL_WEEK_DAYS
+                put(
+                    id,
+                    HabitSchedulePref(
+                        daysOfWeek = days.ifEmpty { HabitSchedulePref.ALL_WEEK_DAYS },
+                        reminderEnabled = item.optBoolean("rem", false),
+                        reminderHour = item.optInt("h", 9).coerceIn(0, 23),
+                        reminderMinute = item.optInt("m", 0).coerceIn(0, 59)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun parseHabitNotes(raw: String?): Map<String, String> = runCatching {
+        if (raw.isNullOrBlank()) return@runCatching emptyMap()
+        val obj = JSONObject(raw)
+        buildMap {
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                put(k, obj.optString(k, ""))
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun parsePriceAlerts(raw: String?): List<DcaPriceAlert> = runCatching {
+        if (raw.isNullOrBlank()) return@runCatching emptyList()
+        val arr = JSONArray(raw)
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            val sym = obj.optString("symbol").trim().uppercase()
+            val target = obj.optDouble("target", 0.0)
+            if (sym.isEmpty() || target <= 0.0) null
+            else DcaPriceAlert(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                symbol = sym,
+                targetPriceUsd = target,
+                above = obj.optBoolean("above", true),
+                enabled = obj.optBoolean("enabled", true),
+                triggered = obj.optBoolean("triggered", false)
+            )
+        }
+    }.getOrDefault(emptyList())
+
     private fun persistHabitSchedules(map: Map<String, HabitSchedulePref>) {
         val obj = JSONObject()
         map.forEach { (id, sp) ->

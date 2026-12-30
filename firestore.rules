@@ -472,5 +472,70 @@ service cloud.firestore {
                        isValidDcaGoal(incoming(), userId);
       allow delete: if isOwner(userId) && isValidId(userId) && isValidId(goalId);
     }
+
+    // ==================== ECOSYSTEM CROSS-DEVICE SETTINGS ====================
+
+    function isValidEcosystemSettings(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.defaultWaterGoalMl is int && data.defaultWaterGoalMl >= 500 && data.defaultWaterGoalMl <= 10000 &&
+             data.waterQuickPresetsMl is list && data.waterQuickPresetsMl.size() >= 1 && data.waterQuickPresetsMl.size() <= 4 &&
+             data.waterReminderEnabled is bool &&
+             data.waterReminderIntervalHours is int && data.waterReminderIntervalHours >= 1 && data.waterReminderIntervalHours <= 6 &&
+             data.waterReminderStartHour is int && data.waterReminderStartHour >= 0 && data.waterReminderStartHour <= 23 &&
+             data.waterReminderEndHour is int && data.waterReminderEndHour >= 0 && data.waterReminderEndHour <= 23 &&
+             data.routineReminderEnabled is bool &&
+             data.routineMorningHour is int && data.routineMorningHour >= 0 && data.routineMorningHour <= 23 &&
+             data.routineMorningMinute is int && data.routineMorningMinute >= 0 && data.routineMorningMinute <= 59 &&
+             data.routineAfternoonHour is int && data.routineAfternoonHour >= 0 && data.routineAfternoonHour <= 23 &&
+             data.routineAfternoonMinute is int && data.routineAfternoonMinute >= 0 && data.routineAfternoonMinute <= 59 &&
+             data.habitSchedulesJson is string && data.habitSchedulesJson.size() <= 30000 &&
+             data.habitNotesJson is string && data.habitNotesJson.size() <= 120000 &&
+             data.dcaCurrency in ['USD', 'EUR', 'MXN'] &&
+             data.dcaPriceAlertsJson is string && data.dcaPriceAlertsJson.size() <= 30000 &&
+             data.dcaDemoDataDismissed is bool &&
+             data.appearanceMode in ['auto', 'light', 'dark'] &&
+             data.smartRemindersAutoSchedule is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/user_settings/{docId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+      allow create: if isOwner(userId) && isValidId(userId) && docId == 'ecosystem' &&
+                       incoming().keys().hasAll([
+                         'userId', 'defaultWaterGoalMl', 'waterQuickPresetsMl',
+                         'waterReminderEnabled', 'waterReminderIntervalHours', 'waterReminderStartHour', 'waterReminderEndHour',
+                         'routineReminderEnabled', 'routineMorningHour', 'routineMorningMinute', 'routineAfternoonHour', 'routineAfternoonMinute',
+                         'habitSchedulesJson', 'habitNotesJson',
+                         'dcaCurrency', 'dcaPriceAlertsJson', 'dcaDemoDataDismissed',
+                         'appearanceMode', 'smartRemindersAutoSchedule',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'defaultWaterGoalMl', 'waterQuickPresetsMl',
+                         'waterReminderEnabled', 'waterReminderIntervalHours', 'waterReminderStartHour', 'waterReminderEndHour',
+                         'routineReminderEnabled', 'routineMorningHour', 'routineMorningMinute', 'routineAfternoonHour', 'routineAfternoonMinute',
+                         'habitSchedulesJson', 'habitNotesJson',
+                         'dcaCurrency', 'dcaPriceAlertsJson', 'dcaDemoDataDismissed',
+                         'appearanceMode', 'smartRemindersAutoSchedule',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidEcosystemSettings(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && docId == 'ecosystem' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly([
+                         'userId', 'defaultWaterGoalMl', 'waterQuickPresetsMl',
+                         'waterReminderEnabled', 'waterReminderIntervalHours', 'waterReminderStartHour', 'waterReminderEndHour',
+                         'routineReminderEnabled', 'routineMorningHour', 'routineMorningMinute', 'routineAfternoonHour', 'routineAfternoonMinute',
+                         'habitSchedulesJson', 'habitNotesJson',
+                         'dcaCurrency', 'dcaPriceAlertsJson', 'dcaDemoDataDismissed',
+                         'appearanceMode', 'smartRemindersAutoSchedule',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidEcosystemSettings(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId) && docId == 'ecosystem';
+    }
   }
 }

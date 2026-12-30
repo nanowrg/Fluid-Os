@@ -789,9 +789,9 @@ fun SettingsScreen(
                         else -> "Modo offline (caché local)"
                     },
                     subtitle = if (isAuthenticated) {
-                        userEmail ?: "Conectado con Google"
+                        "${userEmail ?: "Conectado con Google"} · Ideas, Fit, ayunos, agua, humo, hábitos y DCA en tiempo real"
                     } else {
-                        "Opcional para respaldo en la nube"
+                        "Opcional para respaldo y sincronización entre dispositivos"
                     },
                     onClick = if (!isAuthenticated && !isSigningIn) {
                         {

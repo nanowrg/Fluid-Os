@@ -47,7 +47,10 @@ class EcosystemViewModel(
     private val currentUserId: String,
     private val fitPrefsStore: FitPrefsStore? = null,
     private val equityHistoryStore: DcaEquityHistoryStore? = null,
-    private val bitgetSpotClient: BitgetSpotClient = BitgetSpotClient()
+    private val bitgetSpotClient: BitgetSpotClient = BitgetSpotClient(),
+    private val isCloudDemoDataDismissed: () -> Boolean = { false },
+    private val onDemoDataDismissedChanged: (Boolean) -> Unit = {},
+    private val onWaterPrefsChanged: () -> Unit = {}
 ) : ViewModel() {
 
     val routineLogs: StateFlow<List<FitRoutineLog>> = dataSource.observeRoutineLogs(currentUserId)
@@ -302,6 +305,7 @@ class EcosystemViewModel(
     fun setTodayWaterGoal(goalMl: Long, dateKey: String = todayDateKey()) {
         val clamped = goalMl.coerceIn(500L, 10000L)
         fitPrefsStore?.updateDefaultGoal(clamped)
+        onWaterPrefsChanged()
         val currentSum = waterEntries.value
             .filter { it.dateKey == dateKey }
             .sumOf { it.ml }
@@ -315,6 +319,7 @@ class EcosystemViewModel(
 
     fun updateWaterQuickPresets(presetsMl: List<Long>) {
         fitPrefsStore?.updatePresets(presetsMl)
+        onWaterPrefsChanged()
         _message.value = "Botones rápidos actualizados."
     }
 
@@ -386,7 +391,7 @@ class EcosystemViewModel(
     // ==================== DCA LEDGER (AUTO WEIGHTED AVG) ====================
 
     fun ensureSampleDcaDataIfEmpty() {
-        if (hasSeededSamplesThisSession || bitgetKeyStore.isDemoDataDismissed()) return
+        if (hasSeededSamplesThisSession || bitgetKeyStore.isDemoDataDismissed() || isCloudDemoDataDismissed()) return
         if (!hasLoadedDcaHoldings || !hasLoadedDcaTransactions) {
             pendingSampleSeedCheck = true
             return
@@ -859,6 +864,7 @@ class EcosystemViewModel(
 
     fun clearSampleDcaData() {
         bitgetKeyStore.setDemoDataDismissed(true)
+        onDemoDataDismissedChanged(true)
         viewModelScope.launch {
             dataSource.clearAllSampleDcaData(currentUserId, dcaHoldings.value, dcaTransactions.value, dcaGoals.value)
                 .onSuccess {
@@ -875,6 +881,7 @@ class EcosystemViewModel(
 
     fun restoreSampleDcaData() {
         bitgetKeyStore.setDemoDataDismissed(false)
+        onDemoDataDismissedChanged(false)
         hasSeededSamplesThisSession = false
         liveEquityTicks.clear()
         equityHistoryStore?.clear()

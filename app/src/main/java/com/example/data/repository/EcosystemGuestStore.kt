@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
 import com.example.data.model.DcaTransaction
+import com.example.data.model.EcosystemCloudSettings
 import com.example.data.model.FitFast
 import com.example.data.model.FitRoutineLog
 import com.example.data.model.FitSmokeConfig
@@ -42,6 +43,7 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
     private val _holdings = MutableStateFlow(loadHoldings())
     private val _transactions = MutableStateFlow(loadTransactions())
     private val _goals = MutableStateFlow(loadGoals())
+    private val _settings = MutableStateFlow<EcosystemCloudSettings?>(null)
 
     override fun observeRoutineLogs(userId: String): Flow<List<FitRoutineLog>> = _routineLogs.asStateFlow()
     override fun observeWorkouts(userId: String): Flow<List<FitWorkout>> = _workouts.asStateFlow()
@@ -55,6 +57,12 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
     override fun observeDcaHoldings(userId: String): Flow<List<DcaHolding>> = _holdings.asStateFlow()
     override fun observeDcaTransactions(userId: String): Flow<List<DcaTransaction>> = _transactions.asStateFlow()
     override fun observeDcaGoals(userId: String): Flow<List<DcaGoal>> = _goals.asStateFlow()
+    override fun observeEcosystemSettings(userId: String): Flow<EcosystemCloudSettings?> = _settings.asStateFlow()
+
+    override suspend fun saveEcosystemSettings(userId: String, settings: EcosystemCloudSettings): Result<Unit> {
+        _settings.value = settings
+        return Result.success(Unit)
+    }
 
     override suspend fun setRoutineSessionDone(
         userId: String,
@@ -276,7 +284,7 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         return Result.success(Unit)
     }
 
-    suspend fun migrateToCloudAndClear(cloudRepo: EcosystemRepository, userId: String) {
+    suspend fun migrateToCloudAndClear(cloudRepo: EcosystemRepository, userId: String): Map<String, String> {
         val rs = _routineLogs.value
         val ws = _workouts.value
         val fs = _fasts.value
@@ -288,49 +296,79 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         val hls = _habitLogs.value
         val ds = _holdings.value.filterNot { it.isSampleData }
         val txs = _transactions.value.filterNot { it.isSampleData }
-        if (rs.isEmpty() && ws.isEmpty() && fs.isEmpty() && wls.isEmpty() && wes.isEmpty() && sc == null && sds.isEmpty() && hs.isEmpty() && ds.isEmpty() && txs.isEmpty()) return
+        val gs = _goals.value.filterNot { it.isSampleData }
+        if (rs.isEmpty() && ws.isEmpty() && fs.isEmpty() && wls.isEmpty() && wes.isEmpty() &&
+            sc == null && sds.isEmpty() && hs.isEmpty() && hls.isEmpty() &&
+            ds.isEmpty() && txs.isEmpty() && gs.isEmpty()
+        ) {
+            return emptyMap()
+        }
 
-        rs.forEach { r -> cloudRepo.setRoutineSessionDone(userId, r.dateKey, r.routineId, r.morningDone, r.afternoonDone) }
+        var hadError = false
+        rs.forEach { r ->
+            if (cloudRepo.setRoutineSessionDone(userId, r.dateKey, r.routineId, r.morningDone, r.afternoonDone).isFailure) hadError = true
+        }
         ws.forEach { w ->
-            cloudRepo.addWorkout(userId, w.name, w.muscleGroup, w.durationMinutes, w.calories, w.dateKey)
-                .getOrNull()?.let { id -> if (w.completed) cloudRepo.toggleWorkoutCompleted(userId, id, true) }
+            val res = cloudRepo.addWorkout(userId, w.name, w.muscleGroup, w.durationMinutes, w.calories, w.dateKey)
+            if (res.isFailure) hadError = true
+            res.getOrNull()?.let { id -> if (w.completed) cloudRepo.toggleWorkoutCompleted(userId, id, true) }
         }
         fs.forEach { f ->
-            cloudRepo.startFast(userId, f.targetHours, f.startMillis, f.dateKey)
-                .getOrNull()?.let { id -> if (!f.active && f.endMillis > 0L) cloudRepo.finishFast(userId, id, f.endMillis) }
+            val res = cloudRepo.startFast(userId, f.targetHours, f.startMillis, f.dateKey)
+            if (res.isFailure) hadError = true
+            res.getOrNull()?.let { id -> if (!f.active && f.endMillis > 0L) cloudRepo.finishFast(userId, id, f.endMillis) }
         }
-        wls.forEach { wl -> cloudRepo.setWaterLog(userId, wl.dateKey, wl.mlConsumed, wl.goalMl) }
-        wes.forEach { we -> cloudRepo.addWaterEntry(userId, we.dateKey, we.ml, we.timeMillis) }
-        sc?.let { cloudRepo.saveSmokeConfig(userId, it.quitMillis, it.cigsPerDay, it.packPrice, it.cigsPerPack) }
-        sds.forEach { sd -> cloudRepo.setSmokeDayStatus(userId, sd.dateKey, sd.status) }
+        wls.forEach { wl ->
+            if (cloudRepo.setWaterLog(userId, wl.dateKey, wl.mlConsumed, wl.goalMl).isFailure) hadError = true
+        }
+        wes.forEach { we ->
+            if (cloudRepo.addWaterEntry(userId, we.dateKey, we.ml, we.timeMillis).isFailure) hadError = true
+        }
+        sc?.let {
+            if (cloudRepo.saveSmokeConfig(userId, it.quitMillis, it.cigsPerDay, it.packPrice, it.cigsPerPack).isFailure) hadError = true
+        }
+        sds.forEach { sd ->
+            if (cloudRepo.setSmokeDayStatus(userId, sd.dateKey, sd.status).isFailure) hadError = true
+        }
         val habitIdMap = mutableMapOf<String, String>()
         hs.forEach { h ->
-            cloudRepo.addHabit(userId, h.name, h.colorIndex.toInt(), h.iconKey, h.targetPerWeek.toInt(), h.timeOfDay)
-                .getOrNull()?.let { newId ->
-                    habitIdMap[h.id] = newId
-                    if (h.archived) cloudRepo.updateHabit(userId, newId, h.name, h.colorIndex.toInt(), h.targetPerWeek.toInt(), h.timeOfDay, true)
-                }
+            val res = cloudRepo.addHabit(userId, h.name, h.colorIndex.toInt(), h.iconKey, h.targetPerWeek.toInt(), h.timeOfDay)
+            if (res.isFailure) hadError = true
+            res.getOrNull()?.let { newId ->
+                habitIdMap[h.id] = newId
+                if (h.archived) cloudRepo.updateHabit(userId, newId, h.name, h.colorIndex.toInt(), h.targetPerWeek.toInt(), h.timeOfDay, true)
+            }
         }
         hls.forEach { l ->
             val mappedId = habitIdMap[l.habitId] ?: return@forEach
-            cloudRepo.toggleHabitLog(userId, mappedId, l.dateKey, l.completed)
+            if (cloudRepo.toggleHabitLog(userId, mappedId, l.dateKey, l.completed).isFailure) hadError = true
         }
-        ds.forEach { h -> cloudRepo.saveDcaHolding(userId, null, h.symbol, h.name, h.coingeckoId, h.quantity, h.avgBuyPriceUsd, h.colorHex, false) }
-        txs.forEach { t -> cloudRepo.saveDcaTransaction(userId, null, t.symbol, t.name, t.coingeckoId, t.exchange, t.quantity, t.priceUsd, t.feeUsd, t.timestampMillis, false) }
+        ds.forEach { h ->
+            if (cloudRepo.saveDcaHolding(userId, null, h.symbol, h.name, h.coingeckoId, h.quantity, h.avgBuyPriceUsd, h.colorHex, false).isFailure) hadError = true
+        }
+        txs.forEach { t ->
+            if (cloudRepo.saveDcaTransaction(userId, null, t.symbol, t.name, t.coingeckoId, t.exchange, t.quantity, t.priceUsd, t.feeUsd, t.timestampMillis, false).isFailure) hadError = true
+        }
+        gs.forEach { g ->
+            if (cloudRepo.saveDcaGoal(userId, null, g.title, g.period, g.targetUsd, g.currentUsd, g.achieved, false).isFailure) hadError = true
+        }
 
-        prefs.edit().clear().apply()
-        _routineLogs.value = emptyList()
-        _workouts.value = emptyList()
-        _fasts.value = emptyList()
-        _water.value = emptyList()
-        _waterEntries.value = emptyList()
-        _smokeConfig.value = null
-        _smokeDays.value = emptyList()
-        _habits.value = emptyList()
-        _habitLogs.value = emptyList()
-        _holdings.value = emptyList()
-        _transactions.value = emptyList()
-        _goals.value = emptyList()
+        if (!hadError) {
+            prefs.edit().clear().apply()
+            _routineLogs.value = emptyList()
+            _workouts.value = emptyList()
+            _fasts.value = emptyList()
+            _water.value = emptyList()
+            _waterEntries.value = emptyList()
+            _smokeConfig.value = null
+            _smokeDays.value = emptyList()
+            _habits.value = emptyList()
+            _habitLogs.value = emptyList()
+            _holdings.value = emptyList()
+            _transactions.value = emptyList()
+            _goals.value = emptyList()
+        }
+        return habitIdMap
     }
 
     private fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(20)

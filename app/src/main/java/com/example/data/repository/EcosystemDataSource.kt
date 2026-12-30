@@ -107,4 +107,11 @@ interface EcosystemDataSource {
         transactions: List<DcaTransaction>,
         goals: List<DcaGoal>
     ): Result<Unit>
+
+    // CROSS-DEVICE SETTINGS SYNC
+    fun observeEcosystemSettings(userId: String): Flow<com.example.data.model.EcosystemCloudSettings?>
+    suspend fun saveEcosystemSettings(
+        userId: String,
+        settings: com.example.data.model.EcosystemCloudSettings
+    ): Result<Unit>
 }
