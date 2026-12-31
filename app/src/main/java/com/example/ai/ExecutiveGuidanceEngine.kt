@@ -152,8 +152,7 @@ object ExecutiveGuidanceEngine {
         }
 
         // 5. Stale project recovery
-        if (staleProjects.isNotEmpty()) {
-            val coldest = staleProjects.maxByOrNull { it.daysSinceActivity }!!
+        staleProjects.maxByOrNull { it.daysSinceActivity }?.let { coldest ->
             signals.add(
                 ExecutiveGuidanceSignal(
                     id = "stale_${coldest.project.id}",
@@ -182,19 +181,20 @@ object ExecutiveGuidanceEngine {
                 )
             )
         } else if (unassigned.size >= 4) {
-            val sample = unassigned.maxByOrNull { it.priorityScore }!!
-            signals.add(
-                ExecutiveGuidanceSignal(
-                    id = "inbox_triage",
-                    severity = GuidanceSeverity.INFO,
-                    categoryLabel = "Bandeja",
-                    title = "${unassigned.size} ideas sin proyecto",
-                    detail = "Organiza las prioritarias para despejar foco.",
-                    actionLabel = "Ver",
-                    actionType = GuidanceActionType.OPEN_IDEA,
-                    targetIdeaId = sample.id
+            unassigned.maxByOrNull { it.priorityScore }?.let { sample ->
+                signals.add(
+                    ExecutiveGuidanceSignal(
+                        id = "inbox_triage",
+                        severity = GuidanceSeverity.INFO,
+                        categoryLabel = "Bandeja",
+                        title = "${unassigned.size} ideas sin proyecto",
+                        detail = "Organiza las prioritarias para despejar foco.",
+                        actionLabel = "Ver",
+                        actionType = GuidanceActionType.OPEN_IDEA,
+                        targetIdeaId = sample.id
+                    )
                 )
-            )
+            }
         }
 
         val healthScore = computeHealthScore(

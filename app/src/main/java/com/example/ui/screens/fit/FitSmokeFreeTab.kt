@@ -90,11 +90,14 @@ fun FitSmokeFreeTab(
     val packPrice = config?.packPrice ?: 5.0
     val cigsPerPack = (config?.cigsPerPack ?: 20L).coerceAtLeast(1L)
 
+    val isResumed by com.example.ui.components.rememberIsAppResumed()
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isResumed) {
+        nowMillis = System.currentTimeMillis()
+        if (!isResumed) return@LaunchedEffect
         while (true) {
-            nowMillis = System.currentTimeMillis()
             delay(1000L)
+            nowMillis = System.currentTimeMillis()
         }
     }
 
@@ -162,11 +165,11 @@ fun FitSmokeFreeTab(
                 var best = 0
                 var run = 0
                 var prev: Calendar? = null
-                val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
                 sortedClean.forEach { dk ->
-                    val d = runCatching { fmt.parse(dk) }.getOrNull() ?: return@forEach
+                    val d = com.example.util.DateFormats.parseIsoDate(dk) ?: return@forEach
                     val c = Calendar.getInstance().apply { time = d }
-                    val next = prev != null && ((c.timeInMillis - prev!!.timeInMillis) in 70_000_000L..100_000_000L)
+                    val prevCal = prev
+                    val next = prevCal != null && ((c.timeInMillis - prevCal.timeInMillis) in 70_000_000L..100_000_000L)
                     run = if (next) run + 1 else 1
                     if (run > best) best = run
                     prev = c
@@ -350,14 +353,14 @@ private fun SmokeHeatmapCalendar(
     onTapDay: (String) -> Unit
 ) {
     val tokens = LocalFluidTokens.current
-    val todayKey = remember { todayDateKey() }
-    val (monthLabel, cells) = remember(monthOffset) {
+    val todayKey = com.example.ui.components.rememberTodayDateKey()
+    val (monthLabel, cells) = remember(monthOffset, todayKey) {
         val cal = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, monthOffset)
         }
-        val label = SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("es-ES"))
-            .format(cal.time).replaceFirstChar { it.uppercase() }
+        val label = com.example.util.DateFormats.formatMonthYearEs(cal.time)
+            .replaceFirstChar { it.uppercase() }
         val year = cal.get(Calendar.YEAR)
         val month = cal.get(Calendar.MONTH)
         val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)

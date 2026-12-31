@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,9 +81,15 @@ fun FitWaterTab(
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
     val contentPadding = LocalFluidContentPadding.current
-    val todayKey = remember { todayDateKey() }
-
+    val todayKey = com.example.ui.components.rememberTodayDateKey()
+    var lastTodayKey by remember { mutableStateOf(todayKey) }
     var selectedDateKey by remember { mutableStateOf(todayKey) }
+    LaunchedEffect(todayKey) {
+        if (selectedDateKey == lastTodayKey) {
+            selectedDateKey = todayKey
+        }
+        lastTodayKey = todayKey
+    }
     var editingEntry by remember { mutableStateOf<FitWaterEntry?>(null) }
 
     val dayEntries = remember(waterEntries, selectedDateKey) {
@@ -96,14 +103,14 @@ fun FitWaterTab(
     val progress = (consumedMl.toFloat() / goalMl.toFloat()).coerceIn(0f, 1f)
 
     // Mini 7-day bar data
-    val weekBars = remember(waterLogs, waterEntries, selectedDateKey, goalMl) {
+    val weekBars = remember(waterLogs, waterEntries, selectedDateKey, todayKey, goalMl) {
         val cal = Calendar.getInstance()
         (6 downTo 0).map { daysAgo ->
             val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -daysAgo) }
             val dk = todayDateKey(c.timeInMillis)
             val entriesSum = waterEntries.filter { it.dateKey == dk }.sumOf { it.ml }
             val total = if (entriesSum > 0L) entriesSum else (waterLogs.firstOrNull { it.dateKey == dk }?.mlConsumed ?: 0L)
-            val label = SimpleDateFormat("EE", Locale.forLanguageTag("es-ES")).format(c.time).take(1).uppercase()
+            val label = com.example.util.DateFormats.formatShortWeekdayEs(c.time).take(1).uppercase()
             Triple(label, total, dk)
         }
     }

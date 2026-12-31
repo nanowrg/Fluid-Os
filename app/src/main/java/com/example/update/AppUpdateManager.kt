@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import com.example.network.SharedHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -382,7 +383,7 @@ class AppUpdateManager(
         private val VERSION_REGEX = Regex("^([0-9]+(?:\\.[0-9]+)*)$")
 
         fun defaultHttpClient(): OkHttpClient {
-            return OkHttpClient.Builder()
+            return SharedHttpClient.client.newBuilder()
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .connectTimeout(15, TimeUnit.SECONDS)

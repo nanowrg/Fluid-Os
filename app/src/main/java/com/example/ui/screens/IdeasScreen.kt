@@ -336,10 +336,11 @@ fun IdeasScreen(
     }
 
     val tagButtonLabel = remember(selectedCaptureProjectId, captureTags, projects) {
+        val capProjectId = selectedCaptureProjectId
         val projName = when {
-            selectedCaptureProjectId == null -> "Auto IA"
-            selectedCaptureProjectId!!.isNotBlank() ->
-                projects.firstOrNull { it.id == selectedCaptureProjectId }?.name
+            capProjectId == null -> "Auto IA"
+            capProjectId.isNotBlank() ->
+                projects.firstOrNull { it.id == capProjectId }?.name
             else -> null
         }
         when {
@@ -352,8 +353,7 @@ fun IdeasScreen(
 
     val shellPadding = LocalFluidContentPadding.current
     val todayDateLine = remember {
-        SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("es-ES"))
-            .format(Calendar.getInstance().time)
+        com.example.util.DateFormats.formatDayMonthCommaEs(Calendar.getInstance().time)
             .replaceFirstChar { it.titlecase(Locale.forLanguageTag("es-ES")) }
     }
     val totalUncategorized = uncategorizedIdeas.size

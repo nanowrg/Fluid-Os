@@ -80,6 +80,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@androidx.compose.runtime.Immutable
 data class FluidHomeHubData(
     val ideasPendingCount: Int,
     val ideasUrgentCount: Int,

@@ -16,7 +16,6 @@ import com.example.data.model.CryptoChartPoint
 import com.example.data.model.CryptoMarketQuote
 import com.example.data.model.CryptoTimeframe
 import com.example.data.model.DcaEquityPoint
-import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
 import com.example.data.model.DcaTransaction
 import com.example.data.model.EquityTimeframe
@@ -26,11 +25,11 @@ import com.example.data.model.FitSmokeConfig
 import com.example.data.model.FitSmokeDay
 import com.example.data.model.FitWaterEntry
 import com.example.data.model.FitWaterLog
-import com.example.data.model.FitWorkout
 import com.example.data.model.HabitItem
 import com.example.data.model.HabitLog
 import com.example.data.model.todayDateKey
 import com.example.data.repository.EcosystemDataSource
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -62,10 +61,6 @@ class EcosystemViewModel(
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val workouts: StateFlow<List<FitWorkout>> = dataSource.observeWorkouts(currentUserId)
-        .catch { _message.value = it.localizedMessage }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     private val _fastsLoaded = MutableStateFlow(false)
     val fastsLoaded: StateFlow<Boolean> = _fastsLoaded.asStateFlow()
 
@@ -81,14 +76,20 @@ class EcosystemViewModel(
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val pendingWaterEntries = mutableMapOf<String, FitWaterEntry>()
-    private val pendingRemovedWaterIds = mutableSetOf<String>()
+    private val pendingWaterEntries = ConcurrentHashMap<String, FitWaterEntry>()
+    private val pendingRemovedWaterIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     val waterEntries: StateFlow<List<FitWaterEntry>> = dataSource.observeWaterEntries(currentUserId)
         .onEach { list ->
-            val ids = list.mapTo(HashSet()) { it.id }
-            pendingWaterEntries.keys.removeAll { it in ids }
-            pendingRemovedWaterIds.removeAll { it !in ids }
+            val byId = list.associateBy { it.id }
+            pendingWaterEntries.entries.removeAll { (id, pending) ->
+                val synced = byId[id]
+                synced != null &&
+                    synced.ml == pending.ml &&
+                    synced.timeMillis == pending.timeMillis &&
+                    synced.dateKey == pending.dateKey
+            }
+            pendingRemovedWaterIds.removeAll { it !in byId }
         }
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -139,10 +140,6 @@ class EcosystemViewModel(
                 }
             }
         }
-        .catch { _message.value = it.localizedMessage }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val dcaGoals: StateFlow<List<DcaGoal>> = dataSource.observeDcaGoals(currentUserId)
         .catch { _message.value = it.localizedMessage }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -966,7 +963,7 @@ class EcosystemViewModel(
         bitgetKeyStore.setDemoDataDismissed(true)
         onDemoDataDismissedChanged(true)
         viewModelScope.launch {
-            dataSource.clearAllSampleDcaData(currentUserId, dcaHoldings.value, dcaTransactions.value, dcaGoals.value)
+            dataSource.clearAllSampleDcaData(currentUserId, dcaHoldings.value, dcaTransactions.value)
                 .onSuccess {
                     liveEquityTicks.clear()
                     equityHistoryStore?.clear()

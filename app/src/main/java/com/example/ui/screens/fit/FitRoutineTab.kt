@@ -85,9 +85,15 @@ fun FitRoutineTab(
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
     val contentPadding = LocalFluidContentPadding.current
-    val todayKey = remember { todayDateKey() }
-
+    val todayKey = com.example.ui.components.rememberTodayDateKey()
+    var lastTodayKey by remember { mutableStateOf(todayKey) }
     var selectedDateKey by remember { mutableStateOf(todayKey) }
+    LaunchedEffect(todayKey) {
+        if (selectedDateKey == lastTodayKey) {
+            selectedDateKey = todayKey
+        }
+        lastTodayKey = todayKey
+    }
     var readerRoutinePair by remember { mutableStateOf<Pair<FixedRoutinePreset, Boolean>?>(null) }
 
     val scheduledRoutine = remember(selectedDateKey) { FitRoutinePresets.scheduledForDateKey(selectedDateKey) }
@@ -121,11 +127,11 @@ fun FitRoutineTab(
         var best = 0
         var run = 0
         var prevCal: Calendar? = null
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
         doneKeys.forEach { dk ->
-            val d = runCatching { fmt.parse(dk) }.getOrNull() ?: return@forEach
+            val d = com.example.util.DateFormats.parseIsoDate(dk) ?: return@forEach
             val c = Calendar.getInstance().apply { time = d }
-            val isNextDay = prevCal != null && ((c.timeInMillis - prevCal!!.timeInMillis) in 70_000_000L..100_000_000L)
+            val prev = prevCal
+            val isNextDay = prev != null && ((c.timeInMillis - prev.timeInMillis) in 70_000_000L..100_000_000L)
             run = if (isNextDay) run + 1 else 1
             if (run > best) best = run
             prevCal = c
@@ -449,121 +455,6 @@ fun FitRoutineTab(
 }
 
 @Composable
-private fun SessionCompletionCard(
-    badge: String,
-    title: String,
-    subtitle: String,
-    completed: Boolean,
-    accentColor: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onToggle: () -> Unit,
-    onRead: () -> Unit,
-    testTag: String
-) {
-    val tokens = LocalFluidTokens.current
-    FluidCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (completed) Modifier.border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                else Modifier
-            )
-            .testTag(testTag)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = if (completed) 0.22f else 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(icon, null, tint = accentColor, modifier = Modifier.size(18.dp))
-                    }
-                    Column {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = accentColor
-                        )
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2
-                        )
-                    }
-                }
-                IconButton(onClick = onToggle) {
-                    Icon(
-                        imageVector = if (completed) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                        contentDescription = if (completed) "Completada" else "Marcar completada",
-                        tint = if (completed) accentColor else tokens.labelSecondary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-            }
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.labelSecondary
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    onClick = onRead,
-                    shape = RoundedCornerShape(50),
-                    color = accentColor.copy(alpha = 0.14f),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.MenuBook, null, tint = accentColor, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Ver completa",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accentColor
-                        )
-                    }
-                }
-                Button(
-                    onClick = onToggle,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (completed) accentColor.copy(alpha = 0.2f) else accentColor,
-                        contentColor = if (completed) accentColor else Color.White
-                    ),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    Text(if (completed) "Hecha ✓" else "Completar")
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun RoutineStatChip(label: String, value: String, accentColor: Color, modifier: Modifier = Modifier) {
     val tokens = LocalFluidTokens.current
     Column(
@@ -698,7 +589,7 @@ private fun FullScreenRoutineReaderDialog(
                         )
                     }
 
-                    items(session.exercises) { ex ->
+                    items(session.exercises, key = { it.name }) { ex ->
                         FluidCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -955,7 +846,7 @@ private fun RoutineTimerBar(
 
         if (!isStopwatch) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(presets) { secs ->
+                items(presets, key = { it }) { secs ->
                     val selected = presetSeconds == secs
                     Box(
                         modifier = Modifier

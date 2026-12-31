@@ -1,15 +1,11 @@
 package com.example.data.model
 
+import com.example.util.DateFormats
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-fun todayDateKey(timeMillis: Long = System.currentTimeMillis()): String {
-    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    return fmt.format(Date(timeMillis))
-}
+fun todayDateKey(timeMillis: Long = System.currentTimeMillis()): String =
+    DateFormats.formatIsoDate(timeMillis)
 
 // ============================================================================
 // FIT MINI-APP MODELS
@@ -227,6 +223,7 @@ data class DcaEquityPoint(
     val costBasisUsd: Double
 )
 
+@androidx.compose.runtime.Immutable
 data class EcosystemSummary(
     val ideasPending: Int = 0,
     val fitFastingActive: Boolean = false,

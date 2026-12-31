@@ -51,15 +51,14 @@ fun BiometricLockOverlay(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalFluidTokens.current
-    val pulseTransition = rememberInfiniteTransition(label = "bioLockPulse")
-    val pulse by pulseTransition.animateFloat(
+    val pulse = rememberLifecycleGatedPulse(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(2100, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse
-        ),
-        label = "bioLockPulseVal"
+        durationMillis = 2100,
+        easing = FastOutSlowInEasing,
+        repeatMode = RepeatMode.Reverse,
+        staticValue = 0.5f,
+        label = "bioLockPulse"
     )
 
     val accent = tokens.accentSolid

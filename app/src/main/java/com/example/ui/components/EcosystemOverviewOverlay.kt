@@ -79,6 +79,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+@androidx.compose.runtime.Immutable
 data class DailyCrossMetricDay(
     val label: String,
     val ideasRatio: Float,
@@ -86,28 +87,29 @@ data class DailyCrossMetricDay(
     val habitsRatio: Float
 )
 
+@androidx.compose.runtime.Immutable
 data class EcosystemDashboardData(
-    val ideasPending: Int,
-    val ideasUrgent: Int,
-    val topIdeaTitle: String?,
-    val fastingActive: Boolean,
-    val fastingStartMillis: Long,
-    val fastingTargetHours: Long,
-    val waterMl: Long,
-    val waterGoalMl: Long,
-    val routineMorningDone: Boolean,
-    val routineAfternoonDone: Boolean,
-    val smokeFreeDays: Int,
-    val habitsDoneToday: Int,
-    val habitsScheduledToday: Int,
-    val habitsBestStreak: Int,
-    val dcaTotalFormatted: String,
-    val dcaPnlFormatted: String,
-    val dcaIsProfit: Boolean,
-    val dcaActiveAlertsCount: Int,
-    val dcaHasSampleData: Boolean,
-    val overallScorePercent: Int,
-    val weekSeries: List<DailyCrossMetricDay>
+    val ideasPending: Int = 0,
+    val ideasUrgent: Int = 0,
+    val topIdeaTitle: String? = null,
+    val fastingActive: Boolean = false,
+    val fastingStartMillis: Long = 0L,
+    val fastingTargetHours: Long = 16L,
+    val waterMl: Long = 0L,
+    val waterGoalMl: Long = 2500L,
+    val routineMorningDone: Boolean = false,
+    val routineAfternoonDone: Boolean = false,
+    val smokeFreeDays: Int = 0,
+    val habitsDoneToday: Int = 0,
+    val habitsScheduledToday: Int = 0,
+    val habitsBestStreak: Int = 0,
+    val dcaTotalFormatted: String = "$0",
+    val dcaPnlFormatted: String = "+$0",
+    val dcaIsProfit: Boolean = true,
+    val dcaActiveAlertsCount: Int = 0,
+    val dcaHasSampleData: Boolean = false,
+    val overallScorePercent: Int = 0,
+    val weekSeries: List<DailyCrossMetricDay> = emptyList()
 )
 
 /**
@@ -137,8 +139,7 @@ fun EcosystemOverviewOverlay(
         }
     }
     val dateLabel = remember {
-        SimpleDateFormat("EEEE d 'de' MMMM", Locale.forLanguageTag("es-ES"))
-            .format(Date())
+        com.example.util.DateFormats.formatDayMonthEs(Date())
             .replaceFirstChar { it.uppercase() }
     }
 

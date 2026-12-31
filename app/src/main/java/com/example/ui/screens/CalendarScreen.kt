@@ -271,8 +271,7 @@ fun CalendarScreen(
         val cal = Calendar.getInstance().apply {
             set(visibleYear, visibleMonth, 1, 12, 0, 0)
         }
-        val fmt = SimpleDateFormat("LLLL", Locale.forLanguageTag("es-ES"))
-        fmt.format(cal.time).replaceFirstChar { it.uppercase() }
+        com.example.util.DateFormats.formatMonthFullEs(cal.time).replaceFirstChar { it.uppercase() }
     }
 
     Column(

@@ -1,17 +1,18 @@
 package com.example.tasks
 
+import com.example.network.SharedHttpClient
+import com.example.util.DateFormats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 data class RemoteTaskList(
     val id: String,
@@ -36,6 +37,15 @@ class GoogleTasksUnauthorizedException : IOException("Sesión de Google Tasks ex
  * Access tokens are passed per call and never persisted or logged.
  */
 class GoogleTasksApiClient {
+    private val httpClient by lazy {
+        SharedHttpClient.client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private companion object {
         const val BASE_URL = "https://tasks.googleapis.com/tasks/v1"
         const val CONNECT_TIMEOUT_MS = 10_000
@@ -192,41 +202,34 @@ class GoogleTasksApiClient {
         check(url.protocol == "https" && url.host == "tasks.googleapis.com") {
             "Destino inválido para Google Tasks API."
         }
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            instanceFollowRedirects = false
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Authorization", "Bearer $cleanToken")
-            setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            }
+        val reqBody = body?.toString()?.toRequestBody("application/json; charset=UTF-8".toMediaType())
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $cleanToken")
+            .header("Accept", "application/json")
+        when (method.uppercase()) {
+            "GET" -> requestBuilder.get()
+            "DELETE" -> requestBuilder.delete(reqBody)
+            else -> requestBuilder.method(method, reqBody ?: "".toRequestBody(null))
         }
-        try {
-            if (body != null) {
-                conn.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                    writer.write(body.toString())
-                }
-            }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = readStreamBounded(stream, maxBytes = 2 * 1024 * 1024)
-            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            val code = response.code
+            if (code == 401) {
                 throw GoogleTasksUnauthorizedException()
             }
-            if (code !in 200..299) {
+            if (!response.isSuccessful) {
+                val errText = runCatching {
+                    readStreamBounded(response.body?.byteStream(), maxBytes = 64 * 1024)
+                }.getOrDefault("")
                 val msg = runCatching {
-                    JSONObject(text).optJSONObject("error")?.optString("message").orEmpty()
+                    JSONObject(errText).optJSONObject("error")?.optString("message").orEmpty()
                 }.getOrDefault("")
                 throw IOException(
                     msg.ifBlank { "Google Tasks API respondió HTTP $code." }
                 )
             }
+            val text = readStreamBounded(response.body?.byteStream(), maxBytes = 2 * 1024 * 1024)
             return if (text.isBlank()) JSONObject() else JSONObject(text)
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -235,43 +238,30 @@ class GoogleTasksApiClient {
 
     private fun readStreamBounded(stream: java.io.InputStream?, maxBytes: Int): String {
         if (stream == null) return ""
-        return runCatching {
-            stream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (total < maxBytes) {
-                    val toRead = minOf(buf.size, maxBytes - total)
-                    val read = input.read(buf, 0, toRead)
-                    if (read <= 0) break
-                    out.write(buf, 0, read)
-                    total += read
-                }
-                out.toString(Charsets.UTF_8.name())
+        return stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (total < maxBytes) {
+                val toRead = minOf(buf.size, maxBytes - total)
+                val read = input.read(buf, 0, toRead)
+                if (read <= 0) break
+                out.write(buf, 0, read)
+                total += read
             }
-        }.getOrDefault("")
+            if (total == maxBytes && input.read() != -1) {
+                throw IOException("La respuesta de Google Tasks excede el límite permitido.")
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
     }
 
-    private fun formatRfc3339(millis: Long): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-        fmt.timeZone = TimeZone.getTimeZone("UTC")
-        return fmt.format(Date(millis))
-    }
+    private fun formatRfc3339(millis: Long): String = DateFormats.formatRfc3339UtcMillis(millis)
 
     private fun parseRfc3339Millis(raw: String): Long {
         if (raw.isBlank()) return 0L
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'"
-        )
-        for (pattern in patterns) {
-            val parsed = runCatching {
-                SimpleDateFormat(pattern, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }.parse(raw)?.time
-            }.getOrNull()
-            if (parsed != null) return parsed
-        }
-        return 0L
+        return DateFormats.parseRfc3339UtcMillis(raw)
+            ?: DateFormats.parseRfc3339UtcSeconds(raw)
+            ?: 0L
     }
 }

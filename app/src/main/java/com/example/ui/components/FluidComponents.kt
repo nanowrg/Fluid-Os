@@ -231,17 +231,15 @@ fun FluidCard(
     val tertiary = MaterialTheme.colorScheme.tertiary
 
     val pulseProgress = if (pulseAccent) {
-        val transition = rememberInfiniteTransition(label = "cardPulseGlow")
-        val value by transition.animateFloat(
+        rememberLifecycleGatedPulse(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "cardPulseValue"
+            durationMillis = 3200,
+            easing = FastOutSlowInEasing,
+            repeatMode = RepeatMode.Reverse,
+            staticValue = 0.5f,
+            label = "cardPulseGlow"
         )
-        value
     } else 0f
 
     val resolvedPulseColor = pulseColor ?: accentBorderColor ?: tokens.accentSolid

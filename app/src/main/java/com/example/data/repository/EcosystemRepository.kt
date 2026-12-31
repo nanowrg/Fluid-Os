@@ -2,7 +2,6 @@ package com.example.data.repository
 
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
-import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
 import com.example.data.model.DcaTransaction
 import com.example.data.model.EcosystemCloudSettings
@@ -12,7 +11,6 @@ import com.example.data.model.FitSmokeConfig
 import com.example.data.model.FitSmokeDay
 import com.example.data.model.FitWaterEntry
 import com.example.data.model.FitWaterLog
-import com.example.data.model.FitWorkout
 import com.example.data.model.HabitItem
 import com.example.data.model.HabitLog
 import com.google.firebase.Firebase
@@ -119,79 +117,6 @@ class EcosystemRepository(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
-        }
-    }
-
-    // ==================== FIT: LEGACY WORKOUTS ====================
-
-    override fun observeWorkouts(userId: String): Flow<List<FitWorkout>> =
-        observeCollection(userId, "fit_workouts", FitWorkout::class.java)
-
-    override suspend fun addWorkout(
-        userId: String,
-        name: String,
-        muscleGroup: String,
-        durationMinutes: Long,
-        calories: Long,
-        dateKey: String
-    ): Result<String> {
-        var docPath = "users/$userId/fit_workouts"
-        return try {
-            val uid = requireUserId(userId)
-            val docRef = db.collection("users").document(uid).collection("fit_workouts").document()
-            docPath = docRef.path
-            docRef.set(
-                mapOf(
-                    "userId" to uid,
-                    "name" to name.trim().take(80).ifEmpty { "Entrenamiento" },
-                    "muscleGroup" to muscleGroup.trim().take(40).ifEmpty { "Full Body" },
-                    "durationMinutes" to durationMinutes.coerceIn(1L, 600L),
-                    "calories" to calories.coerceIn(0L, 5000L),
-                    "dateKey" to dateKey.trim().take(10),
-                    "completed" to false,
-                    "notes" to "",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(docRef.id)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun toggleWorkoutCompleted(
-        userId: String,
-        workoutId: String,
-        completed: Boolean
-    ): Result<Unit> {
-        val docPath = "users/$userId/fit_workouts/$workoutId"
-        return try {
-            val uid = requireUserId(userId)
-            db.collection("users").document(uid).collection("fit_workouts").document(workoutId)
-                .update(mapOf("completed" to completed, "updatedAt" to FieldValue.serverTimestamp()))
-                .await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun deleteWorkout(userId: String, workoutId: String): Result<Unit> {
-        val docPath = "users/$userId/fit_workouts/$workoutId"
-        return try {
-            val uid = requireUserId(userId)
-            db.collection("users").document(uid).collection("fit_workouts").document(workoutId)
-                .delete().await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -663,9 +588,6 @@ class EcosystemRepository(
     override fun observeDcaTransactions(userId: String): Flow<List<DcaTransaction>> =
         observeCollection(userId, "dca_transactions", DcaTransaction::class.java)
 
-    override fun observeDcaGoals(userId: String): Flow<List<DcaGoal>> =
-        observeCollection(userId, "dca_goals", DcaGoal::class.java)
-
     override suspend fun saveDcaHolding(
         userId: String,
         existingId: String?,
@@ -823,77 +745,10 @@ class EcosystemRepository(
         }
     }
 
-    override suspend fun saveDcaGoal(
-        userId: String,
-        existingId: String?,
-        title: String,
-        period: String,
-        targetUsd: Double,
-        currentUsd: Double,
-        achieved: Boolean,
-        isSampleData: Boolean
-    ): Result<String> {
-        val colPath = "users/$userId/dca_goals"
-        return try {
-            val uid = requireUserId(userId)
-            val col = db.collection("users").document(uid).collection("dca_goals")
-            val docRef = if (!existingId.isNullOrBlank()) col.document(existingId) else col.document()
-            val cleanPeriod = if (period.equals("MONTHLY", ignoreCase = true)) "MONTHLY" else "WEEKLY"
-            val snap = if (!existingId.isNullOrBlank()) docRef.get().await() else null
-            if (snap != null && snap.exists()) {
-                docRef.update(
-                    mapOf(
-                        "title" to title.trim().take(60).ifEmpty { "Meta DCA" },
-                        "period" to cleanPeriod,
-                        "targetUsd" to targetUsd.coerceIn(1.0, 10_000_000.0),
-                        "currentUsd" to currentUsd.coerceIn(0.0, 10_000_000.0),
-                        "achieved" to achieved,
-                        "isSampleData" to isSampleData,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "title" to title.trim().take(60).ifEmpty { "Meta DCA" },
-                        "period" to cleanPeriod,
-                        "targetUsd" to targetUsd.coerceIn(1.0, 10_000_000.0),
-                        "currentUsd" to currentUsd.coerceIn(0.0, 10_000_000.0),
-                        "achieved" to achieved,
-                        "isSampleData" to isSampleData,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(docRef.id)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.WRITE, colPath)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun deleteDcaGoal(userId: String, goalId: String): Result<Unit> {
-        val docPath = "users/$userId/dca_goals/$goalId"
-        return try {
-            val uid = requireUserId(userId)
-            db.collection("users").document(uid).collection("dca_goals").document(goalId)
-                .delete().await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
-        }
-    }
-
     override suspend fun clearAllSampleDcaData(
         userId: String,
         holdings: List<DcaHolding>,
-        transactions: List<DcaTransaction>,
-        goals: List<DcaGoal>
+        transactions: List<DcaTransaction>
     ): Result<Unit> {
         val base = "users/$userId"
         return try {
@@ -904,9 +759,6 @@ class EcosystemRepository(
             }
             transactions.filter { it.isSampleData && it.id.isNotBlank() }.forEach { tx ->
                 batch.delete(db.collection("users").document(uid).collection("dca_transactions").document(tx.id))
-            }
-            goals.filter { it.isSampleData && it.id.isNotBlank() }.forEach { g ->
-                batch.delete(db.collection("users").document(uid).collection("dca_goals").document(g.id))
             }
             batch.commit().await()
             Result.success(Unit)

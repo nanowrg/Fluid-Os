@@ -1006,25 +1006,36 @@ private fun NeuralConstellationCanvas(
     val warningColor = tokens.warningColor
     val textMeasurer = rememberTextMeasurer()
 
-    val transition = rememberInfiniteTransition(label = "neuralPulse")
-    val pulsePhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "impulsePhase"
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.10f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "nodeBreathe"
-    )
+    val isResumed by rememberIsAppResumed()
+    val animEnabled = rememberAnimationsEnabled()
+    val pulsePhase: Float
+    val breathe: Float
+    if (isResumed && animEnabled) {
+        val transition = rememberInfiniteTransition(label = "neuralPulse")
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "impulsePhase"
+        )
+        val b by transition.animateFloat(
+            initialValue = 0.90f,
+            targetValue = 1.10f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "nodeBreathe"
+        )
+        pulsePhase = p
+        breathe = b
+    } else {
+        pulsePhase = 0f
+        breathe = 1f
+    }
 
     val resolvedEdges = remember(synapses, ideasById, nodes) {
         val nodeIds = nodes.map { it.id }.toSet()

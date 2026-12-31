@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,14 +108,25 @@ fun HabitsScreen(
     val contentPadding = LocalFluidContentPadding.current
     val tokens = LocalFluidTokens.current
     val haptic = LocalHapticFeedback.current
-    val todayKey = remember { todayDateKey() }
-    val todayDayOfWeek = remember { Calendar.getInstance().get(Calendar.DAY_OF_WEEK) }
+    val todayKey = com.example.ui.components.rememberTodayDateKey()
+    val todayDayOfWeek = remember(todayKey) {
+        val cal = Calendar.getInstance()
+        com.example.util.DateFormats.parseIsoDate(todayKey)?.let { cal.time = it }
+        cal.get(Calendar.DAY_OF_WEEK)
+    }
 
+    var lastTodayKey by remember { mutableStateOf(todayKey) }
     var showHabitDialog by remember { mutableStateOf(false) }
     var editingHabit by remember { mutableStateOf<HabitItem?>(null) }
     var noteDialogTarget by remember { mutableStateOf<Pair<HabitItem, String>?>(null) }
     var selectedStatusFilter by remember { mutableStateOf("ALL") } // PENDING | DONE | ALL
     var selectedDateKey by remember { mutableStateOf(todayKey) }
+    LaunchedEffect(todayKey) {
+        if (selectedDateKey == lastTodayKey) {
+            selectedDateKey = todayKey
+        }
+        lastTodayKey = todayKey
+    }
     var heatmapHabitId by remember { mutableStateOf<String?>(null) }
     var statsRangeDays by remember { mutableIntStateOf(7) }
 
@@ -124,6 +136,13 @@ fun HabitsScreen(
             .filter { it.completed }
             .groupBy({ it.habitId }, { it.dateKey })
             .mapValues { it.value.toSet() }
+    }
+    val streaksByHabitId = remember(activeHabits, doneKeysByHabit, habitSchedules, todayKey) {
+        activeHabits.associate { h ->
+            val sched = habitSchedules[h.id] ?: HabitSchedulePref()
+            val done = doneKeysByHabit[h.id].orEmpty()
+            h.id to (computeHabitStreakFromSet(done, sched) to computeBestHabitStreakFromSet(done, sched))
+        }
     }
 
     when (selectedTab) {
@@ -329,7 +348,7 @@ fun HabitsScreen(
                             val isScheduledToday = schedule.isScheduledOn(todayDayOfWeek)
                             val isDone = doneKeysByHabit[habit.id]?.contains(todayKey) == true
                             val noteToday = habitNotes["${habit.id}_$todayKey"].orEmpty()
-                            val streak = computeHabitStreak(habit.id, logs, schedule)
+                            val streak = streaksByHabitId[habit.id]?.first ?: 0
                             val daysLabel = formatDaysSummary(schedule.daysOfWeek)
                             val hasNeonStreak = streak >= 3
                             FluidCard(
@@ -695,14 +714,10 @@ fun HabitsScreen(
             val prevCompletionPct = (prevCompletedTotal.toFloat() / expectedTotal.toFloat()).coerceIn(0f, 1f)
             val deltaPctPoints = ((completionPct - prevCompletionPct) * 100f).toInt()
 
-            val streakRows = remember(activeHabits, logs, habitSchedules) {
+            val streakRows = remember(activeHabits, streaksByHabitId) {
                 activeHabits.map { h ->
-                    val sched = habitSchedules[h.id] ?: HabitSchedulePref()
-                    Triple(
-                        h,
-                        computeHabitStreak(h.id, logs, sched),
-                        computeBestHabitStreak(h.id, logs, sched)
-                    )
+                    val pair = streaksByHabitId[h.id] ?: (0 to 0)
+                    Triple(h, pair.first, pair.second)
                 }.sortedByDescending { it.second }
             }
             val bestOverall = streakRows.maxOfOrNull { it.third } ?: 0
@@ -728,10 +743,9 @@ fun HabitsScreen(
                     Calendar.SATURDAY to "S",
                     Calendar.SUNDAY to "D"
                 )
-                val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
                 val byDow = mutableMapOf<Int, MutableList<Float>>()
                 dateKeysRange.forEach { dk ->
-                    val d = runCatching { parser.parse(dk) }.getOrNull() ?: return@forEach
+                    val d = com.example.util.DateFormats.parseIsoDate(dk) ?: return@forEach
                     val c = Calendar.getInstance().apply { time = d }
                     val dow = c.get(Calendar.DAY_OF_WEEK)
                     val total = activeHabits.size.coerceAtLeast(1)
@@ -998,10 +1012,10 @@ fun HabitsScreen(
             accent = accent,
             existing = editingHabit,
             onSave = { name, colorIdx, target, time ->
-                if (editingHabit == null) {
+                val targetHabit = editingHabit
+                if (targetHabit == null) {
                     onAddHabit(name, colorIdx, target, time)
                 } else {
-                    val targetHabit = editingHabit!!
                     onUpdateHabit(targetHabit, name, colorIdx, targetHabit.targetPerWeek.toInt(), time, targetHabit.archived)
                 }
                 showHabitDialog = false
@@ -1064,7 +1078,10 @@ private fun HabitEditorDialog(
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Momento del día", style = MaterialTheme.typography.labelSmall)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(listOf("ANY" to "Cualquiera", "MORNING" to "Mañana", "AFTERNOON" to "Tarde", "NIGHT" to "Noche")) { (k, l) ->
+                    items(
+                        items = listOf("ANY" to "Cualquiera", "MORNING" to "Mañana", "AFTERNOON" to "Tarde", "NIGHT" to "Noche"),
+                        key = { it.first }
+                    ) { (k, l) ->
                         val sel = timeOfDay == k
                         Box(
                             modifier = Modifier
@@ -1181,12 +1198,11 @@ private fun formatDaysSummary(days: Set<Int>): String {
     return WEEKDAY_OPTIONS.filter { it.first in days }.joinToString("·") { it.second }
 }
 
-private fun computeHabitStreak(
-    habitId: String,
-    logs: List<HabitLog>,
+private fun computeHabitStreakFromSet(
+    done: Set<String>,
     schedule: HabitSchedulePref = HabitSchedulePref()
 ): Int {
-    val done = logs.filter { it.habitId == habitId && it.completed }.map { it.dateKey }.toSet()
+    if (done.isEmpty()) return 0
     val cal = Calendar.getInstance()
     var streak = 0
     for (i in 0 until 365) {
@@ -1202,12 +1218,10 @@ private fun computeHabitStreak(
     return streak
 }
 
-private fun computeBestHabitStreak(
-    habitId: String,
-    logs: List<HabitLog>,
+private fun computeBestHabitStreakFromSet(
+    done: Set<String>,
     schedule: HabitSchedulePref = HabitSchedulePref()
 ): Int {
-    val done = logs.filter { it.habitId == habitId && it.completed }.map { it.dateKey }.toSet()
     if (done.isEmpty()) return 0
     val cal = Calendar.getInstance()
     var best = 0

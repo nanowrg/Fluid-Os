@@ -347,7 +347,7 @@ fun RecordSpotPurchaseSheet(
             )
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(COIN_PRESETS) { coin ->
+                items(COIN_PRESETS, key = { it }) { coin ->
                     val selected = symbol.equals(coin, true)
                     Box(
                         modifier = Modifier
@@ -370,7 +370,7 @@ fun RecordSpotPurchaseSheet(
             )
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(EXCHANGE_PRESETS) { ex ->
+                items(EXCHANGE_PRESETS, key = { it }) { ex ->
                     val selected = exchange.equals(ex, true)
                     Box(
                         modifier = Modifier

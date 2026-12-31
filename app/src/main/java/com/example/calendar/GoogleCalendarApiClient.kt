@@ -1,19 +1,18 @@
 package com.example.calendar
 
+import com.example.network.SharedHttpClient
+import com.example.util.DateFormats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 data class GoogleCalendarEvent(
     val id: String,
@@ -206,6 +205,15 @@ class GoogleCalendarApiClient {
         }
     }
 
+    private val httpClient by lazy {
+        SharedHttpClient.client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private fun executeGet(path: String, accessToken: String): JSONObject {
         val cleanToken = accessToken.trim()
         if (cleanToken.isEmpty() || cleanToken.any { it.code < 0x21 || it.code == 0x7F }) {
@@ -215,32 +223,30 @@ class GoogleCalendarApiClient {
         check(url.protocol == "https" && url.host == "www.googleapis.com") {
             "Destino inválido para Google Calendar API."
         }
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = false
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Authorization", "Bearer $cleanToken")
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = readStreamBounded(stream, maxBytes = 3 * 1024 * 1024)
-            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer $cleanToken")
+            .header("Accept", "application/json")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            val code = response.code
+            if (code == 401) {
                 throw GoogleCalendarUnauthorizedException()
             }
-            if (code !in 200..299) {
+            if (!response.isSuccessful) {
+                val errText = runCatching {
+                    readStreamBounded(response.body?.byteStream(), maxBytes = 64 * 1024)
+                }.getOrDefault("")
                 val msg = runCatching {
-                    JSONObject(text).optJSONObject("error")?.optString("message").orEmpty()
+                    JSONObject(errText).optJSONObject("error")?.optString("message").orEmpty()
                 }.getOrDefault("")
                 throw IOException(
                     msg.ifBlank { "Google Calendar API respondió HTTP $code." }
                 )
             }
+            val text = readStreamBounded(response.body?.byteStream(), maxBytes = 3 * 1024 * 1024)
             return if (text.isBlank()) JSONObject() else JSONObject(text)
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -252,28 +258,25 @@ class GoogleCalendarApiClient {
 
     private fun readStreamBounded(stream: InputStream?, maxBytes: Int): String {
         if (stream == null) return ""
-        return runCatching {
-            stream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (total < maxBytes) {
-                    val toRead = minOf(buf.size, maxBytes - total)
-                    val read = input.read(buf, 0, toRead)
-                    if (read <= 0) break
-                    out.write(buf, 0, read)
-                    total += read
-                }
-                out.toString(Charsets.UTF_8.name())
+        return stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (total < maxBytes) {
+                val toRead = minOf(buf.size, maxBytes - total)
+                val read = input.read(buf, 0, toRead)
+                if (read <= 0) break
+                out.write(buf, 0, read)
+                total += read
             }
-        }.getOrDefault("")
+            if (total == maxBytes && input.read() != -1) {
+                throw IOException("La respuesta de Google Calendar excede el límite permitido.")
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
     }
 
-    private fun formatRfc3339Utc(millis: Long): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        fmt.timeZone = TimeZone.getTimeZone("UTC")
-        return fmt.format(Date(millis))
-    }
+    private fun formatRfc3339Utc(millis: Long): String = DateFormats.formatRfc3339UtcSeconds(millis)
 
     private fun parseLocalDateMillis(dateStr: String): Long {
         val parts = dateStr.split("-")
@@ -300,17 +303,9 @@ class GoogleCalendarApiClient {
         }
         // Strip fractional seconds cleanly if present (e.g. .123 or .123456)
         val withoutFraction = normalized.replace(Regex("\\.\\d+"), "")
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ssZ",
-            "yyyy-MM-dd'T'HH:mm:ss"
-        )
-        for (pattern in patterns) {
-            val parsed = runCatching {
-                SimpleDateFormat(pattern, Locale.US).parse(withoutFraction)?.time
-            }.getOrNull()
-            if (parsed != null) return parsed
-        }
-        return 0L
+        return DateFormats.parseRfc3339WithOffset(withoutFraction)
+            ?: DateFormats.parseRfc3339Local(withoutFraction)
+            ?: 0L
     }
 }
 

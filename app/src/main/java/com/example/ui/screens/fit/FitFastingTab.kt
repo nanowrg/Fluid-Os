@@ -100,17 +100,29 @@ fun FitFastingTab(
             .sortedByDescending { it.startMillis }
     }
 
+    val isResumed by com.example.ui.components.rememberIsAppResumed()
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(activeFast?.id) {
-        while (activeFast != null) {
-            nowMillis = System.currentTimeMillis()
+    LaunchedEffect(activeFast?.id, isResumed) {
+        if (activeFast == null) return@LaunchedEffect
+        nowMillis = System.currentTimeMillis()
+        if (!isResumed) return@LaunchedEffect
+        while (true) {
             delay(1000L)
+            nowMillis = System.currentTimeMillis()
         }
     }
 
+    val todayKey = com.example.ui.components.rememberTodayDateKey()
+    var lastTodayKey by remember { mutableStateOf(todayKey) }
     var selectedPresetHours by remember { mutableLongStateOf(16L) }
     var editingFast by remember { mutableStateOf<FitFast?>(null) }
-    var selectedDateKey by remember { mutableStateOf(todayDateKey()) }
+    var selectedDateKey by remember { mutableStateOf(todayKey) }
+    LaunchedEffect(todayKey) {
+        if (selectedDateKey == lastTodayKey) {
+            selectedDateKey = todayKey
+        }
+        lastTodayKey = todayKey
+    }
     var showConfirmEndFastDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(confirmEndFastTrigger, activeFast?.id) {
@@ -128,12 +140,14 @@ fun FitFastingTab(
         FastingMetabolicPhases.phaseAtHours(elapsedHours)
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "fastingRingPulse")
-    val pulse by pulseTransition.animateFloat(
+    val pulse = com.example.ui.components.rememberLifecycleGatedPulse(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "fastingRingPulseVal"
+        durationMillis = 2400,
+        easing = FastOutSlowInEasing,
+        repeatMode = RepeatMode.Reverse,
+        staticValue = 0.5f,
+        label = "fastingRingPulse"
     )
 
     val heatmapMap = remember(completedFasts, activeFast, nowMillis) {

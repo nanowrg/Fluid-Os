@@ -151,7 +151,9 @@ fun DcaScreen(
         onEnsureSamples()
         onRefreshPrices(false)
     }
-    LaunchedEffect(equityTimeframe) {
+    val isResumed by com.example.ui.components.rememberIsAppResumed()
+    LaunchedEffect(equityTimeframe, isResumed) {
+        if (!isResumed) return@LaunchedEffect
         val intervalMs = if (equityTimeframe == EquityTimeframe.LIVE) 12_000L else 15_000L
         var tick = 0
         while (true) {
@@ -169,12 +171,14 @@ fun DcaScreen(
         }
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "dcaLedgerPulse")
-    val pulse by pulseTransition.animateFloat(
+    val pulse = com.example.ui.components.rememberLifecycleGatedPulse(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dcaLedgerPulseVal"
+        durationMillis = 2400,
+        easing = FastOutSlowInEasing,
+        repeatMode = RepeatMode.Reverse,
+        staticValue = 0.5f,
+        label = "dcaLedgerPulse"
     )
 
     val sortedHoldings = remember(holdings, liveQuotes) {
@@ -623,7 +627,7 @@ fun DcaScreen(
                                 onClick = { selectedExchangeFilter = "ALL" }
                             )
                         }
-                        items(availableExchanges) { ex ->
+                        items(availableExchanges, key = { it }) { ex ->
                             FilterPillChip(
                                 label = ex,
                                 selected = selectedExchangeFilter.equals(ex, ignoreCase = true),
@@ -645,7 +649,7 @@ fun DcaScreen(
                                     onClick = { selectedSymbolFilter = "ALL" }
                                 )
                             }
-                            items(availableSymbols) { sym ->
+                            items(availableSymbols, key = { it }) { sym ->
                                 val c = holdings.firstOrNull { it.symbol.equals(sym, true) }?.colorHex?.let { parseHexColor(it) } ?: neonViolet
                                 FilterPillChip(
                                     label = sym,

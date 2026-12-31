@@ -1,6 +1,5 @@
 package com.example.data.repository
 
-import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
 import com.example.data.model.DcaTransaction
 import com.example.data.model.FitFast
@@ -9,7 +8,6 @@ import com.example.data.model.FitSmokeConfig
 import com.example.data.model.FitSmokeDay
 import com.example.data.model.FitWaterEntry
 import com.example.data.model.FitWaterLog
-import com.example.data.model.FitWorkout
 import com.example.data.model.HabitItem
 import com.example.data.model.HabitLog
 import kotlinx.coroutines.flow.Flow
@@ -24,12 +22,6 @@ interface EcosystemDataSource {
         morningDone: Boolean,
         afternoonDone: Boolean
     ): Result<Unit>
-
-    // Legacy workouts kept for interface stability
-    fun observeWorkouts(userId: String): Flow<List<FitWorkout>>
-    suspend fun addWorkout(userId: String, name: String, muscleGroup: String, durationMinutes: Long, calories: Long, dateKey: String): Result<String>
-    suspend fun toggleWorkoutCompleted(userId: String, workoutId: String, completed: Boolean): Result<Unit>
-    suspend fun deleteWorkout(userId: String, workoutId: String): Result<Unit>
 
     // FIT - Fasting
     fun observeFasts(userId: String): Flow<List<FitFast>>
@@ -63,7 +55,6 @@ interface EcosystemDataSource {
     // DCA
     fun observeDcaHoldings(userId: String): Flow<List<DcaHolding>>
     fun observeDcaTransactions(userId: String): Flow<List<DcaTransaction>>
-    fun observeDcaGoals(userId: String): Flow<List<DcaGoal>>
     suspend fun saveDcaHolding(
         userId: String,
         existingId: String?,
@@ -90,22 +81,10 @@ interface EcosystemDataSource {
         isSampleData: Boolean = false
     ): Result<String>
     suspend fun deleteDcaTransaction(userId: String, txId: String): Result<Unit>
-    suspend fun saveDcaGoal(
-        userId: String,
-        existingId: String?,
-        title: String,
-        period: String,
-        targetUsd: Double,
-        currentUsd: Double,
-        achieved: Boolean,
-        isSampleData: Boolean = false
-    ): Result<String>
-    suspend fun deleteDcaGoal(userId: String, goalId: String): Result<Unit>
     suspend fun clearAllSampleDcaData(
         userId: String,
         holdings: List<DcaHolding>,
-        transactions: List<DcaTransaction>,
-        goals: List<DcaGoal>
+        transactions: List<DcaTransaction>
     ): Result<Unit>
 
     // CROSS-DEVICE SETTINGS SYNC

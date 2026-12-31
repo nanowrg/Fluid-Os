@@ -139,25 +139,36 @@ fun DcaConceptHeroCard(
 
     var scrubIndex by remember(equityCurve, timeframe) { mutableStateOf<Int?>(null) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "conceptHeroPulse")
-    val livePulse by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(2100, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse
-        ),
-        label = "conceptHeroPulseVal"
-    )
-    val radarWave by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(2400, easing = LinearEasing),
-            RepeatMode.Restart
-        ),
-        label = "conceptHeroRadarVal"
-    )
+    val isResumed by com.example.ui.components.rememberIsAppResumed()
+    val animEnabled = com.example.ui.components.rememberAnimationsEnabled()
+    val livePulse: Float
+    val radarWave: Float
+    if (isResumed && animEnabled) {
+        val pulseTransition = rememberInfiniteTransition(label = "conceptHeroPulse")
+        val p by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                tween(2100, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse
+            ),
+            label = "conceptHeroPulseVal"
+        )
+        val r by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                tween(2400, easing = LinearEasing),
+                RepeatMode.Restart
+            ),
+            label = "conceptHeroRadarVal"
+        )
+        livePulse = p
+        radarWave = r
+    } else {
+        livePulse = 0.5f
+        radarWave = 0f
+    }
 
     // Diagonal light shimmer sweeps across the glass whenever a fresh market tick arrives
     val shimmerProgress = remember { Animatable(1.4f) }

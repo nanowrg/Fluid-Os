@@ -1,13 +1,13 @@
 package com.example.data.crypto
 
 import android.util.Base64
+import com.example.network.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -23,6 +23,13 @@ data class BitgetSpotBalance(
  */
 class BitgetSpotClient {
 
+    private val httpClient by lazy {
+        SharedHttpClient.client.newBuilder()
+            .connectTimeout(9, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun fetchSpotBalances(credentials: BitgetCredentials): Result<List<BitgetSpotBalance>> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -34,26 +41,22 @@ class BitgetSpotClient {
 
                 val url = URL("https://api.bitget.com$requestPath")
                 require(url.protocol.equals("https", ignoreCase = true)) { "Solo HTTPS permitido." }
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = method
-                    connectTimeout = 9000
-                    readTimeout = 9000
-                    setRequestProperty("ACCESS-KEY", credentials.apiKey)
-                    setRequestProperty("ACCESS-SIGN", signature)
-                    setRequestProperty("ACCESS-TIMESTAMP", timestamp)
-                    setRequestProperty("ACCESS-PASSPHRASE", credentials.passphrase)
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("locale", "en-US")
-                    setRequestProperty("User-Agent", "FluidOS-Android/1.0")
-                }
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("ACCESS-KEY", credentials.apiKey)
+                    .header("ACCESS-SIGN", signature)
+                    .header("ACCESS-TIMESTAMP", timestamp)
+                    .header("ACCESS-PASSPHRASE", credentials.passphrase)
+                    .header("Content-Type", "application/json")
+                    .header("locale", "en-US")
+                    .header("User-Agent", "FluidOS-Android/1.0")
+                    .build()
 
-                try {
-                    val code = conn.responseCode
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    val body = if (stream != null) {
-                        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText().take(512_000) }
-                    } else ""
-                    if (code !in 200..299) {
+                httpClient.newCall(request).execute().use { response ->
+                    val code = response.code
+                    val body = SharedHttpClient.readUtf8Limited(response.body, 512_000)
+                    if (!response.isSuccessful) {
                         val apiMsg = runCatching { JSONObject(body).optString("msg") }.getOrNull().orEmpty()
                         throw Exception(
                             if (apiMsg.isNotBlank()) "Bitget ($code): $apiMsg"
@@ -79,8 +82,6 @@ class BitgetSpotClient {
                         }
                     }
                     balances
-                } finally {
-                    conn.disconnect()
                 }
             }
         }

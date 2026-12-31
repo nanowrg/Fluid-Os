@@ -3,16 +3,16 @@ package com.example.data.crypto
 import com.example.data.model.CryptoChartPoint
 import com.example.data.model.CryptoMarketQuote
 import com.example.data.model.CryptoTimeframe
+import com.example.network.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.math.sin
 
 /**
@@ -248,40 +248,31 @@ class CryptoMarketService {
         return List(maxPoints) { i -> list[(i * step).toInt().coerceIn(0, list.lastIndex)] }
     }
 
+    private val httpClient by lazy {
+        SharedHttpClient.client.newBuilder()
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .build()
+    }
+
     private fun httpGet(urlString: String): String {
         val url = URL(urlString)
         require(url.protocol.equals("https", ignoreCase = true)) { "Solo HTTPS permitido." }
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 7000
-            readTimeout = 7000
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "FluidOS-Android/1.0")
-        }
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw Exception("HTTP $code")
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "application/json")
+            .header("User-Agent", "FluidOS-Android/1.0")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw Exception("HTTP ${response.code}")
             }
-            val sb = StringBuilder()
-            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                val buf = CharArray(2048)
-                var total = 0
-                while (true) {
-                    val read = reader.read(buf)
-                    if (read <= 0) break
-                    total += read
-                    if (total > MAX_RESPONSE_CHARS) break
-                    sb.appendRange(buf, 0, read)
-                }
-            }
-            return sb.toString()
-        } finally {
-            conn.disconnect()
+            return SharedHttpClient.readUtf8Limited(response.body, MAX_RESPONSE_CHARS)
         }
     }
 
     companion object {
-        private const val MAX_RESPONSE_CHARS = 512_000
+        private const val MAX_RESPONSE_CHARS = 1_024_000
     }
 }

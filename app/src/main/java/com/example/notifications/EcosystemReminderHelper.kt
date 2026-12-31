@@ -13,7 +13,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.data.ecosystem.DcaPriceAlert
 import com.example.data.ecosystem.EcosystemPrefsStore
 import com.example.data.ecosystem.HabitSchedulePref
 import java.util.Calendar
@@ -125,31 +124,6 @@ class EcosystemReminderScheduler(context: Context) {
 
     fun cancelHabitReminder(habitId: String) {
         cancelByReqCode(habitReqCode(habitId), ACTION_HABIT)
-    }
-
-    fun notifyDcaPriceAlert(alert: DcaPriceAlert, currentPriceUsd: Double, formattedCurrent: String, formattedTarget: String) {
-        if (!NotificationPermissionHelper.canPostNotifications(appContext)) return
-        ensureChannels(appContext)
-        val direction = if (alert.above) "superó" else "bajó de"
-        val title = "Alerta DCA · ${alert.symbol}"
-        val body = "${alert.symbol} $direction $formattedTarget (actual: $formattedCurrent)."
-        val openPending = buildDeepLinkPendingIntent(
-            reqCode = alert.id.hashCode(),
-            miniApp = "dca",
-            miniTab = ""
-        )
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_DCA_ALERTS)
-            .setSmallIcon(R.drawable.img_fluid_os_monochrome_fg)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setAutoCancel(true)
-            .setContentIntent(openPending)
-            .build()
-        notifySafe(alert.id.hashCode(), notification)
     }
 
     private fun scheduleDailyTime(

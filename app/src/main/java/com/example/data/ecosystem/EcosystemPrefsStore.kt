@@ -1,18 +1,18 @@
 package com.example.data.ecosystem
 
 import android.content.Context
+import com.example.network.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.URL
 import java.text.NumberFormat
+import java.util.concurrent.TimeUnit
 import java.util.Calendar
 import java.util.Currency
 import java.util.Locale
@@ -212,48 +212,6 @@ class EcosystemPrefsStore(context: Context) {
         _state.value = _state.value.copy(bitgetAutoSyncMinutes = allowed)
     }
 
-    fun addOrUpdatePriceAlert(alert: DcaPriceAlert) {
-        if (alert.symbol.isBlank() || alert.targetPriceUsd <= 0.0) return
-        val normalized = alert.copy(symbol = alert.symbol.trim().uppercase())
-        val updated = _state.value.dcaPriceAlerts.filterNot { it.id == normalized.id } + normalized
-        persistPriceAlerts(updated)
-        _state.value = _state.value.copy(dcaPriceAlerts = updated)
-    }
-
-    fun deletePriceAlert(alertId: String) {
-        val updated = _state.value.dcaPriceAlerts.filterNot { it.id == alertId }
-        persistPriceAlerts(updated)
-        _state.value = _state.value.copy(dcaPriceAlerts = updated)
-    }
-
-    fun evaluatePriceAlerts(quotesUsd: Map<String, Double>): List<DcaPriceAlert> {
-        if (quotesUsd.isEmpty()) return emptyList()
-        val fired = mutableListOf<DcaPriceAlert>()
-        var changed = false
-        val updated = _state.value.dcaPriceAlerts.map { alert ->
-            if (!alert.enabled) return@map alert
-            val price = quotesUsd[alert.symbol.uppercase()] ?: return@map alert
-            val crossed = if (alert.above) price >= alert.targetPriceUsd else price <= alert.targetPriceUsd
-            if (crossed && !alert.triggered) {
-                changed = true
-                val hit = alert.copy(triggered = true)
-                fired.add(hit)
-                hit
-            } else if (!crossed && alert.triggered) {
-                // Re-arm automatically if price crosses back away from target
-                changed = true
-                alert.copy(triggered = false)
-            } else {
-                alert
-            }
-        }
-        if (changed) {
-            persistPriceAlerts(updated)
-            _state.value = _state.value.copy(dcaPriceAlerts = updated)
-        }
-        return fired
-    }
-
     suspend fun refreshFxRatesIfStale(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - _state.value.fxLastUpdatedMillis < FX_TTL_MS) return
@@ -261,23 +219,20 @@ class EcosystemPrefsStore(context: Context) {
             runCatching {
                 val url = URL("https://api.frankfurter.app/latest?from=USD&to=EUR,MXN")
                 require(url.protocol.equals("https", ignoreCase = true))
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                }
-                try {
-                    if (conn.responseCode !in 200..299) return@runCatching null
-                    val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
-                        .use { it.readText().take(8_000) }
+                val client = SharedHttpClient.client.newBuilder()
+                    .connectTimeout(6, TimeUnit.SECONDS)
+                    .readTimeout(6, TimeUnit.SECONDS)
+                    .build()
+                val request = Request.Builder().url(url).get().build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@runCatching null
+                    val body = SharedHttpClient.readUtf8Limited(response.body, 8_000)
                     val rates = JSONObject(body).optJSONObject("rates") ?: return@runCatching null
                     val eur = rates.optDouble("EUR", 0.0)
                     val mxn = rates.optDouble("MXN", 0.0)
                     if (eur > 0.1 && mxn > 1.0) {
                         mapOf("USD" to 1.0, "EUR" to eur, "MXN" to mxn)
                     } else null
-                } finally {
-                    conn.disconnect()
                 }
             }.getOrNull()
         }

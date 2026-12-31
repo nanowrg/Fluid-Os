@@ -1,5 +1,6 @@
 package com.example.ai
 
+import com.example.network.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -7,15 +8,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 
 class GeminiApiKeyMissingException :
     IOException("Configura tu API Key de Gemini en Ajustes para usar las funciones de IA.")
@@ -53,18 +58,17 @@ class GeminiRestClient {
             maxOutputTokens = maxOutputTokens
         )
 
-        val conn = openPostConnection(endpoint, cleanKey, READ_TIMEOUT_MS)
+        val (client, request) = buildPostCall(endpoint, cleanKey, body.toString(), READ_TIMEOUT_MS)
         try {
-            conn.outputStream.use { out ->
-                out.write(body.toString().toByteArray(Charsets.UTF_8))
+            client.newCall(request).execute().use { response ->
+                val code = response.code
+                if (!response.isSuccessful) {
+                    val errBody = readStreamSafely(response.body?.byteStream(), MAX_ERROR_BYTES)
+                    throw mapHttpError(code, errBody, cleanKey)
+                }
+                val responseText = readStreamSafely(response.body?.byteStream(), MAX_RESPONSE_BYTES)
+                extractTextFromCandidateJson(responseText)
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                val errBody = readStreamSafely(conn.errorStream, MAX_ERROR_BYTES)
-                throw mapHttpError(code, errBody, cleanKey)
-            }
-            val responseText = readStreamSafely(conn.inputStream, MAX_RESPONSE_BYTES)
-            extractTextFromCandidateJson(responseText)
         } catch (e: GeminiApiException) {
             throw e
         } catch (e: SocketTimeoutException) {
@@ -73,8 +77,6 @@ class GeminiRestClient {
             throw GeminiApiException(0, "Sin conexión a internet para contactar a Gemini.", isTransient = true)
         } catch (e: IOException) {
             throw GeminiApiException(0, "Error de conexión con Gemini. Verifica tu red.", isTransient = true)
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -98,18 +100,17 @@ class GeminiRestClient {
             maxOutputTokens = maxOutputTokens
         )
 
-        val conn = openPostConnection(endpoint, cleanKey, MULTIMODAL_READ_TIMEOUT_MS)
+        val (client, request) = buildPostCall(endpoint, cleanKey, body.toString(), MULTIMODAL_READ_TIMEOUT_MS)
         try {
-            conn.outputStream.use { out ->
-                out.write(body.toString().toByteArray(Charsets.UTF_8))
+            client.newCall(request).execute().use { response ->
+                val code = response.code
+                if (!response.isSuccessful) {
+                    val errBody = readStreamSafely(response.body?.byteStream(), MAX_ERROR_BYTES)
+                    throw mapHttpError(code, errBody, cleanKey)
+                }
+                val responseText = readStreamSafely(response.body?.byteStream(), MAX_RESPONSE_BYTES)
+                extractTextFromCandidateJson(responseText)
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                val errBody = readStreamSafely(conn.errorStream, MAX_ERROR_BYTES)
-                throw mapHttpError(code, errBody, cleanKey)
-            }
-            val responseText = readStreamSafely(conn.inputStream, MAX_RESPONSE_BYTES)
-            extractTextFromCandidateJson(responseText)
         } catch (e: GeminiApiException) {
             throw e
         } catch (e: SocketTimeoutException) {
@@ -118,8 +119,6 @@ class GeminiRestClient {
             throw GeminiApiException(0, "Sin conexión a internet para contactar a Gemini.", isTransient = true)
         } catch (e: IOException) {
             throw GeminiApiException(0, "Error de conexión con Gemini. Verifica tu red.", isTransient = true)
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -142,35 +141,36 @@ class GeminiRestClient {
             maxOutputTokens = maxOutputTokens
         )
 
-        val conn = openPostConnection(endpoint, cleanKey, STREAM_READ_TIMEOUT_MS)
+        val (client, request) = buildPostCall(endpoint, cleanKey, body.toString(), STREAM_READ_TIMEOUT_MS)
         try {
-            conn.outputStream.use { out ->
-                out.write(body.toString().toByteArray(Charsets.UTF_8))
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                val errBody = readStreamSafely(conn.errorStream, MAX_ERROR_BYTES)
-                throw mapHttpError(code, errBody, cleanKey)
-            }
+            client.newCall(request).execute().use { response ->
+                val code = response.code
+                if (!response.isSuccessful) {
+                    val errBody = readStreamSafely(response.body?.byteStream(), MAX_ERROR_BYTES)
+                    throw mapHttpError(code, errBody, cleanKey)
+                }
 
-            val accumulated = StringBuilder()
-            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    currentCoroutineContext().ensureActive()
-                    val rawLine = line?.trim().orEmpty()
-                    if (!rawLine.startsWith("data:")) continue
-                    val jsonPayload = rawLine.removePrefix("data:").trim()
-                    if (jsonPayload.isEmpty() || jsonPayload == "[DONE]") continue
-                    val delta = runCatching { extractTextFromCandidateJson(jsonPayload) }.getOrDefault("")
-                    if (delta.isNotEmpty()) {
-                        accumulated.append(delta)
-                        emit(accumulated.toString())
+                val accumulated = StringBuilder()
+                val stream = response.body?.byteStream()
+                    ?: throw GeminiApiException(0, "Gemini devolvió una respuesta vacía.")
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        currentCoroutineContext().ensureActive()
+                        val rawLine = line?.trim().orEmpty()
+                        if (!rawLine.startsWith("data:")) continue
+                        val jsonPayload = rawLine.removePrefix("data:").trim()
+                        if (jsonPayload.isEmpty() || jsonPayload == "[DONE]") continue
+                        val delta = runCatching { extractTextFromCandidateJson(jsonPayload) }.getOrDefault("")
+                        if (delta.isNotEmpty()) {
+                            accumulated.append(delta)
+                            emit(accumulated.toString())
+                        }
                     }
                 }
-            }
-            if (accumulated.isEmpty()) {
-                throw GeminiApiException(0, "Gemini devolvió una respuesta vacía.")
+                if (accumulated.isEmpty()) {
+                    throw GeminiApiException(0, "Gemini devolvió una respuesta vacía.")
+                }
             }
         } catch (e: GeminiApiException) {
             throw e
@@ -180,8 +180,6 @@ class GeminiRestClient {
             throw GeminiApiException(0, "Sin conexión a internet para contactar a Gemini.", isTransient = true)
         } catch (e: IOException) {
             throw GeminiApiException(0, "Error de conexión con Gemini. Verifica tu red.", isTransient = true)
-        } finally {
-            conn.disconnect()
         }
     }.flowOn(Dispatchers.IO)
 
@@ -208,25 +206,28 @@ class GeminiRestClient {
         return clean
     }
 
-    private fun openPostConnection(
+    private fun buildPostCall(
         endpoint: String,
         apiKey: String,
+        jsonBody: String,
         readTimeoutMs: Int
-    ): HttpURLConnection {
+    ): Pair<OkHttpClient, Request> {
         val url = URL(endpoint)
         check(url.protocol == "https" && url.host == ALLOWED_HOST) {
             "Destino inválido para Gemini API."
         }
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            instanceFollowRedirects = false
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = readTimeoutMs
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("x-goog-api-key", apiKey)
-        }
-        return conn
+        val client = SharedHttpClient.client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post(jsonBody.toRequestBody("application/json; charset=UTF-8".toMediaType()))
+            .header("x-goog-api-key", apiKey)
+            .build()
+        return client to request
     }
 
     private fun buildRequestBody(

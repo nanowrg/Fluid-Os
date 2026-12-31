@@ -1,14 +1,15 @@
 package com.example.data.crypto
 
+import com.example.network.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 data class SimpleFxAccountBalance(
     val login: String,
@@ -30,6 +31,13 @@ data class SimpleFxAccountBalance(
  */
 class SimpleFxClient {
 
+    private val httpClient by lazy {
+        SharedHttpClient.client.newBuilder()
+            .connectTimeout(9, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun fetchAccounts(credentials: SimpleFxCredentials): Result<List<SimpleFxAccountBalance>> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -42,28 +50,20 @@ class SimpleFxClient {
     private fun authenticate(credentials: SimpleFxCredentials): String {
         val url = URL("https://rest.simplefx.com/api/v3/auth/key")
         require(url.protocol.equals("https", ignoreCase = true)) { "Solo HTTPS permitido." }
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 9000
-            readTimeout = 9000
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "FluidOS-Android/1.0")
-        }
-        try {
-            val payload = JSONObject()
-                .put("clientId", credentials.clientId)
-                .put("clientSecret", credentials.clientSecret)
-                .toString()
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
-
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = if (stream != null) {
-                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText().take(256_000) }
-            } else ""
-            if (code !in 200..299) {
+        val payload = JSONObject()
+            .put("clientId", credentials.clientId)
+            .put("clientSecret", credentials.clientSecret)
+            .toString()
+        val request = Request.Builder()
+            .url(url)
+            .post(payload.toRequestBody("application/json; charset=UTF-8".toMediaType()))
+            .header("Accept", "application/json")
+            .header("User-Agent", "FluidOS-Android/1.0")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            val code = response.code
+            val body = SharedHttpClient.readUtf8Limited(response.body, 256_000)
+            if (!response.isSuccessful) {
                 val msg = runCatching { JSONObject(body).optString("message") }.getOrNull().orEmpty()
                 throw Exception(if (msg.isNotBlank()) "SimpleFX Auth ($code): $msg" else "SimpleFX Auth error HTTP $code")
             }
@@ -74,35 +74,27 @@ class SimpleFxClient {
                 throw Exception(root.optString("message").ifBlank { "SimpleFX no devolvió token de acceso." })
             }
             return token
-        } finally {
-            conn.disconnect()
         }
     }
 
     private fun httpGetWithBearer(endpoint: String, token: String): String {
         val url = URL(endpoint)
         require(url.protocol.equals("https", ignoreCase = true)) { "Solo HTTPS permitido." }
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 9000
-            readTimeout = 9000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "FluidOS-Android/1.0")
-        }
-        try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = if (stream != null) {
-                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText().take(512_000) }
-            } else ""
-            if (code !in 200..299) {
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .header("User-Agent", "FluidOS-Android/1.0")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            val code = response.code
+            val body = SharedHttpClient.readUtf8Limited(response.body, 512_000)
+            if (!response.isSuccessful) {
                 val msg = runCatching { JSONObject(body).optString("message") }.getOrNull().orEmpty()
                 throw Exception(if (msg.isNotBlank()) "SimpleFX ($code): $msg" else "SimpleFX devolvió error HTTP $code")
             }
             return body
-        } finally {
-            conn.disconnect()
         }
     }
 

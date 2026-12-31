@@ -61,15 +61,14 @@ fun CalendarHeatmapCard(
 ) {
     val tokens = LocalFluidTokens.current
     var monthOffset by remember { mutableIntStateOf(0) }
-    val todayKey = remember { todayDateKey() }
+    val todayKey = rememberTodayDateKey()
 
-    val (monthLabel, cells) = remember(monthOffset) {
+    val (monthLabel, cells) = remember(monthOffset, todayKey) {
         val cal = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, monthOffset)
         }
-        val fmt = SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("es-ES"))
-        val label = fmt.format(cal.time).replaceFirstChar { it.uppercase() }
+        val label = com.example.util.DateFormats.formatMonthYearEs(cal.time).replaceFirstChar { it.uppercase() }
         val year = cal.get(Calendar.YEAR)
         val month = cal.get(Calendar.MONTH)
         val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)

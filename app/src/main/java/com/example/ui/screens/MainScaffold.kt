@@ -664,11 +664,7 @@ fun MainScaffold(
 
     LaunchedEffect(ideasState, hasShownEnergyCheckIn, launchRequest) {
         if (!hasShownEnergyCheckIn && ideasState is UiState.Success) {
-            if (launchRequest?.hasAction == true) {
-                viewModel.markEnergyCheckInShown()
-            } else {
-                showEcosystemOverview = true
-            }
+            viewModel.markEnergyCheckInShown()
         }
     }
 
@@ -685,10 +681,11 @@ fun MainScaffold(
         ecosystemReminders.syncAllFromPrefs(names)
     }
 
-    // Optional Bitget auto-sync while app is open
-    LaunchedEffect(ecoPrefs.bitgetAutoSyncMinutes, ecoBitgetConfig.isConfigured) {
+    // Optional Bitget auto-sync while app is visible in foreground
+    val isAppResumed by com.example.ui.components.rememberIsAppResumed()
+    LaunchedEffect(ecoPrefs.bitgetAutoSyncMinutes, ecoBitgetConfig.isConfigured, isAppResumed) {
         val mins = ecoPrefs.bitgetAutoSyncMinutes
-        if (mins <= 0 || !ecoBitgetConfig.isConfigured) return@LaunchedEffect
+        if (mins <= 0 || !ecoBitgetConfig.isConfigured || !isAppResumed) return@LaunchedEffect
         while (true) {
             delay(mins * 60_000L)
             ecosystemViewModel.syncBitgetSpotBalances()
@@ -926,39 +923,92 @@ fun MainScaffold(
         allIdeas.count { it.projectId.isBlank() && !it.completed }
     }
 
-    val todayKey = remember { todayDateKey() }
-    val ecoSummary = remember(allIdeas, ecoRoutineLogs, ecoFasts, ecoWaterLogs, ecoWaterEntries, ecoDcaHoldings, ecoLiveQuotes, ecoHabits, ecoHabitLogs, todayKey) {
-        val dcaTotal = ecoDcaHoldings.sumOf { h ->
-            h.quantity * (ecoLiveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd)
+    val todayKey = com.example.ui.components.rememberTodayDateKey()
+    val todayDow = remember(todayKey) {
+        val cal = Calendar.getInstance()
+        com.example.util.DateFormats.parseIsoDate(todayKey)?.let { cal.time = it }
+        cal.get(Calendar.DAY_OF_WEEK)
+    }
+    val routineByDate = remember(ecoRoutineLogs) { ecoRoutineLogs.associateBy { it.dateKey } }
+    val waterLogByDate = remember(ecoWaterLogs) { ecoWaterLogs.associateBy { it.dateKey } }
+    val waterSumByDate = remember(ecoWaterEntries) {
+        ecoWaterEntries.groupBy { it.dateKey }.mapValues { (_, list) -> list.sumOf { it.ml } }
+    }
+    val doneHabitIdsByDate = remember(ecoHabitLogs) {
+        ecoHabitLogs.asSequence()
+            .filter { it.completed }
+            .groupBy({ it.dateKey }, { it.habitId })
+            .mapValues { it.value.toSet() }
+    }
+    val doneDatesByHabitId = remember(ecoHabitLogs) {
+        ecoHabitLogs.asSequence()
+            .filter { it.completed }
+            .groupBy({ it.habitId }, { it.dateKey })
+            .mapValues { it.value.toSet() }
+    }
+    val activeHabits = remember(ecoHabits) { ecoHabits.filter { !it.archived } }
+    val scheduledHabitsToday = remember(activeHabits, ecoPrefs.habitSchedules, todayDow) {
+        activeHabits.filter { ecoPrefs.habitSchedule(it.id).isScheduledOn(todayDow) }
+    }
+    val pendingIdeas = remember(allIdeas) { allIdeas.filter { !it.completed } }
+    val completedIdeasByDate = remember(allIdeas) {
+        allIdeas.asSequence()
+            .filter { it.completed }
+            .mapNotNull { it.updatedAt?.toDate()?.time?.let(::todayDateKey) }
+            .groupingBy { it }
+            .eachCount()
+    }
+    val activeFast = remember(ecoFasts) { ecoFasts.firstOrNull { it.active } }
+    val dcaMetrics = remember(ecoDcaHoldings, ecoLiveQuotes) {
+        var valUsd = 0.0
+        var costUsd = 0.0
+        var hasSample = false
+        ecoDcaHoldings.forEach { h ->
+            valUsd += h.quantity * (ecoLiveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd)
+            costUsd += h.quantity * h.avgBuyPriceUsd
+            if (h.isSampleData) hasSample = true
         }
-        val entriesSum = ecoWaterEntries.filter { it.dateKey == todayKey }.sumOf { it.ml }
-        val waterToday = if (entriesSum > 0L) entriesSum else (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.mlConsumed ?: 0L)
-        val routineToday = ecoRoutineLogs.firstOrNull { it.dateKey == todayKey }
-        val activeHabits = ecoHabits.filter { !it.archived }
+        Triple(valUsd, valUsd - costUsd, hasSample)
+    }
+
+    val ecoSummary = remember(
+        pendingIdeas,
+        activeFast,
+        waterSumByDate,
+        waterLogByDate,
+        routineByDate,
+        activeHabits,
+        doneHabitIdsByDate,
+        dcaMetrics,
+        todayKey
+    ) {
+        val entriesSum = waterSumByDate[todayKey] ?: 0L
+        val waterToday = if (entriesSum > 0L) entriesSum else (waterLogByDate[todayKey]?.mlConsumed ?: 0L)
+        val routineToday = routineByDate[todayKey]
+        val doneTodaySet = doneHabitIdsByDate[todayKey].orEmpty()
         EcosystemSummary(
-            ideasPending = allIdeas.count { !it.completed },
-            fitFastingActive = ecoFasts.any { it.active },
+            ideasPending = pendingIdeas.size,
+            fitFastingActive = activeFast != null,
             fitWaterMl = waterToday,
             fitRoutineMorningDone = routineToday?.morningDone == true,
             fitRoutineAfternoonDone = routineToday?.afternoonDone == true,
             fitWorkoutsTodayDone = (if (routineToday?.morningDone == true) 1 else 0) + (if (routineToday?.afternoonDone == true) 1 else 0),
-            dcaTotalUsd = dcaTotal,
-            dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData },
-            habitsDoneToday = ecoHabitLogs.count { it.dateKey == todayKey && it.completed && activeHabits.any { h -> h.id == it.habitId } },
+            dcaTotalUsd = dcaMetrics.first,
+            dcaHasSampleData = dcaMetrics.third,
+            habitsDoneToday = activeHabits.count { it.id in doneTodaySet },
             habitsTotal = activeHabits.size
         )
     }
 
     // Keep home-screen ecosystem widget in sync with latest counts
-    LaunchedEffect(ecoSummary, ecoFasts, ecoWaterLogs, ecoWaterPrefs) {
-        val activeFast = ecoFasts.firstOrNull { it.active }
+    LaunchedEffect(ecoSummary, activeFast, waterLogByDate, ecoWaterPrefs, todayKey) {
         val fastLabel = if (activeFast != null) {
             val hrs = ((System.currentTimeMillis() - activeFast.startMillis).coerceAtLeast(0L)) / 3_600_000L
             "${hrs}h/${activeFast.targetHours}h"
         } else {
             "Sin ayuno"
         }
-        val goalMl = ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.goalMl ?: ecoWaterPrefs.defaultGoalMl
+        val goalMl = waterLogByDate[todayKey]?.goalMl ?: ecoWaterPrefs.defaultGoalMl
         EcosystemWidgetCache.save(
             appContext,
             EcosystemWidgetSnapshot(
@@ -976,149 +1026,141 @@ fun MainScaffold(
     }
 
     val ecosystemDashboardData = remember(
-        allIdeas,
-        ecoRoutineLogs,
-        ecoFasts,
-        ecoWaterLogs,
-        ecoWaterEntries,
+        showEcosystemOverview,
+        pendingIdeas,
+        allIdeas.size,
+        completedIdeasByDate,
+        routineByDate,
+        activeFast,
+        waterLogByDate,
+        waterSumByDate,
         ecoWaterPrefs,
         ecoSmokeConfig,
         ecoSmokeDays,
-        ecoHabits,
-        ecoHabitLogs,
-        ecoDcaHoldings,
-        ecoLiveQuotes,
+        activeHabits,
+        scheduledHabitsToday,
+        doneHabitIdsByDate,
+        doneDatesByHabitId,
+        dcaMetrics,
         ecoPrefs,
         todayKey
     ) {
-        val pendingIdeas = allIdeas.filter { !it.completed }
-        val urgentCount = pendingIdeas.count { it.priority == PriorityLevel.URGENT || it.priority == PriorityLevel.HIGH }
-        val topIdeaTitle = pendingIdeas.sortedByDescending { it.priorityScore }.firstOrNull()?.title
-        val activeFast = ecoFasts.firstOrNull { it.active }
-        val waterGoal = (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.goalMl ?: ecoWaterPrefs.defaultGoalMl).coerceAtLeast(500L)
-        val todayWaterEntries = ecoWaterEntries.filter { it.dateKey == todayKey }.sumOf { it.ml }
-        val waterToday = if (todayWaterEntries > 0L) todayWaterEntries else (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.mlConsumed ?: 0L)
-        val routineToday = ecoRoutineLogs.firstOrNull { it.dateKey == todayKey }
-        val smokeFreeDays = ecoSmokeConfig?.let {
-            ((System.currentTimeMillis() - it.quitMillis).coerceAtLeast(0L) / 86_400_000L).toInt()
-        } ?: ecoSmokeDays.count { it.status == "CLEAN" }
+        if (!showEcosystemOverview) {
+            EcosystemDashboardData()
+        } else {
+            val urgentCount = pendingIdeas.count { it.priority == PriorityLevel.URGENT || it.priority == PriorityLevel.HIGH }
+            val topIdeaTitle = pendingIdeas.maxByOrNull { it.priorityScore }?.title
+            val waterGoal = (waterLogByDate[todayKey]?.goalMl ?: ecoWaterPrefs.defaultGoalMl).coerceAtLeast(500L)
+            val waterToday = (waterSumByDate[todayKey] ?: 0L).takeIf { it > 0L } ?: (waterLogByDate[todayKey]?.mlConsumed ?: 0L)
+            val routineToday = routineByDate[todayKey]
+            val smokeFreeDays = ecoSmokeConfig?.let {
+                ((System.currentTimeMillis() - it.quitMillis).coerceAtLeast(0L) / 86_400_000L).toInt()
+            } ?: ecoSmokeDays.count { it.status == "CLEAN" }
 
-        val activeHabits = ecoHabits.filter { !it.archived }
-        val todayDow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
-        val scheduledToday = activeHabits.filter { ecoPrefs.habitSchedule(it.id).isScheduledOn(todayDow) }
-        val habitsDoneToday = scheduledToday.count { h -> ecoHabitLogs.any { it.habitId == h.id && it.dateKey == todayKey && it.completed } }
-        val habitsBestStreak = activeHabits.maxOfOrNull { h ->
-            val sched = ecoPrefs.habitSchedule(h.id)
-            val doneSet = ecoHabitLogs.filter { it.habitId == h.id && it.completed }.map { it.dateKey }.toSet()
-            val c = Calendar.getInstance()
-            var s = 0
-            for (i in 0 until 365) {
-                val dk = todayDateKey(c.timeInMillis)
-                if (dk in doneSet) s++ else if (i > 0 && sched.isScheduledOn(c.get(Calendar.DAY_OF_WEEK))) break
-                c.add(Calendar.DAY_OF_YEAR, -1)
+            val doneTodayIds = doneHabitIdsByDate[todayKey].orEmpty()
+            val habitsDoneToday = scheduledHabitsToday.count { it.id in doneTodayIds }
+            val habitsBestStreak = activeHabits.maxOfOrNull { h ->
+                val doneSet = doneDatesByHabitId[h.id].orEmpty()
+                if (doneSet.isEmpty()) return@maxOfOrNull 0
+                val sched = ecoPrefs.habitSchedule(h.id)
+                val c = Calendar.getInstance()
+                var s = 0
+                for (i in 0 until 365) {
+                    val dk = todayDateKey(c.timeInMillis)
+                    if (dk in doneSet) s++ else if (i > 0 && sched.isScheduledOn(c.get(Calendar.DAY_OF_WEEK))) break
+                    c.add(Calendar.DAY_OF_YEAR, -1)
+                }
+                s
+            } ?: 0
+
+            val dcaValUsd = dcaMetrics.first
+            val dcaPnlUsd = dcaMetrics.second
+            val dcaIsProfit = dcaPnlUsd >= 0.0
+
+            val fitRatioToday = (
+                (if (routineToday?.morningDone == true) 0.25f else 0f) +
+                    (if (routineToday?.afternoonDone == true) 0.25f else 0f) +
+                    (waterToday.toFloat() / waterGoal.toFloat()).coerceIn(0f, 1f) * 0.35f +
+                    (if (activeFast != null) 0.15f else 0f)
+                ).coerceIn(0f, 1f)
+            val habitsRatioToday = if (scheduledHabitsToday.isEmpty()) 0f else (habitsDoneToday.toFloat() / scheduledHabitsToday.size.toFloat()).coerceIn(0f, 1f)
+            val ideasDoneToday = completedIdeasByDate[todayKey] ?: 0
+            val ideasRatioToday = if (allIdeas.isEmpty()) 0f else (ideasDoneToday.toFloat() / (ideasDoneToday + pendingIdeas.size).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+            val scorePct = ((fitRatioToday * 0.4f + habitsRatioToday * 0.35f + ideasRatioToday * 0.25f) * 100f).toInt().coerceIn(0, 100)
+
+            val weekSeries = (6 downTo 0).map { ago ->
+                val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -ago) }
+                val dk = todayDateKey(cal.timeInMillis)
+                val dow = cal.get(Calendar.DAY_OF_WEEK)
+                val rLog = routineByDate[dk]
+                val wSum = (waterSumByDate[dk] ?: 0L).takeIf { it > 0L } ?: (waterLogByDate[dk]?.mlConsumed ?: 0L)
+                val wGoalDay = (waterLogByDate[dk]?.goalMl ?: waterGoal).coerceAtLeast(500L)
+                val fitR = ((if (rLog?.morningDone == true) 0.3f else 0f) + (if (rLog?.afternoonDone == true) 0.3f else 0f) + (wSum.toFloat() / wGoalDay.toFloat()).coerceIn(0f, 1f) * 0.4f).coerceIn(0f, 1f)
+                val schedDay = activeHabits.filter { ecoPrefs.habitSchedule(it.id).isScheduledOn(dow) }
+                val doneDayIds = doneHabitIdsByDate[dk].orEmpty()
+                val habDone = schedDay.count { it.id in doneDayIds }
+                val habR = if (schedDay.isEmpty()) 0f else (habDone.toFloat() / schedDay.size.toFloat()).coerceIn(0f, 1f)
+                val idDone = completedIdeasByDate[dk] ?: 0
+                val idR = (idDone / 3f).coerceIn(0f, 1f)
+                DailyCrossMetricDay(
+                    label = com.example.util.DateFormats.formatShortWeekdayEs(cal.time).take(1).uppercase(),
+                    ideasRatio = idR,
+                    fitRatio = fitR,
+                    habitsRatio = habR
+                )
             }
-            s
-        } ?: 0
 
-        val dcaValUsd = ecoDcaHoldings.sumOf { h -> h.quantity * (ecoLiveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd) }
-        val dcaCostUsd = ecoDcaHoldings.sumOf { h -> h.quantity * h.avgBuyPriceUsd }
-        val dcaPnlUsd = dcaValUsd - dcaCostUsd
-        val dcaIsProfit = dcaPnlUsd >= 0.0
-
-        val fitRatioToday = (
-            (if (routineToday?.morningDone == true) 0.25f else 0f) +
-                (if (routineToday?.afternoonDone == true) 0.25f else 0f) +
-                (waterToday.toFloat() / waterGoal.toFloat()).coerceIn(0f, 1f) * 0.35f +
-                (if (activeFast != null) 0.15f else 0f)
-            ).coerceIn(0f, 1f)
-        val habitsRatioToday = if (scheduledToday.isEmpty()) 0f else (habitsDoneToday.toFloat() / scheduledToday.size.toFloat()).coerceIn(0f, 1f)
-        val ideasDoneToday = allIdeas.count { it.completed && (it.updatedAt?.toDate()?.time?.let { ts -> todayDateKey(ts) } == todayKey) }
-        val ideasRatioToday = if (allIdeas.isEmpty()) 0f else (ideasDoneToday.toFloat() / (ideasDoneToday + pendingIdeas.size).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-        val scorePct = ((fitRatioToday * 0.4f + habitsRatioToday * 0.35f + ideasRatioToday * 0.25f) * 100f).toInt().coerceIn(0, 100)
-
-        val dayLabelFmt = SimpleDateFormat("EE", Locale.forLanguageTag("es-ES"))
-        val weekSeries = (6 downTo 0).map { ago ->
-            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -ago) }
-            val dk = todayDateKey(cal.timeInMillis)
-            val dow = cal.get(Calendar.DAY_OF_WEEK)
-            val rLog = ecoRoutineLogs.firstOrNull { it.dateKey == dk }
-            val wSum = ecoWaterEntries.filter { it.dateKey == dk }.sumOf { it.ml }.takeIf { it > 0L }
-                ?: (ecoWaterLogs.firstOrNull { it.dateKey == dk }?.mlConsumed ?: 0L)
-            val wGoalDay = (ecoWaterLogs.firstOrNull { it.dateKey == dk }?.goalMl ?: waterGoal).coerceAtLeast(500L)
-            val fitR = ((if (rLog?.morningDone == true) 0.3f else 0f) + (if (rLog?.afternoonDone == true) 0.3f else 0f) + (wSum.toFloat() / wGoalDay.toFloat()).coerceIn(0f, 1f) * 0.4f).coerceIn(0f, 1f)
-            val schedDay = activeHabits.filter { ecoPrefs.habitSchedule(it.id).isScheduledOn(dow) }
-            val habDone = schedDay.count { h -> ecoHabitLogs.any { it.habitId == h.id && it.dateKey == dk && it.completed } }
-            val habR = if (schedDay.isEmpty()) 0f else (habDone.toFloat() / schedDay.size.toFloat()).coerceIn(0f, 1f)
-            val idDone = allIdeas.count { it.completed && (it.updatedAt?.toDate()?.time?.let { ts -> todayDateKey(ts) } == dk) }
-            val idR = (idDone / 3f).coerceIn(0f, 1f)
-            DailyCrossMetricDay(
-                label = dayLabelFmt.format(cal.time).take(1).uppercase(),
-                ideasRatio = idR,
-                fitRatio = fitR,
-                habitsRatio = habR
+            EcosystemDashboardData(
+                ideasPending = pendingIdeas.size,
+                ideasUrgent = urgentCount,
+                topIdeaTitle = topIdeaTitle,
+                fastingActive = activeFast != null,
+                fastingStartMillis = activeFast?.startMillis ?: 0L,
+                fastingTargetHours = activeFast?.targetHours ?: 16L,
+                waterMl = waterToday,
+                waterGoalMl = waterGoal,
+                routineMorningDone = routineToday?.morningDone == true,
+                routineAfternoonDone = routineToday?.afternoonDone == true,
+                smokeFreeDays = smokeFreeDays,
+                habitsDoneToday = habitsDoneToday,
+                habitsScheduledToday = scheduledHabitsToday.size,
+                habitsBestStreak = habitsBestStreak,
+                dcaTotalFormatted = ecoPrefs.formatMoney(dcaValUsd),
+                dcaPnlFormatted = "${if (dcaIsProfit) "+" else ""}${ecoPrefs.formatMoney(dcaPnlUsd)}",
+                dcaIsProfit = dcaIsProfit,
+                dcaActiveAlertsCount = ecoPrefs.dcaPriceAlerts.count { it.enabled },
+                dcaHasSampleData = dcaMetrics.third,
+                overallScorePercent = scorePct,
+                weekSeries = weekSeries
             )
         }
-
-        EcosystemDashboardData(
-            ideasPending = pendingIdeas.size,
-            ideasUrgent = urgentCount,
-            topIdeaTitle = topIdeaTitle,
-            fastingActive = activeFast != null,
-            fastingStartMillis = activeFast?.startMillis ?: 0L,
-            fastingTargetHours = activeFast?.targetHours ?: 16L,
-            waterMl = waterToday,
-            waterGoalMl = waterGoal,
-            routineMorningDone = routineToday?.morningDone == true,
-            routineAfternoonDone = routineToday?.afternoonDone == true,
-            smokeFreeDays = smokeFreeDays,
-            habitsDoneToday = habitsDoneToday,
-            habitsScheduledToday = scheduledToday.size,
-            habitsBestStreak = habitsBestStreak,
-            dcaTotalFormatted = ecoPrefs.formatMoney(dcaValUsd),
-            dcaPnlFormatted = "${if (dcaIsProfit) "+" else ""}${ecoPrefs.formatMoney(dcaPnlUsd)}",
-            dcaIsProfit = dcaIsProfit,
-            dcaActiveAlertsCount = ecoPrefs.dcaPriceAlerts.count { it.enabled },
-            dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData },
-            overallScorePercent = scorePct,
-            weekSeries = weekSeries
-        )
     }
 
     val homeHubData = remember(
-        allIdeas,
-        ecoRoutineLogs,
-        ecoFasts,
-        ecoWaterLogs,
-        ecoWaterEntries,
+        pendingIdeas,
+        routineByDate,
+        activeFast,
+        waterLogByDate,
+        waterSumByDate,
         ecoWaterPrefs,
-        ecoHabits,
-        ecoHabitLogs,
-        ecoDcaHoldings,
-        ecoLiveQuotes,
+        scheduledHabitsToday,
+        doneHabitIdsByDate,
+        dcaMetrics,
         ecoPrefs,
         todayKey
     ) {
-        val pendingIdeas = allIdeas.filter { !it.completed }
         val priorityIdeas = pendingIdeas
             .filter { it.priority == PriorityLevel.URGENT || it.priority == PriorityLevel.HIGH }
             .sortedByDescending { it.priorityScore }
-        val activeFast = ecoFasts.firstOrNull { it.active }
-        val routineToday = ecoRoutineLogs.firstOrNull { it.dateKey == todayKey }
-        val waterGoal = (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.goalMl ?: ecoWaterPrefs.defaultGoalMl).coerceAtLeast(500L)
-        val entriesSum = ecoWaterEntries.filter { it.dateKey == todayKey }.sumOf { it.ml }
-        val waterToday = if (entriesSum > 0L) entriesSum else (ecoWaterLogs.firstOrNull { it.dateKey == todayKey }?.mlConsumed ?: 0L)
+        val routineToday = routineByDate[todayKey]
+        val waterGoal = (waterLogByDate[todayKey]?.goalMl ?: ecoWaterPrefs.defaultGoalMl).coerceAtLeast(500L)
+        val waterToday = (waterSumByDate[todayKey] ?: 0L).takeIf { it > 0L } ?: (waterLogByDate[todayKey]?.mlConsumed ?: 0L)
+        val doneTodayIds = doneHabitIdsByDate[todayKey].orEmpty()
+        val pendingHabitsToday = scheduledHabitsToday.filter { it.id !in doneTodayIds }
+        val habitsDoneToday = scheduledHabitsToday.size - pendingHabitsToday.size
 
-        val activeHabits = ecoHabits.filter { !it.archived }
-        val todayDow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
-        val scheduledToday = activeHabits.filter { ecoPrefs.habitSchedule(it.id).isScheduledOn(todayDow) }
-        val pendingHabitsToday = scheduledToday.filter { h ->
-            ecoHabitLogs.none { it.habitId == h.id && it.dateKey == todayKey && it.completed }
-        }
-        val habitsDoneToday = scheduledToday.size - pendingHabitsToday.size
-
-        val dcaValUsd = ecoDcaHoldings.sumOf { h -> h.quantity * (ecoLiveQuotes[h.symbol.uppercase()]?.priceUsd ?: h.avgBuyPriceUsd) }
-        val dcaCostUsd = ecoDcaHoldings.sumOf { h -> h.quantity * h.avgBuyPriceUsd }
-        val dcaPnlUsd = dcaValUsd - dcaCostUsd
+        val dcaValUsd = dcaMetrics.first
+        val dcaPnlUsd = dcaMetrics.second
         val dcaIsProfit = dcaPnlUsd >= 0.0
 
         FluidHomeHubData(
@@ -1132,12 +1174,12 @@ fun MainScaffold(
             waterGoalMl = waterGoal,
             quickWaterPresetMl = ecoWaterPrefs.quickPresetMl.firstOrNull() ?: 250L,
             habitsDoneToday = habitsDoneToday,
-            habitsScheduledToday = scheduledToday.size,
+            habitsScheduledToday = scheduledHabitsToday.size,
             pendingHabitsToday = pendingHabitsToday,
             dcaTotalFormatted = ecoPrefs.formatMoney(dcaValUsd),
             dcaPnlFormatted = "${if (dcaIsProfit) "+" else ""}${ecoPrefs.formatMoney(dcaPnlUsd)}",
             dcaIsProfit = dcaIsProfit,
-            dcaHasSampleData = ecoDcaHoldings.any { it.isSampleData },
+            dcaHasSampleData = dcaMetrics.third,
             triggeredAlerts = emptyList(),
             todayDateKey = todayKey
         )
@@ -2195,15 +2237,14 @@ private fun ExpressiveBottomBar(
     val outerShape = remember { RoundedCornerShape(50) }
     val activePillShape = remember { RoundedCornerShape(50) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "iosDockPulse")
-    val dockPulse by pulseTransition.animateFloat(
+    val dockPulse = com.example.ui.components.rememberLifecycleGatedPulse(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "iosDockPulseValue"
+        durationMillis = 3000,
+        easing = FastOutSlowInEasing,
+        repeatMode = RepeatMode.Reverse,
+        staticValue = 0.5f,
+        label = "iosDockPulse"
     )
 
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -2444,15 +2485,14 @@ private fun DynamicAppBottomBar(
     val outerShape = remember { RoundedCornerShape(50) }
     val activePillShape = remember { RoundedCornerShape(50) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "dynamicDockPulse")
-    val dockPulse by pulseTransition.animateFloat(
+    val dockPulse = com.example.ui.components.rememberLifecycleGatedPulse(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dynamicDockPulseVal"
+        durationMillis = 3000,
+        easing = FastOutSlowInEasing,
+        repeatMode = RepeatMode.Reverse,
+        staticValue = 0.5f,
+        label = "dynamicDockPulse"
     )
 
     val dockBrush = remember(tokens.isDark) {

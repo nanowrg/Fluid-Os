@@ -367,16 +367,17 @@ private fun ZoomableImageViewer(file: File) {
     var offset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(file.absolutePath) {
-        withContext(Dispatchers.IO) {
-            val decoded = decodeSampledBitmap(file, maxDimPx = 2048)
-            if (decoded != null) {
-                bitmap = decoded
-            } else {
-                failed = true
-            }
+        val decoded = withContext(Dispatchers.IO) {
+            decodeSampledBitmap(file, maxDimPx = 2048)
+        }
+        if (decoded != null) {
+            bitmap = decoded
+        } else {
+            failed = true
         }
     }
 
+    val currentBitmap = bitmap
     when {
         failed -> ViewerStatusMessage(
             icon = Icons.AutoMirrored.Outlined.InsertDriveFile,
@@ -384,7 +385,7 @@ private fun ZoomableImageViewer(file: File) {
             subtitle = "El formato puede estar dañado o no soportado.",
             darkSurface = true
         )
-        bitmap == null -> CircularProgressIndicator(color = Color.White)
+        currentBitmap == null -> CircularProgressIndicator(color = Color.White)
         else -> {
             Box(
                 modifier = Modifier
@@ -411,7 +412,7 @@ private fun ZoomableImageViewer(file: File) {
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    bitmap = bitmap!!.asImageBitmap(),
+                    bitmap = currentBitmap.asImageBitmap(),
                     contentDescription = file.name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -696,7 +697,7 @@ private fun InAppPdfViewer(file: File) {
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(pageCount) { index ->
+            items(pageCount, key = { it }) { index ->
                 PdfPageItem(renderer = renderer, pageIndex = index, renderWidthPx = targetWidthPx, zoomed = zoomed)
             }
         }

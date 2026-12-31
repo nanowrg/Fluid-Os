@@ -1,7 +1,6 @@
 package com.example.data.repository
 
 import android.content.Context
-import com.example.data.model.DcaGoal
 import com.example.data.model.DcaHolding
 import com.example.data.model.DcaTransaction
 import com.example.data.model.EcosystemCloudSettings
@@ -11,7 +10,6 @@ import com.example.data.model.FitSmokeConfig
 import com.example.data.model.FitSmokeDay
 import com.example.data.model.FitWaterEntry
 import com.example.data.model.FitWaterLog
-import com.example.data.model.FitWorkout
 import com.example.data.model.HabitItem
 import com.example.data.model.HabitLog
 import com.google.firebase.Timestamp
@@ -32,7 +30,6 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _routineLogs = MutableStateFlow(loadRoutineLogs())
-    private val _workouts = MutableStateFlow(loadWorkouts())
     private val _fasts = MutableStateFlow(loadFasts())
     private val _water = MutableStateFlow(loadWater())
     private val _waterEntries = MutableStateFlow(loadWaterEntries())
@@ -42,11 +39,9 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
     private val _habitLogs = MutableStateFlow(loadHabitLogs())
     private val _holdings = MutableStateFlow(loadHoldings())
     private val _transactions = MutableStateFlow(loadTransactions())
-    private val _goals = MutableStateFlow(loadGoals())
     private val _settings = MutableStateFlow<EcosystemCloudSettings?>(null)
 
     override fun observeRoutineLogs(userId: String): Flow<List<FitRoutineLog>> = _routineLogs.asStateFlow()
-    override fun observeWorkouts(userId: String): Flow<List<FitWorkout>> = _workouts.asStateFlow()
     override fun observeFasts(userId: String): Flow<List<FitFast>> = _fasts.asStateFlow()
     override fun observeWaterLogs(userId: String): Flow<List<FitWaterLog>> = _water.asStateFlow()
     override fun observeWaterEntries(userId: String): Flow<List<FitWaterEntry>> = _waterEntries.asStateFlow()
@@ -56,7 +51,6 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
     override fun observeHabitLogs(userId: String): Flow<List<HabitLog>> = _habitLogs.asStateFlow()
     override fun observeDcaHoldings(userId: String): Flow<List<DcaHolding>> = _holdings.asStateFlow()
     override fun observeDcaTransactions(userId: String): Flow<List<DcaTransaction>> = _transactions.asStateFlow()
-    override fun observeDcaGoals(userId: String): Flow<List<DcaGoal>> = _goals.asStateFlow()
     override fun observeEcosystemSettings(userId: String): Flow<EcosystemCloudSettings?> = _settings.asStateFlow()
 
     override suspend fun saveEcosystemSettings(userId: String, settings: EcosystemCloudSettings): Result<Unit> {
@@ -76,29 +70,6 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         val updated = _routineLogs.value.filterNot { it.dateKey == dateKey } + item
         _routineLogs.value = updated
         saveRoutineLogs(updated)
-        return Result.success(Unit)
-    }
-
-    override suspend fun addWorkout(userId: String, name: String, muscleGroup: String, durationMinutes: Long, calories: Long, dateKey: String): Result<String> {
-        val id = newId()
-        val item = FitWorkout(id, userId, name.trim().take(80), muscleGroup.trim().take(40), durationMinutes, calories, dateKey, false, "", Timestamp.now(), Timestamp.now())
-        val updated = _workouts.value + item
-        _workouts.value = updated
-        saveWorkouts(updated)
-        return Result.success(id)
-    }
-
-    override suspend fun toggleWorkoutCompleted(userId: String, workoutId: String, completed: Boolean): Result<Unit> {
-        val updated = _workouts.value.map { if (it.id == workoutId) it.copy(completed = completed, updatedAt = Timestamp.now()) else it }
-        _workouts.value = updated
-        saveWorkouts(updated)
-        return Result.success(Unit)
-    }
-
-    override suspend fun deleteWorkout(userId: String, workoutId: String): Result<Unit> {
-        val updated = _workouts.value.filterNot { it.id == workoutId }
-        _workouts.value = updated
-        saveWorkouts(updated)
         return Result.success(Unit)
     }
 
@@ -255,38 +226,18 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         return Result.success(Unit)
     }
 
-    override suspend fun saveDcaGoal(userId: String, existingId: String?, title: String, period: String, targetUsd: Double, currentUsd: Double, achieved: Boolean, isSampleData: Boolean): Result<String> {
-        val id = existingId?.takeIf { it.isNotBlank() } ?: newId()
-        val item = DcaGoal(id, userId, title, period, targetUsd, currentUsd, achieved, isSampleData, Timestamp.now(), Timestamp.now())
-        val updated = _goals.value.filterNot { it.id == id } + item
-        _goals.value = updated
-        saveGoals(updated)
-        return Result.success(id)
-    }
-
-    override suspend fun deleteDcaGoal(userId: String, goalId: String): Result<Unit> {
-        val updated = _goals.value.filterNot { it.id == goalId }
-        _goals.value = updated
-        saveGoals(updated)
-        return Result.success(Unit)
-    }
-
-    override suspend fun clearAllSampleDcaData(userId: String, holdings: List<DcaHolding>, transactions: List<DcaTransaction>, goals: List<DcaGoal>): Result<Unit> {
+    override suspend fun clearAllSampleDcaData(userId: String, holdings: List<DcaHolding>, transactions: List<DcaTransaction>): Result<Unit> {
         val newHoldings = _holdings.value.filterNot { it.isSampleData }
         val newTx = _transactions.value.filterNot { it.isSampleData }
-        val newGoals = _goals.value.filterNot { it.isSampleData }
         _holdings.value = newHoldings
         _transactions.value = newTx
-        _goals.value = newGoals
         saveHoldings(newHoldings)
         saveTransactions(newTx)
-        saveGoals(newGoals)
         return Result.success(Unit)
     }
 
     suspend fun migrateToCloudAndClear(cloudRepo: EcosystemRepository, userId: String): Map<String, String> {
         val rs = _routineLogs.value
-        val ws = _workouts.value
         val fs = _fasts.value
         val wls = _water.value
         val wes = _waterEntries.value
@@ -296,10 +247,9 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         val hls = _habitLogs.value
         val ds = _holdings.value.filterNot { it.isSampleData }
         val txs = _transactions.value.filterNot { it.isSampleData }
-        val gs = _goals.value.filterNot { it.isSampleData }
-        if (rs.isEmpty() && ws.isEmpty() && fs.isEmpty() && wls.isEmpty() && wes.isEmpty() &&
+        if (rs.isEmpty() && fs.isEmpty() && wls.isEmpty() && wes.isEmpty() &&
             sc == null && sds.isEmpty() && hs.isEmpty() && hls.isEmpty() &&
-            ds.isEmpty() && txs.isEmpty() && gs.isEmpty()
+            ds.isEmpty() && txs.isEmpty()
         ) {
             return emptyMap()
         }
@@ -307,11 +257,6 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         var hadError = false
         rs.forEach { r ->
             if (cloudRepo.setRoutineSessionDone(userId, r.dateKey, r.routineId, r.morningDone, r.afternoonDone).isFailure) hadError = true
-        }
-        ws.forEach { w ->
-            val res = cloudRepo.addWorkout(userId, w.name, w.muscleGroup, w.durationMinutes, w.calories, w.dateKey)
-            if (res.isFailure) hadError = true
-            res.getOrNull()?.let { id -> if (w.completed) cloudRepo.toggleWorkoutCompleted(userId, id, true) }
         }
         fs.forEach { f ->
             val res = cloudRepo.startFast(userId, f.targetHours, f.startMillis, f.dateKey)
@@ -349,14 +294,9 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         txs.forEach { t ->
             if (cloudRepo.saveDcaTransaction(userId, null, t.symbol, t.name, t.coingeckoId, t.exchange, t.quantity, t.priceUsd, t.feeUsd, t.timestampMillis, false).isFailure) hadError = true
         }
-        gs.forEach { g ->
-            if (cloudRepo.saveDcaGoal(userId, null, g.title, g.period, g.targetUsd, g.currentUsd, g.achieved, false).isFailure) hadError = true
-        }
-
         if (!hadError) {
             prefs.edit().clear().apply()
             _routineLogs.value = emptyList()
-            _workouts.value = emptyList()
             _fasts.value = emptyList()
             _water.value = emptyList()
             _waterEntries.value = emptyList()
@@ -366,7 +306,6 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
             _habitLogs.value = emptyList()
             _holdings.value = emptyList()
             _transactions.value = emptyList()
-            _goals.value = emptyList()
         }
         return habitIdMap
     }
@@ -392,26 +331,6 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
             val o = arr.getJSONObject(i)
             val dk = o.optString("dateKey")
             FitRoutineLog(dk, "local_guest", dk, o.optString("routineId", "routine_a"), o.optBoolean("morningDone"), o.optBoolean("afternoonDone"))
-        }
-    }.getOrDefault(emptyList())
-
-    private fun saveWorkouts(list: List<FitWorkout>) {
-        val arr = JSONArray()
-        list.forEach { w ->
-            arr.put(JSONObject().apply {
-                put("id", w.id); put("name", w.name); put("muscleGroup", w.muscleGroup)
-                put("durationMinutes", w.durationMinutes); put("calories", w.calories)
-                put("dateKey", w.dateKey); put("completed", w.completed)
-            })
-        }
-        prefs.edit().putString("workouts", arr.toString()).apply()
-    }
-
-    private fun loadWorkouts(): List<FitWorkout> = runCatching {
-        val arr = JSONArray(prefs.getString("workouts", "[]"))
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
-            FitWorkout(o.getString("id"), "local_guest", o.getString("name"), o.optString("muscleGroup", "Full Body"), o.optLong("durationMinutes", 30), o.optLong("calories", 200), o.optString("dateKey"), o.optBoolean("completed"))
         }
     }.getOrDefault(emptyList())
 
@@ -567,25 +486,6 @@ class EcosystemGuestStore(context: Context) : EcosystemDataSource {
         List(arr.length()) { i ->
             val o = arr.getJSONObject(i)
             DcaTransaction(o.getString("id"), "local_guest", o.optString("symbol", "BTC"), o.optString("name", "Bitcoin"), o.optString("coingeckoId", "bitcoin"), o.optString("exchange", "Bitget"), o.optDouble("quantity", 0.0), o.optDouble("priceUsd", 0.0), o.optDouble("feeUsd", 0.0), o.optLong("timestampMillis"), o.optBoolean("isSampleData"))
-        }
-    }.getOrDefault(emptyList())
-
-    private fun saveGoals(list: List<DcaGoal>) {
-        val arr = JSONArray()
-        list.forEach { g ->
-            arr.put(JSONObject().apply {
-                put("id", g.id); put("title", g.title); put("period", g.period)
-                put("targetUsd", g.targetUsd); put("currentUsd", g.currentUsd); put("achieved", g.achieved); put("isSampleData", g.isSampleData)
-            })
-        }
-        prefs.edit().putString("dca_goals", arr.toString()).apply()
-    }
-
-    private fun loadGoals(): List<DcaGoal> = runCatching {
-        val arr = JSONArray(prefs.getString("dca_goals", "[]"))
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
-            DcaGoal(o.getString("id"), "local_guest", o.optString("title"), o.optString("period", "WEEKLY"), o.optDouble("targetUsd", 0.0), o.optDouble("currentUsd", 0.0), o.optBoolean("achieved"), o.optBoolean("isSampleData"))
         }
     }.getOrDefault(emptyList())
 
